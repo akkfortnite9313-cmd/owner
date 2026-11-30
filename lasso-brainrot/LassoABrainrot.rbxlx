@@ -1,0 +1,3178 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="1">
+      <Properties>
+        <string name="Name">Shared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="2">
+        <Properties>
+          <string name="Name">Config</string>
+          <string name="Source"><![CDATA[-- All game balance lives here. Change numbers here to tune the game.
+local Config = {}
+
+Config.GameName = "Lasso a Brainrot"
+
+----------------------------------------------------------------------
+-- Rarities
+----------------------------------------------------------------------
+Config.RarityOrder = { "Common", "Rare", "Epic", "Legendary", "Mythic", "Secret" }
+
+Config.Rarities = {
+	Common = { Order = 1, Color = Color3.fromRGB(210, 210, 210), Toughness = 1, Speed = 6 },
+	Rare = { Order = 2, Color = Color3.fromRGB(80, 160, 255), Toughness = 1.8, Speed = 7 },
+	Epic = { Order = 3, Color = Color3.fromRGB(185, 95, 255), Toughness = 3, Speed = 8 },
+	Legendary = { Order = 4, Color = Color3.fromRGB(255, 190, 40), Toughness = 5, Speed = 9 },
+	Mythic = { Order = 5, Color = Color3.fromRGB(255, 70, 120), Toughness = 8, Speed = 10 },
+	Secret = { Order = 6, Color = Color3.fromRGB(255, 255, 255), Toughness = 12, Speed = 11 },
+}
+
+----------------------------------------------------------------------
+-- Mutations (rolled when a brainrot spawns; multiply income)
+----------------------------------------------------------------------
+Config.Mutations = {
+	-- checked top to bottom
+	{ Name = "Rainbow", Mult = 8, Chance = 0.005, Color = Color3.fromRGB(255, 90, 200) },
+	{ Name = "Diamond", Mult = 4, Chance = 0.02, Color = Color3.fromRGB(120, 230, 255) },
+	{ Name = "Gold", Mult = 2, Chance = 0.08, Color = Color3.fromRGB(255, 200, 40) },
+}
+Config.MutationByName = {}
+for _, m in Config.Mutations do
+	Config.MutationByName[m.Name] = m
+end
+
+function Config.RollMutation(luck: number): string
+	for _, m in Config.Mutations do
+		if math.random() < m.Chance * luck then
+			return m.Name
+		end
+	end
+	return "Normal"
+end
+
+function Config.MutationMult(name: string?): number
+	local m = name and Config.MutationByName[name]
+	return m and m.Mult or 1
+end
+
+----------------------------------------------------------------------
+-- Brainrots
+-- Shape: blob | quad | bird | tall
+-- Accessories: tophat, sunglasses, crown, sombrero, toast, horns, halo, cone, fin, propeller
+----------------------------------------------------------------------
+local function rgb(r, g, b)
+	return Color3.fromRGB(r, g, b)
+end
+
+Config.Creatures = {
+	-- Zone 1: Meme Meadow
+	{ Id = "Bonkus", Name = "Bonkus", Rarity = "Common", Zone = 1, Income = 1, Shape = "blob", Color = rgb(255, 220, 60), Accent = rgb(255, 150, 40), Scale = 0.9, Accessories = {} },
+	{ Id = "PebblePete", Name = "Pebble Pete", Rarity = "Common", Zone = 1, Income = 2, Shape = "blob", Color = rgb(150, 150, 160), Accent = rgb(90, 90, 100), Scale = 0.8, Accessories = { "tophat" } },
+	{ Id = "SirQuackers", Name = "Sir Quackers", Rarity = "Common", Zone = 1, Income = 2, Shape = "bird", Color = rgb(250, 250, 250), Accent = rgb(255, 150, 30), Scale = 0.8, Accessories = { "cone" } },
+	{ Id = "NoodleMoo", Name = "Noodle Moo", Rarity = "Common", Zone = 1, Income = 3, Shape = "quad", Color = rgb(245, 245, 245), Accent = rgb(40, 40, 40), Scale = 0.9, Accessories = { "horns" } },
+	{ Id = "Toastoad", Name = "Toastoad", Rarity = "Rare", Zone = 1, Income = 9, Shape = "blob", Color = rgb(90, 200, 90), Accent = rgb(40, 130, 50), Scale = 1, Accessories = { "toast" } },
+	{ Id = "WobblePug", Name = "Wobble Pug", Rarity = "Rare", Zone = 1, Income = 12, Shape = "quad", Color = rgb(220, 180, 120), Accent = rgb(90, 60, 40), Scale = 0.85, Accessories = { "propeller" } },
+
+	-- Zone 2: Desert of Drip
+	{ Id = "Cactoni", Name = "Cactoni Spikolini", Rarity = "Rare", Zone = 2, Income = 14, Shape = "tall", Color = rgb(60, 170, 80), Accent = rgb(255, 120, 170), Scale = 1, Accessories = { "sombrero" } },
+	{ Id = "Sharkwich", Name = "Sharkwich", Rarity = "Rare", Zone = 2, Income = 16, Shape = "blob", Color = rgb(90, 140, 220), Accent = rgb(230, 230, 240), Scale = 1, Accessories = { "fin" } },
+	{ Id = "LlamaDrama", Name = "Llama Drama", Rarity = "Epic", Zone = 2, Income = 45, Shape = "quad", Color = rgb(250, 235, 200), Accent = rgb(200, 150, 100), Scale = 1.1, Accessories = { "sunglasses" } },
+	{ Id = "BurritoBandito", Name = "Burrito Bandito", Rarity = "Epic", Zone = 2, Income = 55, Shape = "tall", Color = rgb(235, 170, 80), Accent = rgb(200, 60, 40), Scale = 1.05, Accessories = { "sombrero", "sunglasses" } },
+	{ Id = "Chonkadillo", Name = "Chonkadillo", Rarity = "Epic", Zone = 2, Income = 70, Shape = "blob", Color = rgb(150, 110, 80), Accent = rgb(100, 70, 50), Scale = 1.25, Accessories = { "propeller" } },
+	{ Id = "PharaohPigeon", Name = "Pharaoh Pigeon", Rarity = "Legendary", Zone = 2, Income = 280, Shape = "bird", Color = rgb(120, 120, 140), Accent = rgb(255, 200, 40), Scale = 1.2, Accessories = { "crown" } },
+
+	-- Zone 3: Neon Volcano
+	{ Id = "GummyGolem", Name = "Gummy Golem", Rarity = "Epic", Zone = 3, Income = 85, Shape = "tall", Color = rgb(255, 90, 160), Accent = rgb(255, 200, 230), Scale = 1.2, Accessories = { "horns" }, Material = "Glass", Transparency = 0.25 },
+	{ Id = "DiscoDino", Name = "Disco Dino", Rarity = "Legendary", Zone = 3, Income = 350, Shape = "quad", Color = rgb(150, 70, 230), Accent = rgb(60, 255, 200), Scale = 1.3, Accessories = { "sunglasses" } },
+	{ Id = "LavaLobster", Name = "Lava Lobster", Rarity = "Legendary", Zone = 3, Income = 420, Shape = "blob", Color = rgb(230, 60, 40), Accent = rgb(255, 170, 40), Scale = 1.2, Accessories = { "horns", "sunglasses" } },
+	{ Id = "CosmicCapybara", Name = "Cosmic Capybara", Rarity = "Mythic", Zone = 3, Income = 2000, Shape = "quad", Color = rgb(40, 40, 110), Accent = rgb(140, 220, 255), Scale = 1.4, Accessories = { "halo" }, Glow = true },
+	{ Id = "Bonkfather", Name = "The Bonkfather", Rarity = "Secret", Zone = 3, Income = 12000, Shape = "blob", Color = rgb(25, 25, 25), Accent = rgb(200, 20, 30), Scale = 1.7, Accessories = { "tophat", "sunglasses" }, Glow = true },
+}
+
+Config.CreatureById = {}
+for _, c in Config.Creatures do
+	Config.CreatureById[c.Id] = c
+end
+
+----------------------------------------------------------------------
+-- Zones (wild areas). Z ranges are laid out in a row going +Z from the ranches.
+----------------------------------------------------------------------
+Config.Zones = {
+	{
+		Id = 1, Name = "Meme Meadow", ZMin = 10, ZMax = 190, Requirement = 1, MaxCreatures = 18,
+		Color = rgb(110, 200, 90), Material = "Grass",
+		Weights = { Common = 82, Rare = 18 },
+	},
+	{
+		Id = 2, Name = "Desert of Drip", ZMin = 190, ZMax = 370, Requirement = 10, MaxCreatures = 14,
+		Color = rgb(235, 205, 130), Material = "Sand",
+		Weights = { Rare = 55, Epic = 38, Legendary = 7 },
+	},
+	{
+		Id = 3, Name = "Neon Volcano", ZMin = 370, ZMax = 550, Requirement = 25, MaxCreatures = 12,
+		Color = rgb(60, 40, 80), Material = "Slate",
+		Weights = { Epic = 48, Legendary = 37, Mythic = 13, Secret = 2 },
+	},
+}
+Config.MapHalfWidth = 120 -- X goes from -120 to 120
+
+----------------------------------------------------------------------
+-- Upgrades
+----------------------------------------------------------------------
+Config.UpgradeOrder = { "Power", "Range", "Slots" }
+Config.Upgrades = {
+	Power = { Display = "Lasso Power", Desc = "Pull stronger brainrots faster", Start = 1, Max = 100, BaseCost = 25, Growth = 1.28 },
+	Range = { Display = "Lasso Range", Desc = "Throw your lasso further", Start = 1, Max = 20, BaseCost = 40, Growth = 1.55 },
+	Slots = { Display = "Ranch Slots", Desc = "Keep more brainrots at home", Start = 6, Max = 20, BaseCost = 150, Growth = 1.8 },
+}
+
+function Config.UpgradeCost(name: string, level: number): number
+	local u = Config.Upgrades[name]
+	return math.floor(u.BaseCost * u.Growth ^ (level - u.Start))
+end
+
+function Config.RangeStuds(level: number): number
+	return 28 + (level - 1) * 4
+end
+
+function Config.PowerMult(level: number, superLasso: boolean?): number
+	local m = 1 + (level - 1) * 0.15
+	if superLasso then
+		m *= 1.5
+	end
+	return m
+end
+
+----------------------------------------------------------------------
+-- Rebirth
+----------------------------------------------------------------------
+function Config.RebirthCost(rebirths: number): number
+	return math.floor(50000 * 3 ^ rebirths)
+end
+
+function Config.RebirthMult(rebirths: number): number
+	return 1 + 0.5 * rebirths
+end
+
+----------------------------------------------------------------------
+-- Lasso tug-of-war
+----------------------------------------------------------------------
+Config.Tug = {
+	StartProgress = 25,
+	BaseGain = 8, -- progress per tap at power 1 vs a Common
+	BaseDecay = 10, -- progress lost per second vs a Common
+	MinGain = 1.5,
+	MaxGain = 25,
+	MaxTapsPerSecond = 12, -- anti-cheat limit
+	HumanTapsPerSecond = 6, -- used to tell the player "too strong"
+	Timeout = 25,
+	StealToughnessMult = 0.6, -- stealing from a running player is easier
+	BreakDistanceMult = 1.6, -- walk this far (x range) and the rope snaps
+}
+
+function Config.TugParams(powerMult: number, rarity: string, isSteal: boolean): (number, number)
+	local tough = Config.Rarities[rarity].Toughness
+	if isSteal then
+		tough *= Config.Tug.StealToughnessMult
+	end
+	local gain = math.clamp(Config.Tug.BaseGain * powerMult / tough, Config.Tug.MinGain, Config.Tug.MaxGain)
+	local decay = Config.Tug.BaseDecay * math.sqrt(tough)
+	return gain, decay
+end
+
+-- Is this tug doable by a normal human tapping?
+function Config.TugDoable(gain: number, decay: number): boolean
+	return gain * Config.Tug.HumanTapsPerSecond - decay >= 3
+end
+
+----------------------------------------------------------------------
+-- Economy / misc
+----------------------------------------------------------------------
+Config.SellMultiplier = 20 -- sell price = income per second * this
+Config.OfflineRate = 0.5 -- earn 50% of income while offline
+Config.OfflineCapSeconds = 8 * 3600
+Config.WalkSpeed = 22
+Config.CarrySpeed = 17
+Config.StealCooldown = 4
+
+Config.GoldenHour = { Interval = 600, Duration = 90, Luck = 3 }
+
+Config.LuckBoostSeconds = 15 * 60
+Config.LuckBoostMult = 3
+
+----------------------------------------------------------------------
+-- Monetization. Create these on create.roblox.com and paste the IDs.
+-- 0 = disabled (button hidden).
+----------------------------------------------------------------------
+Config.GamePasses = {
+	DoubleCash = 0, -- 2x cash forever
+	SuperLasso = 0, -- +50% lasso power forever
+}
+Config.Products = {
+	LuckBoost = 0, -- 15 min of 3x mutation luck on catches
+	CashPack = 0, -- instant cash (10 minutes of income, min 5,000)
+}
+
+return Config
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="3">
+        <Properties>
+          <string name="Name">CreatureBuilder</string>
+          <string name="Source"><![CDATA[-- Builds brainrot models out of simple parts, so the game needs no uploaded assets.
+-- Every model: Model with PrimaryPart "Root" (invisible hitbox). All other parts are
+-- welded to Root, so moving Root.CFrame moves the whole brainrot.
+-- Models face -Z (their LookVector).
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+
+local Builder = {}
+
+local VERTICAL = CFrame.Angles(0, 0, math.rad(90)) -- turns a cylinder's X axis upright
+
+-- Per-shape layout (scale 1). Root size, where the head top is, where the face is.
+local SHAPES = {
+	blob = { Root = Vector3.new(4, 4, 4), HeadTop = Vector3.new(0, 2, 0), Face = Vector3.new(0, 0.6, -1.9), HeadWidth = 3.2 },
+	quad = { Root = Vector3.new(3.2, 5, 6.5), HeadTop = Vector3.new(0, 2.5, -2.6), Face = Vector3.new(0, 1.7, -3.75), HeadWidth = 2.4 },
+	bird = { Root = Vector3.new(4, 5.5, 4), HeadTop = Vector3.new(0, 2.9, -0.8), Face = Vector3.new(0, 2.2, -1.8), HeadWidth = 2 },
+	tall = { Root = Vector3.new(3, 6, 3), HeadTop = Vector3.new(0, 3, 0), Face = Vector3.new(0, 2, -1.2), HeadWidth = 2.4 },
+}
+
+local function newPart(class: string?): BasePart
+	local p = Instance.new(class or "Part") :: BasePart
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanTouch = false
+	p.Massless = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Material = Enum.Material.SmoothPlastic
+	return p
+end
+
+type Ctx = {
+	Model: Model,
+	Root: BasePart,
+	S: number,
+	Def: any,
+}
+
+-- Adds a part at a local offset (scaled) relative to the root.
+local function add(ctx: Ctx, props: { [string]: any }, offset: CFrame, paint: boolean?): BasePart
+	local p = newPart(props.Class)
+	props.Class = nil
+	if props.Shape then
+		(p :: Part).Shape = props.Shape
+		props.Shape = nil
+	end
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	p.Size = p.Size * ctx.S
+	p.CFrame = ctx.Root.CFrame * (CFrame.new(offset.Position * ctx.S) * offset.Rotation)
+	if paint then
+		p:SetAttribute("Paint", true)
+		if ctx.Def.Material then
+			p.Material = Enum.Material[ctx.Def.Material]
+		end
+		if ctx.Def.Transparency then
+			p.Transparency = ctx.Def.Transparency
+		end
+	end
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = ctx.Root
+	w.Part1 = p
+	w.Parent = p
+	p.Parent = ctx.Model
+	return p
+end
+
+local function ball(ctx: Ctx, d: number, color: Color3, pos: Vector3, paint: boolean?)
+	return add(ctx, { Shape = Enum.PartType.Ball, Size = Vector3.new(d, d, d), Color = color }, CFrame.new(pos), paint)
+end
+
+local function block(ctx: Ctx, size: Vector3, color: Color3, cf: CFrame, paint: boolean?)
+	return add(ctx, { Size = size, Color = color }, cf, paint)
+end
+
+local function cyl(ctx: Ctx, height: number, d: number, color: Color3, pos: Vector3, paint: boolean?)
+	return add(ctx, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(height, d, d), Color = color }, CFrame.new(pos) * VERTICAL, paint)
+end
+
+-- Big goofy googly eyes: the main "meme" look.
+local function eyes(ctx: Ctx, face: Vector3, spread: number, size: number)
+	local white = Color3.fromRGB(255, 255, 255)
+	local black = Color3.fromRGB(15, 15, 15)
+	for _, side in { -1, 1 } do
+		local pos = face + Vector3.new(side * spread, 0, 0)
+		ball(ctx, size, white, pos)
+		-- pupils look slightly in random directions = derpy
+		local jx = (math.random() - 0.5) * size * 0.3
+		local jy = (math.random() - 0.5) * size * 0.3
+		ball(ctx, size * 0.45, black, pos + Vector3.new(jx, jy, -size * 0.38))
+	end
+end
+
+local function buildBody(ctx: Ctx, shape: string)
+	local c, a = ctx.Def.Color, ctx.Def.Accent
+	local black = Color3.fromRGB(20, 20, 20)
+	if shape == "blob" then
+		ball(ctx, 4, c, Vector3.new(0, 0, 0), true)
+		ball(ctx, 1.3, a, Vector3.new(-1.1, -1.75, -0.4), true)
+		ball(ctx, 1.3, a, Vector3.new(1.1, -1.75, -0.4), true)
+		block(ctx, Vector3.new(1.3, 0.25, 0.3), black, CFrame.new(0, -0.5, -1.9))
+		eyes(ctx, Vector3.new(0, 0.6, -1.65), 0.75, 1.25)
+	elseif shape == "quad" then
+		block(ctx, Vector3.new(3, 2.2, 4.4), c, CFrame.new(0, 0.2, 0), true)
+		for _, x in { -1, 1 } do
+			for _, z in { -1.5, 1.5 } do
+				block(ctx, Vector3.new(0.8, 1.6, 0.8), a, CFrame.new(x * 1.05, -1.6, z), true)
+			end
+		end
+		block(ctx, Vector3.new(2.4, 2.2, 2.2), c, CFrame.new(0, 1.4, -2.6), true)
+		block(ctx, Vector3.new(1.6, 0.9, 0.6), a, CFrame.new(0, 0.8, -3.75), true) -- snout
+		block(ctx, Vector3.new(0.4, 0.4, 1.4), a, CFrame.new(0, 0.9, 2.6) * CFrame.Angles(math.rad(-30), 0, 0), true) -- tail
+		eyes(ctx, Vector3.new(0, 1.9, -3.6), 0.6, 0.9)
+	elseif shape == "bird" then
+		ball(ctx, 3.2, c, Vector3.new(0, 0.2, 0), true)
+		ball(ctx, 2.1, c, Vector3.new(0, 1.9, -0.8), true)
+		block(ctx, Vector3.new(0.9, 0.5, 1.1), a, CFrame.new(0, 1.7, -2.1))
+		for _, x in { -1, 1 } do
+			block(ctx, Vector3.new(0.4, 1.6, 2.2), c, CFrame.new(x * 1.6, 0.3, 0.1) * CFrame.Angles(0, 0, math.rad(x * 15)), true)
+			block(ctx, Vector3.new(0.25, 1.3, 0.25), a, CFrame.new(x * 0.6, -1.85, 0))
+			block(ctx, Vector3.new(0.7, 0.2, 0.9), a, CFrame.new(x * 0.6, -2.5, -0.2))
+		end
+		eyes(ctx, Vector3.new(0, 2.25, -1.6), 0.45, 0.75)
+	elseif shape == "tall" then
+		cyl(ctx, 4, 2.6, c, Vector3.new(0, -1, 0), true)
+		ball(ctx, 2.6, c, Vector3.new(0, 1.6, 0), true)
+		for _, x in { -1, 1 } do
+			block(ctx, Vector3.new(0.6, 2, 0.6), a, CFrame.new(x * 1.6, -0.6, 0) * CFrame.Angles(0, 0, math.rad(x * -25)), true)
+		end
+		block(ctx, Vector3.new(1, 0.25, 0.3), black, CFrame.new(0, 1.1, -1.25))
+		eyes(ctx, Vector3.new(0, 1.9, -1.05), 0.55, 0.85)
+	end
+end
+
+local function buildAccessory(ctx: Ctx, name: string, top: Vector3, face: Vector3, w: number)
+	local black = Color3.fromRGB(20, 20, 20)
+	local gold = Color3.fromRGB(255, 200, 40)
+	if name == "tophat" then
+		cyl(ctx, 0.2, w * 0.95, black, top + Vector3.new(0, 0.1, 0))
+		cyl(ctx, 1.6, w * 0.6, black, top + Vector3.new(0, 0.95, 0))
+		cyl(ctx, 0.3, w * 0.62, Color3.fromRGB(200, 30, 40), top + Vector3.new(0, 0.35, 0))
+	elseif name == "sunglasses" then
+		for _, side in { -1, 1 } do
+			block(ctx, Vector3.new(w * 0.36, w * 0.2, 0.15), black, CFrame.new(face + Vector3.new(side * w * 0.22, 0, -0.45)))
+		end
+		block(ctx, Vector3.new(w * 0.15, 0.1, 0.1), black, CFrame.new(face + Vector3.new(0, 0.05, -0.45)))
+	elseif name == "crown" then
+		local ring = cyl(ctx, 0.6, w * 0.65, gold, top + Vector3.new(0, 0.3, 0))
+		ring.Material = Enum.Material.Metal
+		for i = 0, 3 do
+			local ang = i * math.pi / 2
+			local p = block(ctx, Vector3.new(0.3, 0.6, 0.3), gold, CFrame.new(top + Vector3.new(math.cos(ang) * w * 0.25, 0.85, math.sin(ang) * w * 0.25)))
+			p.Material = Enum.Material.Metal
+		end
+	elseif name == "sombrero" then
+		local tan = Color3.fromRGB(220, 180, 90)
+		cyl(ctx, 0.2, w * 1.8, tan, top + Vector3.new(0, 0.1, 0))
+		cyl(ctx, 1.2, w * 0.55, tan, top + Vector3.new(0, 0.75, 0))
+		cyl(ctx, 0.25, w * 0.57, Color3.fromRGB(200, 40, 40), top + Vector3.new(0, 0.3, 0))
+	elseif name == "toast" then
+		block(ctx, Vector3.new(w * 0.85, 0.45, w * 0.85), Color3.fromRGB(160, 100, 50), CFrame.new(top + Vector3.new(0, 0.2, 0)))
+		block(ctx, Vector3.new(w * 0.7, 0.5, w * 0.7), Color3.fromRGB(240, 200, 130), CFrame.new(top + Vector3.new(0, 0.22, 0)))
+	elseif name == "horns" then
+		for _, side in { -1, 1 } do
+			block(ctx, Vector3.new(0.35, 1.2, 0.35), Color3.fromRGB(245, 240, 220), CFrame.new(top + Vector3.new(side * w * 0.3, 0.45, 0)) * CFrame.Angles(0, 0, math.rad(side * -25)))
+		end
+	elseif name == "halo" then
+		local h = cyl(ctx, 0.15, w * 0.95, Color3.fromRGB(255, 240, 120), top + Vector3.new(0, 1, 0))
+		h.Material = Enum.Material.Neon
+	elseif name == "cone" then
+		local pink = Color3.fromRGB(255, 110, 180)
+		cyl(ctx, 0.5, w * 0.5, pink, top + Vector3.new(0, 0.25, 0))
+		cyl(ctx, 0.5, w * 0.33, Color3.fromRGB(110, 200, 255), top + Vector3.new(0, 0.75, 0))
+		cyl(ctx, 0.5, w * 0.16, pink, top + Vector3.new(0, 1.25, 0))
+		ball(ctx, 0.4, Color3.fromRGB(255, 240, 80), top + Vector3.new(0, 1.6, 0))
+	elseif name == "fin" then
+		add(ctx, { Class = "WedgePart", Size = Vector3.new(0.4, 1.6, 2), Color = ctx.Def.Color }, CFrame.new(top + Vector3.new(0, 0.6, 0.4)), true)
+	elseif name == "propeller" then
+		local blue = Color3.fromRGB(60, 120, 255)
+		cyl(ctx, 0.5, w * 0.75, blue, top + Vector3.new(0, 0.15, 0))
+		cyl(ctx, 0.5, 0.15, black, top + Vector3.new(0, 0.6, 0))
+		block(ctx, Vector3.new(w * 1.1, 0.1, 0.35), Color3.fromRGB(255, 60, 60), CFrame.new(top + Vector3.new(0, 0.85, 0)))
+	end
+end
+
+local function applyMutation(model: Model, mutation: string?)
+	if not mutation or mutation == "Normal" then
+		return
+	end
+	local m = Config.MutationByName[mutation]
+	if not m then
+		return
+	end
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") and p:GetAttribute("Paint") then
+			p.Color = m.Color
+			if mutation == "Gold" then
+				p.Material = Enum.Material.Foil
+			elseif mutation == "Diamond" then
+				p.Material = Enum.Material.Glass
+				p.Transparency = 0.15
+			elseif mutation == "Rainbow" then
+				p.Material = Enum.Material.Neon
+			end
+		end
+	end
+	local root = model.PrimaryPart :: BasePart
+	local fx = Instance.new("ParticleEmitter")
+	fx.Rate = mutation == "Gold" and 4 or 10
+	fx.Lifetime = NumberRange.new(0.8, 1.4)
+	fx.Speed = NumberRange.new(1, 3)
+	fx.SpreadAngle = Vector2.new(180, 180)
+	fx.LightEmission = 1
+	fx.Size = NumberSequence.new(0.35, 0)
+	if mutation == "Rainbow" then
+		fx.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 60, 60)),
+			ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 240, 60)),
+			ColorSequenceKeypoint.new(0.66, Color3.fromRGB(60, 255, 120)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(80, 120, 255)),
+		})
+	else
+		fx.Color = ColorSequence.new(m.Color)
+	end
+	fx.Parent = root
+end
+
+-- def: entry from Config.Creatures. mutation: "Normal" | "Gold" | ...
+function Builder.Build(def: any, mutation: string?): Model
+	local shape = SHAPES[def.Shape] or SHAPES.blob
+	local s = def.Scale or 1
+
+	local model = Instance.new("Model")
+	model.Name = def.Name
+
+	local root = newPart() :: BasePart
+	root.Name = "Root"
+	root.Size = shape.Root * s
+	root.Transparency = 1
+	root.Anchored = true
+	root.CanQuery = true -- big invisible hitbox = easy to click
+	root.CFrame = CFrame.new()
+	root.Parent = model
+	model.PrimaryPart = root
+
+	local ctx: Ctx = { Model = model, Root = root, S = s, Def = def }
+	buildBody(ctx, def.Shape)
+	for _, acc in def.Accessories or {} do
+		buildAccessory(ctx, acc, shape.HeadTop, shape.Face, shape.HeadWidth)
+	end
+
+	local rarity = Config.Rarities[def.Rarity]
+	if def.Glow or rarity.Order >= 4 then
+		local light = Instance.new("PointLight")
+		light.Color = rarity.Color
+		light.Range = 10 * s
+		light.Brightness = 1.5
+		light.Parent = root
+	end
+	if def.Glow then
+		local fx = Instance.new("ParticleEmitter")
+		fx.Rate = 12
+		fx.Lifetime = NumberRange.new(1, 2)
+		fx.Speed = NumberRange.new(0.5, 2)
+		fx.SpreadAngle = Vector2.new(180, 180)
+		fx.LightEmission = 1
+		fx.Size = NumberSequence.new(0.5, 0)
+		fx.Color = ColorSequence.new(def.Accent)
+		fx.Parent = root
+	end
+
+	applyMutation(model, mutation)
+
+	model:SetAttribute("CreatureId", def.Id)
+	model:SetAttribute("Mutation", mutation or "Normal")
+	model:SetAttribute("Height", root.Size.Y)
+	return model
+end
+
+function Builder.DisplayName(def: any, mutation: string?): string
+	if mutation and mutation ~= "Normal" then
+		return mutation .. " " .. def.Name
+	end
+	return def.Name
+end
+
+-- Floating name tag above a brainrot.
+function Builder.AddTag(model: Model, def: any, mutation: string?, incomePerSec: number)
+	local root = model.PrimaryPart :: BasePart
+	local rarity = Config.Rarities[def.Rarity]
+
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Tag"
+	gui.Size = UDim2.new(8, 0, 2.6, 0)
+	gui.StudsOffset = Vector3.new(0, root.Size.Y / 2 + 1.8, 0)
+	gui.MaxDistance = 140
+	gui.LightInfluence = 0
+	gui.Adornee = root
+	gui.Parent = root
+
+	local layout = Instance.new("UIListLayout")
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.Parent = gui
+
+	local function line(text: string, color: Color3, heightScale: number)
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Size = UDim2.new(1, 0, heightScale, 0)
+		l.Font = Enum.Font.FredokaOne
+		l.TextScaled = true
+		l.Text = text
+		l.TextColor3 = color
+		l.TextStrokeTransparency = 0.2
+		l.Parent = gui
+		return l
+	end
+
+	local mut = mutation and Config.MutationByName[mutation]
+	if mut then
+		line(mutation, mut.Color, 0.25)
+	end
+	line(def.Name, Color3.fromRGB(255, 255, 255), 0.35)
+	local r = line(def.Rarity, rarity.Color, 0.25)
+	if def.Rarity == "Secret" then
+		r.TextStrokeColor3 = Color3.fromRGB(255, 0, 0)
+	end
+	line(Util.Money(incomePerSec) .. "/s", Color3.fromRGB(90, 255, 110), 0.25)
+end
+
+return Builder
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="4">
+        <Properties>
+          <string name="Name">Util</string>
+          <string name="Source"><![CDATA[local Util = {}
+
+local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc" }
+
+function Util.Format(n: number): string
+	n = n or 0
+	if n < 1000 then
+		return tostring(math.floor(n))
+	end
+	local i = 1
+	while n >= 1000 and i < #SUFFIXES do
+		n /= 1000
+		i += 1
+	end
+	local s
+	if n >= 100 then
+		s = string.format("%d", math.floor(n))
+	elseif n >= 10 then
+		s = string.format("%.1f", math.floor(n * 10) / 10)
+	else
+		s = string.format("%.2f", math.floor(n * 100) / 100)
+	end
+	if s:find("%.") then
+		s = s:gsub("0+$", ""):gsub("%.$", "")
+	end
+	return s .. SUFFIXES[i]
+end
+
+function Util.Money(n: number): string
+	return "$" .. Util.Format(n)
+end
+
+function Util.Time(seconds: number): string
+	seconds = math.max(0, math.floor(seconds))
+	local h = math.floor(seconds / 3600)
+	local m = math.floor((seconds % 3600) / 60)
+	local s = seconds % 60
+	if h > 0 then
+		return string.format("%dh %02dm", h, m)
+	end
+	return string.format("%d:%02d", m, s)
+end
+
+-- Walks up from a part to find the brainrot model (has a "Uid" attribute).
+function Util.FindCreatureModel(inst: Instance?, stopAt: Instance): Model?
+	while inst and inst ~= stopAt do
+		if inst:IsA("Model") and inst:GetAttribute("Uid") then
+			return inst
+		end
+		inst = inst.Parent
+	end
+	return nil
+end
+
+return Util
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="5">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="6">
+      <Properties>
+        <string name="Name">Server</string>
+      </Properties>
+      <Item class="ModuleScript" referent="7">
+        <Properties>
+          <string name="Name">Creatures</string>
+          <string name="Source"><![CDATA[-- Wild brainrots: spawning, wandering, lasso tug-of-war, carrying home and stealing.
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Util = require(ReplicatedStorage.Shared.Util)
+local Builder = require(ReplicatedStorage.Shared.CreatureBuilder)
+
+local Creatures = {}
+local ctx: any
+
+type Rec = {
+	Uid: string,
+	Def: any,
+	Mut: string,
+	Model: Model,
+	Root: BasePart,
+	Zone: any,
+	State: string, -- "wander" | "tug" | "carried"
+	Pos: Vector3,
+	Target: Vector3,
+	PauseUntil: number,
+	TugBy: Player?,
+	Carrier: Player?,
+	Weld: WeldConstraint?,
+	StealCooldownUntil: number,
+	BaseCF: CFrame?,
+}
+
+type Tug = {
+	Rec: Rec,
+	Start: number,
+	Gain: number,
+	Decay: number,
+	IsSteal: boolean,
+	Range: number,
+	Beam: Beam,
+	Att0: Attachment,
+	Att1: Attachment,
+}
+
+local wild: { [string]: Rec } = {}
+local zoneCount: { [number]: number } = {}
+local tugs: { [Player]: Tug } = {}
+local carrying: { [Player]: Rec } = {}
+local fullWarned: { [Player]: number } = {}
+
+local function hrpOf(player: Player): BasePart?
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hrp and hum and hum.Health > 0 then
+		return hrp :: BasePart
+	end
+	return nil
+end
+
+local function humanoidOf(player: Player): Humanoid?
+	local char = player.Character
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function randomPointIn(zone: any): Vector3
+	local w = Config.MapHalfWidth - 10
+	return Vector3.new(math.random() * 2 * w - w, 0, zone.ZMin + 12 + math.random() * (zone.ZMax - zone.ZMin - 24))
+end
+
+local function groundY(rec: Rec): number
+	return rec.Root.Size.Y / 2
+end
+
+local function pickCreature(zone: any, luck: number)
+	-- weighted rarity pick; luck boosts everything except the most common rarity in the zone
+	local lowestOrder = math.huge
+	for rarity in zone.Weights do
+		lowestOrder = math.min(lowestOrder, Config.Rarities[rarity].Order)
+	end
+	local total = 0
+	local weights = {}
+	for rarity, w in zone.Weights do
+		local adj = w
+		if Config.Rarities[rarity].Order > lowestOrder then
+			adj *= luck
+		end
+		weights[rarity] = adj
+		total += adj
+	end
+	local roll = math.random() * total
+	local chosen = nil
+	for _, rarity in Config.RarityOrder do
+		local w = weights[rarity]
+		if w then
+			roll -= w
+			if roll <= 0 then
+				chosen = rarity
+				break
+			end
+		end
+	end
+	chosen = chosen or next(zone.Weights)
+	local options = {}
+	for _, def in Config.Creatures do
+		if def.Zone == zone.Id and def.Rarity == chosen then
+			table.insert(options, def)
+		end
+	end
+	if #options == 0 then
+		return nil
+	end
+	return options[math.random(1, #options)]
+end
+
+local function spawnOne(zone: any)
+	local luck = ctx.IsGolden() and Config.GoldenHour.Luck or 1
+	local def = pickCreature(zone, luck)
+	if not def then
+		return
+	end
+	local mut = Config.RollMutation(luck)
+	local model = Builder.Build(def, mut)
+	local root = model.PrimaryPart :: BasePart
+	local uid = HttpService:GenerateGUID(false)
+	model:SetAttribute("Uid", uid)
+	model:SetAttribute("Zone", zone.Id)
+	Builder.AddTag(model, def, mut, def.Income * Config.MutationMult(mut))
+
+	local pos = randomPointIn(zone)
+	pos = Vector3.new(pos.X, root.Size.Y / 2, pos.Z)
+	root.CFrame = CFrame.new(pos)
+	model.Parent = ctx.World.CreaturesFolder
+
+	local rec: Rec = {
+		Uid = uid,
+		Def = def,
+		Mut = mut,
+		Model = model,
+		Root = root,
+		Zone = zone,
+		State = "wander",
+		Pos = pos,
+		Target = randomPointIn(zone),
+		PauseUntil = 0,
+		TugBy = nil,
+		Carrier = nil,
+		Weld = nil,
+		StealCooldownUntil = 0,
+		BaseCF = nil,
+	}
+	wild[uid] = rec
+	zoneCount[zone.Id] = (zoneCount[zone.Id] or 0) + 1
+
+	local order = Config.Rarities[def.Rarity].Order
+	if order >= 5 or mut == "Rainbow" or (order >= 4 and mut ~= "Normal") then
+		ctx.NotifyAll("A " .. Builder.DisplayName(def, mut) .. " (" .. def.Rarity .. ") appeared in " .. zone.Name .. "!", "rare")
+	end
+end
+
+local function removeRec(rec: Rec)
+	if wild[rec.Uid] == nil then
+		return
+	end
+	wild[rec.Uid] = nil
+	if rec.State ~= "carried" then
+		zoneCount[rec.Zone.Id] = math.max(0, (zoneCount[rec.Zone.Id] or 1) - 1)
+	end
+	rec.Model:Destroy()
+end
+
+----------------------------------------------------------------------
+-- Tug of war
+----------------------------------------------------------------------
+local function handAttachment(player: Player): Attachment?
+	local char = player.Character
+	if not char then
+		return nil
+	end
+	local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("HumanoidRootPart")
+	if not hand then
+		return nil
+	end
+	local att = Instance.new("Attachment")
+	att.Name = "LassoAttachment"
+	att.Parent = hand
+	return att
+end
+
+local function makeRope(att0: Attachment, att1: Attachment, parent: Instance): Beam
+	local beam = Instance.new("Beam")
+	beam.Attachment0 = att0
+	beam.Attachment1 = att1
+	beam.Width0 = 0.3
+	beam.Width1 = 0.3
+	beam.Segments = 12
+	beam.CurveSize0 = 2
+	beam.CurveSize1 = -2
+	beam.FaceCamera = true
+	beam.LightInfluence = 0.5
+	beam.Color = ColorSequence.new(Color3.fromRGB(205, 160, 90))
+	beam.Parent = parent
+	return beam
+end
+
+local function endTug(player: Player, success: boolean, reason: string?)
+	local tug = tugs[player]
+	if not tug then
+		return
+	end
+	tugs[player] = nil
+	tug.Beam:Destroy()
+	tug.Att0:Destroy()
+	tug.Att1:Destroy()
+	local rec = tug.Rec
+	if rec.TugBy == player then
+		rec.TugBy = nil
+	end
+	if not success and wild[rec.Uid] and rec.State == "tug" then
+		rec.State = "wander"
+		rec.PauseUntil = os.clock() + 0.5
+	end
+	ctx.Remotes.TugEnd:FireClient(player, success, reason or "")
+end
+
+local function attachTo(player: Player, rec: Rec)
+	local hrp = hrpOf(player)
+	if not hrp then
+		return false
+	end
+	if rec.Weld then
+		rec.Weld:Destroy()
+		rec.Weld = nil
+	end
+	local h = rec.Root.Size.Y
+	rec.Root.Anchored = true
+	rec.Root.CFrame = hrp.CFrame * CFrame.new(0, 2.6 + h / 2, 0)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = hrp
+	weld.Part1 = rec.Root
+	weld.Parent = rec.Root
+	rec.Root.Anchored = false
+	rec.Weld = weld
+	rec.State = "carried"
+	rec.Carrier = player
+	carrying[player] = rec
+	player:SetAttribute("Carrying", Builder.DisplayName(rec.Def, rec.Mut))
+	local hum = humanoidOf(player)
+	if hum then
+		hum.WalkSpeed = Config.CarrySpeed
+	end
+	return true
+end
+
+local function clearCarry(player: Player)
+	local rec = carrying[player]
+	carrying[player] = nil
+	player:SetAttribute("Carrying", "")
+	local hum = humanoidOf(player)
+	if hum and hum.Health > 0 then
+		hum.WalkSpeed = Config.WalkSpeed
+	end
+	if rec then
+		rec.Carrier = nil
+	end
+	return rec
+end
+
+local function startTug(player: Player, rec: Rec, isSteal: boolean, range: number)
+	local profile = ctx.Data.Get(player)
+	local powerMult = Config.PowerMult(profile.Data.Power, player:GetAttribute("SuperLasso") == true)
+	local gain, decay = Config.TugParams(powerMult, rec.Def.Rarity, isSteal)
+	if not Config.TugDoable(gain, decay) then
+		ctx.Notify(player, "Too strong! Upgrade your Lasso Power.", "error")
+		return
+	end
+	local att0 = handAttachment(player)
+	if not att0 then
+		return
+	end
+	local att1 = Instance.new("Attachment")
+	att1.Parent = rec.Root
+	local beam = makeRope(att0, att1, rec.Root)
+
+	rec.TugBy = player
+	if not isSteal then
+		rec.State = "tug"
+		rec.BaseCF = rec.Root.CFrame
+	end
+	tugs[player] = {
+		Rec = rec,
+		Start = os.clock(),
+		Gain = gain,
+		Decay = decay,
+		IsSteal = isSteal,
+		Range = range,
+		Beam = beam,
+		Att0 = att0,
+		Att1 = att1,
+	}
+	ctx.Remotes.TugStart:FireClient(player, {
+		Uid = rec.Uid,
+		Name = Builder.DisplayName(rec.Def, rec.Mut),
+		Rarity = rec.Def.Rarity,
+		Gain = gain,
+		Decay = decay,
+		Start = Config.Tug.StartProgress,
+		Timeout = Config.Tug.Timeout,
+		IsSteal = isSteal,
+	})
+	if isSteal and rec.Carrier then
+		ctx.Notify(rec.Carrier, player.DisplayName .. " is stealing your " .. rec.Def.Name .. "! RUN HOME!", "error")
+	end
+end
+
+-- a carrier standing on their own ranch can't be robbed
+local function isSafe(player: Player): boolean
+	return ctx.Ranch.IsInOwnPlot(player)
+end
+
+local function onThrow(player: Player, uid: any)
+	if typeof(uid) ~= "string" then
+		return
+	end
+	if tugs[player] then
+		return
+	end
+	local profile = ctx.Data.Get(player)
+	if not profile then
+		return
+	end
+	local rec = wild[uid]
+	if not rec then
+		return
+	end
+	if rec.Carrier == player then
+		return
+	end
+	if carrying[player] then
+		ctx.Notify(player, "Bring your brainrot home first!", "error")
+		return
+	end
+	local hrp = hrpOf(player)
+	if not hrp then
+		return
+	end
+	local range = Config.RangeStuds(profile.Data.Range)
+	if (rec.Root.Position - hrp.Position).Magnitude > range + 4 then
+		ctx.Notify(player, "Too far! Get closer or upgrade Lasso Range.", "error")
+		return
+	end
+
+	if rec.State == "wander" then
+		if profile.Data.Power < rec.Zone.Requirement then
+			ctx.Notify(player, "You need Lasso Power " .. rec.Zone.Requirement .. " here.", "error")
+			return
+		end
+		startTug(player, rec, false, range)
+	elseif rec.State == "carried" then
+		if rec.TugBy then
+			ctx.Notify(player, "Someone is already stealing it!", "error")
+			return
+		end
+		if os.clock() < rec.StealCooldownUntil then
+			ctx.Notify(player, "It was just stolen, wait a moment!", "error")
+			return
+		end
+		if rec.Carrier and isSafe(rec.Carrier) then
+			return
+		end
+		startTug(player, rec, true, range)
+	else
+		ctx.Notify(player, "Someone is already lassoing that one!", "error")
+	end
+end
+
+local function onTugResult(player: Player, success: any)
+	local tug = tugs[player]
+	if not tug then
+		return
+	end
+	local rec = tug.Rec
+	if success ~= true then
+		endTug(player, false, "It broke free!")
+		return
+	end
+	-- anti-cheat: was it physically possible to finish this fast?
+	local maxRate = tug.Gain * Config.Tug.MaxTapsPerSecond - tug.Decay
+	local needed = 100 - Config.Tug.StartProgress
+	local elapsed = os.clock() - tug.Start
+	if maxRate <= 0 or elapsed < (needed / maxRate) * 0.85 then
+		endTug(player, false, "It broke free!")
+		return
+	end
+	if not wild[rec.Uid] then
+		endTug(player, false, "It's gone!")
+		return
+	end
+
+	if tug.IsSteal then
+		local victim = rec.Carrier
+		if victim then
+			clearCarry(victim)
+			ctx.Notify(victim, player.DisplayName .. " stole your " .. Builder.DisplayName(rec.Def, rec.Mut) .. "!", "error")
+		end
+		endTug(player, true)
+		if attachTo(player, rec) then
+			rec.StealCooldownUntil = os.clock() + Config.StealCooldown
+			ctx.Notify(player, "You stole " .. Builder.DisplayName(rec.Def, rec.Mut) .. "! Run home!", "good")
+		else
+			removeRec(rec)
+		end
+	else
+		endTug(player, true)
+		-- leaves the zone population
+		zoneCount[rec.Zone.Id] = math.max(0, (zoneCount[rec.Zone.Id] or 1) - 1)
+		-- personal luck boost can upgrade a normal brainrot on catch
+		if rec.Mut == "Normal" and (player:GetAttribute("LuckUntil") or 0) > os.time() then
+			local m = Config.RollMutation(Config.LuckBoostMult)
+			if m ~= "Normal" then
+				rec.Mut = m
+				ctx.Notify(player, "LUCKY! It turned " .. m .. "!", "rare")
+				local newModel = Builder.Build(rec.Def, m)
+				newModel:SetAttribute("Uid", rec.Uid)
+				Builder.AddTag(newModel, rec.Def, m, rec.Def.Income * Config.MutationMult(m))
+				local root = newModel.PrimaryPart :: BasePart
+				root.CFrame = rec.Root.CFrame
+				newModel.Parent = ctx.World.CreaturesFolder
+				rec.Model:Destroy()
+				rec.Model = newModel
+				rec.Root = root
+			end
+		end
+		rec.State = "carried"
+		if attachTo(player, rec) then
+			ctx.Notify(player, "Caught " .. Builder.DisplayName(rec.Def, rec.Mut) .. "! Bring it to your ranch!", "good")
+		else
+			-- player died at the last moment; don't double-decrement in removeRec
+			wild[rec.Uid] = nil
+			rec.Model:Destroy()
+		end
+	end
+end
+
+-- Drops whatever this player carries (death, leaving, rebirth, release button).
+function Creatures.DropCarried(player: Player)
+	local rec = clearCarry(player)
+	if rec then
+		if rec.TugBy then
+			endTug(rec.TugBy, false, "It ran away!")
+		end
+		wild[rec.Uid] = nil
+		rec.Model:Destroy()
+	end
+end
+
+function Creatures.CleanupPlayer(player: Player)
+	if tugs[player] then
+		endTug(player, false, "")
+	end
+	Creatures.DropCarried(player)
+	fullWarned[player] = nil
+end
+
+function Creatures.IsCarrying(player: Player): boolean
+	return carrying[player] ~= nil
+end
+
+----------------------------------------------------------------------
+-- Loops
+----------------------------------------------------------------------
+local function wanderStep(dt: number)
+	local now = os.clock()
+	for _, rec in wild do
+		if rec.State == "wander" then
+			local flat = Vector3.new(rec.Target.X - rec.Pos.X, 0, rec.Target.Z - rec.Pos.Z)
+			local dist = flat.Magnitude
+			local y = groundY(rec)
+			if now < rec.PauseUntil then
+				-- idle: little bounce
+				rec.Root.CFrame = CFrame.new(rec.Pos.X, y + math.abs(math.sin(now * 4)) * 0.3, rec.Pos.Z) * rec.Root.CFrame.Rotation
+			elseif dist < 1 then
+				rec.Target = randomPointIn(rec.Zone)
+				rec.PauseUntil = now + math.random() * 2.5
+			else
+				local speed = Config.Rarities[rec.Def.Rarity].Speed
+				local step = flat.Unit * math.min(dist, speed * dt)
+				rec.Pos = Vector3.new(rec.Pos.X + step.X, y, rec.Pos.Z + step.Z)
+				local hop = math.abs(math.sin(now * speed * 0.9)) * 0.6
+				local pos = Vector3.new(rec.Pos.X, y + hop, rec.Pos.Z)
+				rec.Root.CFrame = CFrame.lookAt(pos, pos + flat.Unit)
+			end
+		elseif rec.State == "tug" and rec.BaseCF then
+			-- struggle animation
+			rec.Root.CFrame = rec.BaseCF * CFrame.Angles(0, math.sin(now * 25) * 0.25, math.sin(now * 17) * 0.1)
+		end
+	end
+end
+
+local function checkLoop()
+	-- tug timeouts / rope snapping
+	for player, tug in tugs do
+		local hrp = hrpOf(player)
+		local rec = tug.Rec
+		local tooLong = os.clock() - tug.Start > Config.Tug.Timeout + 2
+		local gone = wild[rec.Uid] == nil
+		local far = hrp == nil or (rec.Root.Position - hrp.Position).Magnitude > tug.Range * Config.Tug.BreakDistanceMult
+		if gone then
+			endTug(player, false, "It's gone!")
+		elseif tooLong then
+			endTug(player, false, "Too slow, it broke free!")
+		elseif far then
+			endTug(player, false, "The rope snapped! Too far.")
+		elseif tug.IsSteal and rec.Carrier and isSafe(rec.Carrier) then
+			endTug(player, false, "They made it home!")
+		end
+	end
+	-- deposits
+	for player, rec in carrying do
+		if ctx.Ranch.IsInOwnPlot(player) then
+			if ctx.Ranch.Deposit(player, rec.Def.Id, rec.Mut) then
+				local name = Builder.DisplayName(rec.Def, rec.Mut)
+				local income = rec.Def.Income * Config.MutationMult(rec.Mut) * ctx.IncomeMult(player)
+				if rec.TugBy then
+					endTug(rec.TugBy, false, "They made it home!")
+				end
+				clearCarry(player)
+				wild[rec.Uid] = nil
+				rec.Model:Destroy()
+				ctx.Notify(player, name .. " joined your ranch! +" .. Util.Money(income) .. "/s", "good")
+				ctx.Remotes.Caught:FireClient(player, rec.Def.Id, rec.Mut)
+				ctx.Sync(player)
+			else
+				local last = fullWarned[player] or 0
+				if os.clock() - last > 4 then
+					fullWarned[player] = os.clock()
+					ctx.Notify(player, "Ranch full! Sell a brainrot (hold F) or buy more slots.", "error")
+				end
+			end
+		end
+	end
+end
+
+local function spawnLoop()
+	while true do
+		for _, zone in ctx.World.Zones do
+			if (zoneCount[zone.Id] or 0) < zone.MaxCreatures then
+				spawnOne(zone)
+			end
+		end
+		task.wait(1.5)
+	end
+end
+
+function Creatures.Init(context: any)
+	ctx = context
+	ctx.Remotes.ThrowLasso.OnServerEvent:Connect(onThrow)
+	ctx.Remotes.TugResult.OnServerEvent:Connect(onTugResult)
+	ctx.Remotes.Release.OnServerEvent:Connect(function(player: Player)
+		if carrying[player] then
+			Creatures.DropCarried(player)
+			ctx.Notify(player, "You let it go.", "info")
+		end
+	end)
+
+	-- fill zones quickly at start
+	for _, zone in ctx.World.Zones do
+		for _ = 1, math.floor(zone.MaxCreatures * 0.7) do
+			spawnOne(zone)
+		end
+	end
+
+	RunService.Heartbeat:Connect(wanderStep)
+	task.spawn(function()
+		while true do
+			task.wait(0.2)
+			local ok, err = pcall(checkLoop)
+			if not ok then
+				warn("[Creatures] check loop error: " .. tostring(err))
+			end
+		end
+	end)
+	task.spawn(spawnLoop)
+
+	Players.PlayerRemoving:Connect(function(player)
+		Creatures.CleanupPlayer(player)
+	end)
+end
+
+return Creatures
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
+          <string name="Name">DataService</string>
+          <string name="Source"><![CDATA[-- Loads and saves player progress with DataStoreService.
+-- In Studio, saving only works if "Enable Studio Access to API Services" is on
+-- (Game Settings -> Security). Without it the game still runs, it just won't save.
+local DataStoreService = game:GetService("DataStoreService")
+local RunService = game:GetService("RunService")
+
+local DataService = {}
+
+local STORE_NAME = "LassoBrainrot_v1"
+
+local store: DataStore? = nil
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(STORE_NAME)
+	end)
+	if ok then
+		store = result
+	else
+		warn("[Data] DataStore unavailable: " .. tostring(result))
+	end
+end
+
+export type Profile = { Data: any, CanSave: boolean }
+local profiles: { [Player]: Profile } = {}
+
+function DataService.Default()
+	return {
+		Cash = 0,
+		Power = 1,
+		Range = 1,
+		Slots = 6,
+		Rebirths = 0,
+		Ranch = {}, -- array of { Id = "Bonkus", Mut = "Normal" }
+		Index = {}, -- [creatureId] = true
+		TotalCaught = 0,
+		LastOnline = 0,
+		DailyDay = 0,
+		DailyStreak = 0,
+		LuckUntil = 0,
+	}
+end
+
+local function reconcile(data: any)
+	for k, v in DataService.Default() do
+		if data[k] == nil then
+			data[k] = v
+		end
+	end
+end
+
+local function key(player: Player): string
+	return "u_" .. player.UserId
+end
+
+function DataService.Load(player: Player): Profile
+	local data, success = nil, false
+	if store then
+		for attempt = 1, 3 do
+			local ok, result = pcall(function()
+				return (store :: DataStore):GetAsync(key(player))
+			end)
+			if ok then
+				data, success = result, true
+				break
+			end
+			warn(string.format("[Data] Load failed for %s (try %d): %s", player.Name, attempt, tostring(result)))
+			task.wait(1.5)
+		end
+	end
+	if type(data) ~= "table" then
+		data = DataService.Default()
+	end
+	reconcile(data)
+	-- if loading failed, never save (would wipe their real progress)
+	local profile = { Data = data, CanSave = success }
+	if not success and RunService:IsStudio() then
+		warn("[Data] Not saving in Studio. Turn on Game Settings -> Security -> Enable Studio Access to API Services to test saving.")
+	end
+	profiles[player] = profile
+	return profile
+end
+
+function DataService.Get(player: Player): Profile?
+	return profiles[player]
+end
+
+function DataService.Save(player: Player, release: boolean?)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	if release then
+		profiles[player] = nil
+	end
+	if not profile.CanSave or not store then
+		return
+	end
+	profile.Data.LastOnline = os.time()
+	for attempt = 1, 3 do
+		local ok, err = pcall(function()
+			(store :: DataStore):SetAsync(key(player), profile.Data, { player.UserId })
+		end)
+		if ok then
+			return
+		end
+		warn(string.format("[Data] Save failed for %s (try %d): %s", player.Name, attempt, tostring(err)))
+		task.wait(2)
+	end
+end
+
+function DataService.All(): { [Player]: Profile }
+	return profiles
+end
+
+return DataService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="9">
+        <Properties>
+          <string name="Name">Main</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[-- Server entry point: wires everything together.
+local Lighting = game:GetService("Lighting")
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Util = require(ReplicatedStorage.Shared.Util)
+
+local DataService = require(script.Parent.DataService)
+local WorldBuilder = require(script.Parent.WorldBuilder)
+local Ranch = require(script.Parent.Ranch)
+local Creatures = require(script.Parent.Creatures)
+
+----------------------------------------------------------------------
+-- Remotes
+----------------------------------------------------------------------
+local remotesFolder = Instance.new("Folder")
+remotesFolder.Name = "Remotes"
+local Remotes = {}
+for _, name in {
+	"ThrowLasso", -- C->S uid
+	"TugStart", -- S->C info
+	"TugResult", -- C->S success
+	"TugEnd", -- S->C success, reason
+	"Release", -- C->S
+	"BuyUpgrade", -- C->S name
+	"Rebirth", -- C->S
+	"Notify", -- S->C text, kind
+	"Popup", -- S->C title, body
+	"Caught", -- S->C creatureId, mutation
+	"ClientReady", -- C->S
+} do
+	local r = Instance.new("RemoteEvent")
+	r.Name = name
+	r.Parent = remotesFolder
+	Remotes[name] = r
+end
+remotesFolder.Parent = ReplicatedStorage
+
+----------------------------------------------------------------------
+-- Shared context passed to modules
+----------------------------------------------------------------------
+local ctx: any = {
+	Remotes = Remotes,
+	Data = DataService,
+}
+
+local goldenUntil = 0
+local readyPlayers: { [Player]: boolean } = {}
+local pendingPopups: { [Player]: { { string } } } = {}
+
+function ctx.IsGolden(): boolean
+	return os.time() < goldenUntil
+end
+
+function ctx.IncomeMult(player: Player): number
+	local profile = DataService.Get(player)
+	local m = profile and Config.RebirthMult(profile.Data.Rebirths) or 1
+	if player:GetAttribute("DoubleCash") then
+		m *= 2
+	end
+	return m
+end
+
+function ctx.Notify(player: Player, text: string, kind: string?)
+	Remotes.Notify:FireClient(player, text, kind or "info")
+end
+
+function ctx.NotifyAll(text: string, kind: string?)
+	Remotes.Notify:FireAllClients(text, kind or "info")
+end
+
+function ctx.Popup(player: Player, title: string, body: string)
+	if readyPlayers[player] then
+		Remotes.Popup:FireClient(player, title, body)
+	else
+		pendingPopups[player] = pendingPopups[player] or {}
+		table.insert(pendingPopups[player], { title, body })
+	end
+end
+
+function ctx.AddCash(player: Player, amount: number)
+	local profile = DataService.Get(player)
+	if profile then
+		profile.Data.Cash += amount
+	end
+end
+
+-- Pushes data to player attributes (the client UI reads these).
+function ctx.Sync(player: Player)
+	local profile = DataService.Get(player)
+	if not profile then
+		return
+	end
+	local d = profile.Data
+	player:SetAttribute("Cash", d.Cash)
+	player:SetAttribute("Power", d.Power)
+	player:SetAttribute("Range", d.Range)
+	player:SetAttribute("Slots", d.Slots)
+	player:SetAttribute("Rebirths", d.Rebirths)
+	player:SetAttribute("RanchCount", #d.Ranch)
+	player:SetAttribute("Income", Ranch.Income(player))
+	player:SetAttribute("LuckUntil", d.LuckUntil)
+	local ls = player:FindFirstChild("leaderstats")
+	if ls then
+		(ls:FindFirstChild("Cash") :: StringValue).Value = Util.Money(d.Cash);
+		(ls:FindFirstChild("Rebirths") :: IntValue).Value = d.Rebirths
+	end
+end
+
+ctx.World = WorldBuilder.Build()
+Ranch.Init(ctx)
+ctx.Ranch = Ranch
+Creatures.Init(ctx)
+ctx.Creatures = Creatures
+
+----------------------------------------------------------------------
+-- Game passes
+----------------------------------------------------------------------
+local function checkPasses(player: Player)
+	for name, id in Config.GamePasses do
+		if id ~= 0 then
+			local ok, owns = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, id)
+			if ok and owns then
+				player:SetAttribute(name, true)
+			end
+		end
+	end
+end
+
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
+	if not purchased then
+		return
+	end
+	for name, id in Config.GamePasses do
+		if id == passId then
+			player:SetAttribute(name, true)
+			ctx.Notify(player, "Thanks for your purchase!", "good")
+			Ranch.Rebuild(player)
+			ctx.Sync(player)
+		end
+	end
+end)
+
+MarketplaceService.ProcessReceipt = function(info)
+	local player = Players:GetPlayerByUserId(info.PlayerId)
+	local profile = player and DataService.Get(player)
+	if not player or not profile then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local d = profile.Data
+	if info.ProductId == Config.Products.LuckBoost and info.ProductId ~= 0 then
+		d.LuckUntil = math.max(os.time(), d.LuckUntil) + Config.LuckBoostSeconds
+		ctx.Notify(player, "Luck Boost active! Catches can turn Gold, Diamond or Rainbow.", "rare")
+	elseif info.ProductId == Config.Products.CashPack and info.ProductId ~= 0 then
+		local amount = math.max(5000, math.floor(Ranch.Income(player) * 600))
+		d.Cash += amount
+		ctx.Notify(player, "+" .. Util.Money(amount) .. "!", "money")
+	else
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	ctx.Sync(player)
+	task.spawn(DataService.Save, player)
+	return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+
+----------------------------------------------------------------------
+-- Players
+----------------------------------------------------------------------
+local function onCharacter(player: Player, char: Model)
+	local hum = char:WaitForChild("Humanoid", 10) :: Humanoid?
+	local hrp = char:WaitForChild("HumanoidRootPart", 10) :: BasePart?
+	if not hum or not hrp then
+		return
+	end
+	hum.WalkSpeed = Config.WalkSpeed
+	local plot = Ranch.GetPlot(player)
+	if plot then
+		task.defer(function()
+			char:PivotTo(plot.SpawnCFrame)
+		end)
+	end
+	hum.Died:Connect(function()
+		Creatures.CleanupPlayer(player)
+	end)
+end
+
+local function onPlayerAdded(player: Player)
+	local profile = DataService.Load(player)
+	if not player.Parent then
+		DataService.Save(player, true)
+		return
+	end
+	local d = profile.Data
+
+	-- sanity clamp
+	for name, u in Config.Upgrades do
+		d[name] = math.clamp(math.floor(tonumber(d[name]) or u.Start), u.Start, u.Max)
+	end
+
+	local ls = Instance.new("Folder")
+	ls.Name = "leaderstats"
+	local cash = Instance.new("StringValue")
+	cash.Name = "Cash"
+	cash.Parent = ls
+	local reb = Instance.new("IntValue")
+	reb.Name = "Rebirths"
+	reb.Parent = ls
+	ls.Parent = player
+
+	checkPasses(player)
+	local plot = Ranch.AssignPlot(player)
+	if not plot then
+		ctx.Popup(player, "Server full", "No free ranch on this server. Please join another server!")
+	end
+	Ranch.Rebuild(player)
+
+	-- offline earnings
+	local income = Ranch.Income(player)
+	if d.LastOnline > 0 and income > 0 then
+		local away = math.clamp(os.time() - d.LastOnline, 0, Config.OfflineCapSeconds)
+		local earned = math.floor(away * income * Config.OfflineRate)
+		if earned > 0 and away > 60 then
+			d.Cash += earned
+			ctx.Popup(player, "Welcome back!", "Your brainrots earned " .. Util.Money(earned) .. " while you were away (" .. Util.Time(away) .. ").")
+		end
+	end
+
+	-- daily reward
+	local today = math.floor(os.time() / 86400)
+	if d.DailyDay ~= today then
+		if d.DailyDay == today - 1 then
+			d.DailyStreak = math.min(d.DailyStreak + 1, 7)
+		else
+			d.DailyStreak = 1
+		end
+		d.DailyDay = today
+		local reward = math.max(100 * d.DailyStreak, math.floor(income * 120 * d.DailyStreak))
+		d.Cash += reward
+		ctx.Popup(player, "Daily Reward - Day " .. d.DailyStreak, "You got " .. Util.Money(reward) .. "! Come back tomorrow for more (streak up to 7 days).")
+	end
+
+	ctx.Sync(player)
+
+	player.CharacterAdded:Connect(function(char)
+		onCharacter(player, char)
+	end)
+	if player.Character then
+		task.spawn(onCharacter, player, player.Character)
+	end
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, p in Players:GetPlayers() do
+	task.spawn(onPlayerAdded, p)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	Creatures.CleanupPlayer(player)
+	Ranch.ReleasePlot(player)
+	DataService.Save(player, true)
+	readyPlayers[player] = nil
+	pendingPopups[player] = nil
+end)
+
+game:BindToClose(function()
+	local threads = 0
+	for player in DataService.All() do
+		threads += 1
+		task.spawn(function()
+			DataService.Save(player, true)
+			threads -= 1
+		end)
+	end
+	local t0 = os.clock()
+	while threads > 0 and os.clock() - t0 < 25 do
+		task.wait(0.2)
+	end
+end)
+
+Remotes.ClientReady.OnServerEvent:Connect(function(player)
+	if readyPlayers[player] then
+		return
+	end
+	readyPlayers[player] = true
+	-- wait a moment so the UI is fully built
+	task.delay(1, function()
+		for _, p in pendingPopups[player] or {} do
+			Remotes.Popup:FireClient(player, p[1], p[2])
+		end
+		pendingPopups[player] = nil
+	end)
+end)
+
+----------------------------------------------------------------------
+-- Shop / rebirth
+----------------------------------------------------------------------
+Remotes.BuyUpgrade.OnServerEvent:Connect(function(player, name)
+	if typeof(name) ~= "string" or not Config.Upgrades[name] then
+		return
+	end
+	local profile = DataService.Get(player)
+	if not profile then
+		return
+	end
+	local d = profile.Data
+	local u = Config.Upgrades[name]
+	if d[name] >= u.Max then
+		ctx.Notify(player, u.Display .. " is maxed!", "info")
+		return
+	end
+	local cost = Config.UpgradeCost(name, d[name])
+	if d.Cash < cost then
+		ctx.Notify(player, "Not enough cash! Need " .. Util.Money(cost), "error")
+		return
+	end
+	d.Cash -= cost
+	d[name] += 1
+	if name == "Slots" then
+		Ranch.Rebuild(player)
+	end
+	ctx.Sync(player)
+	ctx.Notify(player, u.Display .. " upgraded to " .. d[name] .. "!", "good")
+end)
+
+Remotes.Rebirth.OnServerEvent:Connect(function(player)
+	local profile = DataService.Get(player)
+	if not profile then
+		return
+	end
+	local d = profile.Data
+	local cost = Config.RebirthCost(d.Rebirths)
+	if d.Cash < cost then
+		ctx.Notify(player, "You need " .. Util.Money(cost) .. " to rebirth.", "error")
+		return
+	end
+	Creatures.CleanupPlayer(player)
+	d.Rebirths += 1
+	d.Cash = 0
+	d.Power = Config.Upgrades.Power.Start
+	d.Range = Config.Upgrades.Range.Start
+	d.Slots = Config.Upgrades.Slots.Start
+	d.Ranch = {}
+	Ranch.Rebuild(player)
+	ctx.Sync(player)
+	ctx.NotifyAll(player.DisplayName .. " rebirthed! (Rebirth " .. d.Rebirths .. ")", "rare")
+	ctx.Notify(player, "Income is now x" .. Config.RebirthMult(d.Rebirths) .. " forever!", "good")
+	task.spawn(DataService.Save, player)
+end)
+
+----------------------------------------------------------------------
+-- Income tick
+----------------------------------------------------------------------
+task.spawn(function()
+	while true do
+		task.wait(1)
+		for player, profile in DataService.All() do
+			if player.Parent then
+				profile.Data.Cash += Ranch.Income(player)
+				ctx.Sync(player)
+			end
+		end
+	end
+end)
+
+-- Autosave
+task.spawn(function()
+	while true do
+		task.wait(90)
+		for player in DataService.All() do
+			task.spawn(DataService.Save, player)
+		end
+	end
+end)
+
+----------------------------------------------------------------------
+-- Golden Hour event: better spawns + mutations for everyone
+----------------------------------------------------------------------
+task.spawn(function()
+	local cc = Lighting:FindFirstChild("GameColor") :: ColorCorrectionEffect
+	while true do
+		task.wait(Config.GoldenHour.Interval)
+		goldenUntil = os.time() + Config.GoldenHour.Duration
+		workspace:SetAttribute("GoldenUntil", goldenUntil)
+		ctx.NotifyAll("GOLDEN HOUR! Rare brainrots and mutations x" .. Config.GoldenHour.Luck .. " for " .. Config.GoldenHour.Duration .. "s!", "rare")
+		TweenService:Create(cc, TweenInfo.new(2), { TintColor = Color3.fromRGB(255, 225, 160) }):Play()
+		task.wait(Config.GoldenHour.Duration)
+		TweenService:Create(cc, TweenInfo.new(2), { TintColor = Color3.fromRGB(255, 255, 255) }):Play()
+	end
+end)
+
+print("[" .. Config.GameName .. "] server ready")
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="10">
+        <Properties>
+          <string name="Name">Ranch</string>
+          <string name="Source"><![CDATA[-- Player ranches: plot ownership, brainrots on pads, income, selling.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Util = require(ReplicatedStorage.Shared.Util)
+local Builder = require(ReplicatedStorage.Shared.CreatureBuilder)
+
+local Ranch = {}
+local ctx: any
+
+local plotOf: { [Player]: any } = {}
+
+local function setSign(plot: any, text: string)
+	for _, sg in plot.Sign:GetChildren() do
+		if sg:IsA("SurfaceGui") then
+			(sg:FindFirstChild("Label") :: TextLabel).Text = text
+		end
+	end
+end
+
+function Ranch.Init(context: any)
+	ctx = context
+end
+
+function Ranch.GetPlot(player: Player)
+	return plotOf[player]
+end
+
+function Ranch.AssignPlot(player: Player)
+	for _, plot in ctx.World.Plots do
+		if plot.Owner == nil then
+			plot.Owner = player
+			plotOf[player] = plot
+			setSign(plot, player.DisplayName .. "'s Ranch")
+			player:SetAttribute("PlotIndex", plot.Index)
+			return plot
+		end
+	end
+	return nil
+end
+
+function Ranch.ReleasePlot(player: Player)
+	local plot = plotOf[player]
+	if not plot then
+		return
+	end
+	plot.CreatureFolder:ClearAllChildren()
+	for _, pad in plot.Pads do
+		pad.Color = Color3.fromRGB(120, 120, 120)
+		pad.Transparency = 0.6
+	end
+	setSign(plot, "Empty Ranch")
+	plot.Owner = nil
+	plotOf[player] = nil
+end
+
+-- Income of one ranch entry for this player (with all multipliers).
+function Ranch.EntryIncome(player: Player, entry: any): number
+	local def = Config.CreatureById[entry.Id]
+	if not def then
+		return 0
+	end
+	return def.Income * Config.MutationMult(entry.Mut) * ctx.IncomeMult(player)
+end
+
+function Ranch.Income(player: Player): number
+	local profile = ctx.Data.Get(player)
+	if not profile then
+		return 0
+	end
+	local total = 0
+	for _, entry in profile.Data.Ranch do
+		total += Ranch.EntryIncome(player, entry)
+	end
+	return total
+end
+
+function Ranch.SellPrice(entry: any): number
+	local def = Config.CreatureById[entry.Id]
+	if not def then
+		return 0
+	end
+	return math.floor(def.Income * Config.MutationMult(entry.Mut) * Config.SellMultiplier)
+end
+
+function Ranch.IsInOwnPlot(player: Player): boolean
+	local plot = plotOf[player]
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not plot or not hrp then
+		return false
+	end
+	local d = hrp.Position - plot.Center
+	local half = plot.Size / 2
+	return math.abs(d.X) <= half and math.abs(d.Z) <= half and d.Y < 20
+end
+
+function Ranch.Sell(player: Player, slot: number)
+	local profile = ctx.Data.Get(player)
+	if not profile then
+		return
+	end
+	local entry = profile.Data.Ranch[slot]
+	if not entry then
+		return
+	end
+	local price = Ranch.SellPrice(entry)
+	table.remove(profile.Data.Ranch, slot)
+	ctx.AddCash(player, price)
+	local def = Config.CreatureById[entry.Id]
+	ctx.Notify(player, "Sold " .. Builder.DisplayName(def, entry.Mut) .. " for " .. Util.Money(price), "money")
+	Ranch.Rebuild(player)
+	ctx.Sync(player)
+end
+
+-- Redraws all brainrots and pads on the player's plot.
+function Ranch.Rebuild(player: Player)
+	local plot = plotOf[player]
+	local profile = ctx.Data.Get(player)
+	if not plot or not profile then
+		return
+	end
+	local data = profile.Data
+	plot.CreatureFolder:ClearAllChildren()
+
+	for i, pad in plot.Pads do
+		if i <= data.Slots then
+			pad.Color = Color3.fromRGB(120, 230, 120)
+			pad.Transparency = 0.2
+		else
+			pad.Color = Color3.fromRGB(120, 120, 120)
+			pad.Transparency = 0.75
+		end
+	end
+
+	for i, entry in data.Ranch do
+		local def = Config.CreatureById[entry.Id]
+		local pad = plot.Pads[i]
+		if def and pad then
+			local model = Builder.Build(def, entry.Mut)
+			local root = model.PrimaryPart :: BasePart
+			local pos = pad.Position + Vector3.new(0, root.Size.Y / 2 + 0.2, 0)
+			-- face +Z (towards the front of the ranch)
+			root.CFrame = CFrame.new(pos) * CFrame.Angles(0, math.pi, 0)
+			Builder.AddTag(model, def, entry.Mut, Ranch.EntryIncome(player, entry))
+
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.ActionText = "Sell " .. Util.Money(Ranch.SellPrice(entry))
+			prompt.ObjectText = Builder.DisplayName(def, entry.Mut)
+			prompt.HoldDuration = 0.6
+			prompt.MaxActivationDistance = 9
+			prompt.RequiresLineOfSight = false
+			prompt.KeyboardKeyCode = Enum.KeyCode.F
+			prompt.Parent = root
+			local slot = i
+			prompt.Triggered:Connect(function(who: Player)
+				if who == player then
+					Ranch.Sell(player, slot)
+				end
+			end)
+			model.Parent = plot.CreatureFolder
+		end
+	end
+end
+
+-- Adds a caught brainrot. Returns false if the ranch is full.
+function Ranch.Deposit(player: Player, creatureId: string, mutation: string): boolean
+	local profile = ctx.Data.Get(player)
+	if not profile or not plotOf[player] then
+		return false
+	end
+	local data = profile.Data
+	if #data.Ranch >= data.Slots then
+		return false
+	end
+	table.insert(data.Ranch, { Id = creatureId, Mut = mutation })
+	data.Index[creatureId] = true
+	data.TotalCaught += 1
+	Ranch.Rebuild(player)
+	return true
+end
+
+return Ranch
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="11">
+        <Properties>
+          <string name="Name">WorldBuilder</string>
+          <string name="Source"><![CDATA[-- Builds the whole map from code: ranch plots, wild zones, gates, decorations, lighting.
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local WorldBuilder = {}
+
+local PLOT_SIZE = 50
+local PLOT_X = { -90, -30, 30, 90 }
+local PLOT_ROWS = { -40, -110 }
+local SLOT_COLS = { -16, -8, 0, 8, 16 }
+local SLOT_ROWS = { 13, 4.5, -4, -12.5 }
+local MAX_SLOTS = 20
+
+local rng = Random.new(1337) -- fixed seed = same map every server
+
+local function part(props: { [string]: any }, parent: Instance): BasePart
+	local p = Instance.new(props.Class or "Part") :: BasePart
+	props.Class = nil
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	p.Parent = parent
+	return p
+end
+
+local function surfaceText(p: BasePart, face: Enum.NormalId, text: string, color: Color3?): TextLabel
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = face
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 20
+	sg.LightInfluence = 0
+	sg.Parent = p
+	local l = Instance.new("TextLabel")
+	l.Name = "Label"
+	l.Size = UDim2.fromScale(1, 1)
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.FredokaOne
+	l.TextScaled = true
+	l.TextColor3 = color or Color3.new(1, 1, 1)
+	l.TextStrokeTransparency = 0
+	l.Text = text
+	l.Parent = sg
+	return l
+end
+
+local function setupLighting()
+	Lighting.ClockTime = 14
+	Lighting.Brightness = 2.5
+	Lighting.Ambient = Color3.fromRGB(110, 110, 120)
+	Lighting.OutdoorAmbient = Color3.fromRGB(150, 150, 160)
+	Lighting.GlobalShadows = true
+	local atm = Instance.new("Atmosphere")
+	atm.Density = 0.28
+	atm.Haze = 1
+	atm.Color = Color3.fromRGB(200, 220, 255)
+	atm.Decay = Color3.fromRGB(120, 140, 200)
+	atm.Parent = Lighting
+	local cc = Instance.new("ColorCorrectionEffect")
+	cc.Name = "GameColor"
+	cc.Saturation = 0.2
+	cc.Contrast = 0.05
+	cc.Parent = Lighting
+	local bloom = Instance.new("BloomEffect")
+	bloom.Intensity = 0.6
+	bloom.Size = 30
+	bloom.Threshold = 1.5
+	bloom.Parent = Lighting
+end
+
+local function tree(parent: Instance, pos: Vector3)
+	local h = rng:NextNumber(6, 10)
+	part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(h, 1.6, 1.6), CFrame = CFrame.new(pos + Vector3.new(0, h / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(110, 75, 45), Material = Enum.Material.Wood }, parent)
+	local d = rng:NextNumber(6, 9)
+	part({ Shape = Enum.PartType.Ball, Size = Vector3.new(d, d, d), Position = pos + Vector3.new(0, h + d * 0.3, 0), Color = Color3.fromRGB(70, rng:NextInteger(150, 190), 70), Material = Enum.Material.Grass }, parent)
+end
+
+local function cactus(parent: Instance, pos: Vector3)
+	local h = rng:NextNumber(5, 9)
+	local green = Color3.fromRGB(60, 150, 70)
+	part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(h, 1.8, 1.8), CFrame = CFrame.new(pos + Vector3.new(0, h / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = green }, parent)
+	part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.5, 1.2, 1.2), CFrame = CFrame.new(pos + Vector3.new(1.3, h * 0.6, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = green }, parent)
+end
+
+local function rock(parent: Instance, pos: Vector3, color: Color3)
+	local s = rng:NextNumber(2, 5)
+	part({ Size = Vector3.new(s, s * 0.7, s * 1.2), CFrame = CFrame.new(pos + Vector3.new(0, s * 0.3, 0)) * CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0, 6.28), rng:NextNumber(-0.3, 0.3)), Color = color, Material = Enum.Material.Slate }, parent)
+end
+
+local function crystal(parent: Instance, pos: Vector3)
+	local h = rng:NextNumber(4, 10)
+	local colors = { Color3.fromRGB(255, 60, 200), Color3.fromRGB(60, 220, 255), Color3.fromRGB(255, 140, 40) }
+	part({ Size = Vector3.new(1.5, h, 1.5), CFrame = CFrame.new(pos + Vector3.new(0, h / 2 - 0.5, 0)) * CFrame.Angles(rng:NextNumber(-0.4, 0.4), rng:NextNumber(0, 6.28), rng:NextNumber(-0.4, 0.4)), Color = colors[rng:NextInteger(1, #colors)], Material = Enum.Material.Neon, CanCollide = false }, parent)
+end
+
+local function decorate(zone: any, parent: Instance)
+	local w = Config.MapHalfWidth
+	local count = 28
+	for _ = 1, count do
+		-- keep decorations near the edges so the middle stays open for catching
+		local x = rng:NextNumber(-w + 4, w - 4)
+		if math.abs(x) < 40 then
+			x = (x < 0 and -1 or 1) * rng:NextNumber(40, w - 4)
+		end
+		local z = rng:NextNumber(zone.ZMin + 8, zone.ZMax - 8)
+		local pos = Vector3.new(x, 0, z)
+		if zone.Id == 1 then
+			if rng:NextNumber() < 0.6 then
+				tree(parent, pos)
+			else
+				rock(parent, pos, Color3.fromRGB(140, 140, 150))
+			end
+		elseif zone.Id == 2 then
+			if rng:NextNumber() < 0.6 then
+				cactus(parent, pos)
+			else
+				rock(parent, pos, Color3.fromRGB(200, 150, 90))
+			end
+		else
+			if rng:NextNumber() < 0.6 then
+				crystal(parent, pos)
+			else
+				rock(parent, pos, Color3.fromRGB(40, 30, 50))
+			end
+		end
+	end
+	if zone.Id == 3 then
+		-- glowing lava rivers
+		for i = 1, 3 do
+			local z = zone.ZMin + i * (zone.ZMax - zone.ZMin) / 4
+			part({ Size = Vector3.new(Config.MapHalfWidth * 2, 0.2, 3), Position = Vector3.new(0, 0.05, z), Color = Color3.fromRGB(255, 90, 20), Material = Enum.Material.Neon, CanCollide = false }, parent)
+		end
+	end
+end
+
+function WorldBuilder.Build()
+	setupLighting()
+
+	local map = Instance.new("Folder")
+	map.Name = "Map"
+	map.Parent = workspace
+
+	local creatures = Instance.new("Folder")
+	creatures.Name = "Creatures"
+	creatures.Parent = workspace
+
+	local w = Config.MapHalfWidth
+	local baseZMin, baseZMax = -150, 10
+
+	-- Ranch area floor
+	part({ Name = "BaseFloor", Size = Vector3.new(w * 2 + 20, 2, baseZMax - baseZMin), Position = Vector3.new(0, -1, (baseZMin + baseZMax) / 2), Color = Color3.fromRGB(130, 210, 110), Material = Enum.Material.Grass }, map)
+
+	-- Spawn (players are moved to their ranch right after spawning)
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Anchored = true
+	spawn.Size = Vector3.new(10, 1, 10)
+	spawn.Position = Vector3.new(0, 0.5, -75)
+	spawn.Duration = 0
+	spawn.Transparency = 1
+	spawn.CanCollide = false
+	spawn.Parent = map
+
+	-- Zones
+	local zonesFolder = Instance.new("Folder")
+	zonesFolder.Name = "Zones"
+	zonesFolder.Parent = map
+	local gates = Instance.new("Folder")
+	gates.Name = "Gates"
+	gates.Parent = map
+	local deco = Instance.new("Folder")
+	deco.Name = "Decorations"
+	deco.Parent = map
+
+	local zones = {}
+	for _, z in Config.Zones do
+		local len = z.ZMax - z.ZMin
+		local floor = part({
+			Name = "Zone" .. z.Id,
+			Size = Vector3.new(w * 2 + 20, 2, len),
+			Position = Vector3.new(0, -1, (z.ZMin + z.ZMax) / 2),
+			Color = z.Color,
+			Material = Enum.Material[z.Material],
+		}, zonesFolder)
+		floor:SetAttribute("ZoneId", z.Id)
+
+		-- Entrance arch with the zone name
+		local signPos = Vector3.new(0, 16, z.ZMin + 1)
+		part({ Size = Vector3.new(2, 18, 2), Position = Vector3.new(-22, 9, z.ZMin + 1), Color = Color3.fromRGB(90, 60, 40), Material = Enum.Material.Wood }, deco)
+		part({ Size = Vector3.new(2, 18, 2), Position = Vector3.new(22, 9, z.ZMin + 1), Color = Color3.fromRGB(90, 60, 40), Material = Enum.Material.Wood }, deco)
+		local sign = part({ Size = Vector3.new(46, 5, 1), Position = signPos, Color = Color3.fromRGB(60, 40, 30), Material = Enum.Material.Wood }, deco)
+		local zoneTitle = z.Name .. (z.Requirement > 1 and ("  (Power " .. z.Requirement .. ")") or "")
+		surfaceText(sign, Enum.NormalId.Front, zoneTitle, Color3.fromRGB(255, 230, 120))
+		surfaceText(sign, Enum.NormalId.Back, zoneTitle, Color3.fromRGB(255, 230, 120))
+
+		if z.Requirement > 1 then
+			local gate = part({
+				Name = "Gate" .. z.Id,
+				Size = Vector3.new(w * 2, 40, 1),
+				Position = Vector3.new(0, 20, z.ZMin),
+				Color = Color3.fromRGB(255, 60, 60),
+				Material = Enum.Material.ForceField,
+				Transparency = 0.3,
+				CanCollide = true,
+			}, gates)
+			gate:SetAttribute("Requirement", z.Requirement)
+			local text = "LOCKED - Lasso Power " .. z.Requirement .. " needed"
+			for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+				local sg = Instance.new("SurfaceGui")
+				sg.Face = face
+				sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+				sg.PixelsPerStud = 10
+				sg.LightInfluence = 0
+				sg.Parent = gate
+				local l = Instance.new("TextLabel")
+				l.Name = "Label"
+				l.Size = UDim2.new(1, 0, 0, 60)
+				l.Position = UDim2.new(0, 0, 0, 40)
+				l.BackgroundTransparency = 1
+				l.Font = Enum.Font.FredokaOne
+				l.TextScaled = true
+				l.TextColor3 = Color3.new(1, 1, 1)
+				l.TextStrokeTransparency = 0
+				l.Text = text
+				l.Parent = sg
+			end
+		end
+
+		decorate(z, deco)
+		table.insert(zones, z)
+	end
+
+	-- Invisible walls around everything
+	local zMax = Config.Zones[#Config.Zones].ZMax
+	local walls = Instance.new("Folder")
+	walls.Name = "Walls"
+	walls.Parent = map
+	local totalLen = zMax - baseZMin
+	local midZ = (zMax + baseZMin) / 2
+	for _, x in { -w - 1, w + 1 } do
+		part({ Size = Vector3.new(2, 80, totalLen), Position = Vector3.new(x, 40, midZ), Transparency = 1 }, walls)
+	end
+	for _, z in { baseZMin - 1, zMax + 1 } do
+		part({ Size = Vector3.new(w * 2 + 4, 80, 2), Position = Vector3.new(0, 40, z), Transparency = 1 }, walls)
+	end
+
+	-- Ranch plots
+	local plotsFolder = Instance.new("Folder")
+	plotsFolder.Name = "Plots"
+	plotsFolder.Parent = map
+	local plots = {}
+	local index = 0
+	for _, rz in PLOT_ROWS do
+		for _, rx in PLOT_X do
+			index += 1
+			local center = Vector3.new(rx, 0, rz)
+			local folder = Instance.new("Model")
+			folder.Name = "Plot" .. index
+			folder.Parent = plotsFolder
+
+			local base = part({
+				Name = "Base",
+				Size = Vector3.new(PLOT_SIZE, 0.4, PLOT_SIZE),
+				Position = center + Vector3.new(0, 0.2, 0),
+				Color = Color3.fromRGB(190, 150, 100),
+				Material = Enum.Material.WoodPlanks,
+			}, folder)
+
+			-- fence posts on the corners + back rail
+			local fenceColor = Color3.fromRGB(240, 240, 240)
+			for _, cx in { -1, 1 } do
+				for _, cz in { -1, 1 } do
+					part({ Size = Vector3.new(1.2, 5, 1.2), Position = center + Vector3.new(cx * 24.4, 2.5, cz * 24.4), Color = fenceColor }, folder)
+				end
+			end
+			part({ Size = Vector3.new(PLOT_SIZE, 1, 0.6), Position = center + Vector3.new(0, 3, -24.4), Color = fenceColor }, folder)
+			part({ Size = Vector3.new(0.6, 1, PLOT_SIZE), Position = center + Vector3.new(-24.4, 3, 0), Color = fenceColor }, folder)
+			part({ Size = Vector3.new(0.6, 1, PLOT_SIZE), Position = center + Vector3.new(24.4, 3, 0), Color = fenceColor }, folder)
+
+			-- owner sign (front edge, facing +Z towards the wild)
+			local signPost = part({ Size = Vector3.new(1, 8, 1), Position = center + Vector3.new(-14, 4, 24.4), Color = Color3.fromRGB(90, 60, 40), Material = Enum.Material.Wood }, folder)
+			local sign = part({ Name = "Sign", Size = Vector3.new(18, 4, 0.6), Position = signPost.Position + Vector3.new(9, 3, 0), Color = Color3.fromRGB(90, 60, 40), Material = Enum.Material.Wood }, folder)
+			surfaceText(sign, Enum.NormalId.Back, "Empty Ranch", Color3.fromRGB(255, 240, 200))
+			surfaceText(sign, Enum.NormalId.Front, "Empty Ranch", Color3.fromRGB(255, 240, 200))
+
+			-- slot pads
+			local pads = {}
+			local padsFolder = Instance.new("Folder")
+			padsFolder.Name = "Pads"
+			padsFolder.Parent = folder
+			local n = 0
+			for _, sz in SLOT_ROWS do
+				for _, sx in SLOT_COLS do
+					n += 1
+					if n > MAX_SLOTS then
+						break
+					end
+					local pad = part({
+						Name = "Pad" .. n,
+						Size = Vector3.new(6, 0.3, 6),
+						Position = center + Vector3.new(sx, 0.5, sz - 2),
+						Color = Color3.fromRGB(120, 120, 120),
+						Material = Enum.Material.SmoothPlastic,
+						Transparency = 0.6,
+						CanCollide = false,
+					}, padsFolder)
+					table.insert(pads, pad)
+				end
+			end
+
+			local creatureFolder = Instance.new("Folder")
+			creatureFolder.Name = "Brainrots"
+			creatureFolder.Parent = folder
+
+			table.insert(plots, {
+				Index = index,
+				Center = center,
+				Size = PLOT_SIZE,
+				Model = folder,
+				Base = base,
+				Sign = sign,
+				Pads = pads,
+				CreatureFolder = creatureFolder,
+				SpawnCFrame = CFrame.lookAt(center + Vector3.new(0, 4, 18), center + Vector3.new(0, 4, 60)),
+				Owner = nil,
+			})
+		end
+	end
+
+	return {
+		Map = map,
+		CreaturesFolder = creatures,
+		Zones = zones,
+		Plots = plots,
+	}
+end
+
+return WorldBuilder
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="12">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="13">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="Folder" referent="14">
+        <Properties>
+          <string name="Name">Client</string>
+        </Properties>
+        <Item class="ModuleScript" referent="15">
+          <Properties>
+            <string name="Name">Hud</string>
+            <string name="Source"><![CDATA[-- Builds all on-screen UI in code. Main.client uses the functions returned here.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Util = require(ReplicatedStorage.Shared.Util)
+
+local player = Players.LocalPlayer
+
+local Hud = {}
+
+local FONT = Enum.Font.FredokaOne
+local WHITE = Color3.new(1, 1, 1)
+local DARK = Color3.fromRGB(30, 30, 45)
+
+local KIND_COLORS = {
+	info = Color3.fromRGB(70, 130, 255),
+	good = Color3.fromRGB(60, 200, 90),
+	error = Color3.fromRGB(235, 70, 70),
+	money = Color3.fromRGB(60, 190, 80),
+	rare = Color3.fromRGB(200, 90, 255),
+}
+
+local function corner(parent: Instance, r: number?)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 12)
+	c.Parent = parent
+end
+
+local function stroke(parent: Instance, thickness: number?, color: Color3?)
+	local s = Instance.new("UIStroke")
+	s.Thickness = thickness or 3
+	s.Color = color or DARK
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+end
+
+local function label(parent: Instance, text: string, size: UDim2, pos: UDim2?, color: Color3?): TextLabel
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Size = size
+	l.Position = pos or UDim2.new()
+	l.Font = FONT
+	l.TextScaled = true
+	l.Text = text
+	l.TextColor3 = color or WHITE
+	local ts = Instance.new("UIStroke")
+	ts.Thickness = 2
+	ts.Color = DARK
+	ts.Parent = l
+	l.Parent = parent
+	return l
+end
+
+local function button(parent: Instance, text: string, color: Color3, size: UDim2, pos: UDim2?): TextButton
+	local b = Instance.new("TextButton")
+	b.Size = size
+	b.Position = pos or UDim2.new()
+	b.BackgroundColor3 = color
+	b.AutoButtonColor = true
+	b.Font = FONT
+	b.TextScaled = true
+	b.Text = text
+	b.TextColor3 = WHITE
+	corner(b)
+	stroke(b)
+	local ts = Instance.new("UIStroke")
+	ts.Thickness = 2
+	ts.Color = DARK
+	ts.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	ts.Parent = b
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0.12, 0)
+	pad.PaddingBottom = UDim.new(0.12, 0)
+	pad.PaddingLeft = UDim.new(0.06, 0)
+	pad.PaddingRight = UDim.new(0.06, 0)
+	pad.Parent = b
+	b.Parent = parent
+	return b
+end
+
+local function panel(parent: Instance, size: UDim2, title: string): (Frame, TextButton)
+	local f = Instance.new("Frame")
+	f.Size = size
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = UDim2.fromScale(0.5, 0.5)
+	f.BackgroundColor3 = Color3.fromRGB(255, 245, 225)
+	f.Visible = false
+	corner(f, 18)
+	stroke(f, 4)
+	f.Parent = parent
+	label(f, title, UDim2.new(1, -80, 0, 44), UDim2.new(0, 16, 0, 8), Color3.fromRGB(255, 170, 40)).TextXAlignment = Enum.TextXAlignment.Left
+	local close = button(f, "X", Color3.fromRGB(235, 70, 70), UDim2.fromOffset(44, 44), UDim2.new(1, -54, 0, 8))
+	close.MouseButton1Click:Connect(function()
+		f.Visible = false
+	end)
+	return f, close
+end
+
+----------------------------------------------------------------------
+
+function Hud.Build()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "LassoHud"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	-- Cash (top center)
+	local cashBox = Instance.new("Frame")
+	cashBox.AnchorPoint = Vector2.new(0.5, 0)
+	cashBox.Position = UDim2.new(0.5, 0, 0, 8)
+	cashBox.Size = UDim2.fromOffset(240, 66)
+	cashBox.BackgroundColor3 = Color3.fromRGB(60, 190, 80)
+	corner(cashBox, 16)
+	stroke(cashBox, 4)
+	cashBox.Parent = gui
+	local cashLabel = label(cashBox, "$0", UDim2.new(1, -16, 0.62, 0), UDim2.new(0, 8, 0, 2))
+	local incomeLabel = label(cashBox, "+$0/s", UDim2.new(1, -16, 0.36, 0), UDim2.new(0, 8, 0.6, 0), Color3.fromRGB(230, 255, 230))
+
+	-- Event banner (golden hour / luck)
+	local banner = label(gui, "", UDim2.fromOffset(360, 30), UDim2.new(0.5, -180, 0, 80), Color3.fromRGB(255, 220, 90))
+	banner.Visible = false
+
+	-- Left menu buttons
+	local menu = Instance.new("Frame")
+	menu.BackgroundTransparency = 1
+	menu.AnchorPoint = Vector2.new(0, 0.5)
+	menu.Position = UDim2.new(0, 10, 0.5, 0)
+	menu.Size = UDim2.fromOffset(120, 200)
+	menu.Parent = gui
+	local list = Instance.new("UIListLayout")
+	list.Padding = UDim.new(0, 10)
+	list.Parent = menu
+	local shopBtn = button(menu, "SHOP", Color3.fromRGB(255, 160, 40), UDim2.fromOffset(120, 54))
+	local rebirthBtn = button(menu, "REBIRTH", Color3.fromRGB(190, 80, 255), UDim2.fromOffset(120, 54))
+	local storeBtn = button(menu, "STORE", Color3.fromRGB(60, 160, 255), UDim2.fromOffset(120, 54))
+	local anyPaid = false
+	for _, id in Config.GamePasses do
+		if id ~= 0 then
+			anyPaid = true
+		end
+	end
+	for _, id in Config.Products do
+		if id ~= 0 then
+			anyPaid = true
+		end
+	end
+	storeBtn.Visible = anyPaid
+
+	-- Big action button (bottom right): LASSO / PULL
+	local actionBtn = button(gui, "LASSO", Color3.fromRGB(255, 120, 40), UDim2.fromOffset(150, 150), UDim2.new(1, -170, 1, -340))
+	corner(actionBtn, 75)
+	local actionHint = label(gui, "", UDim2.fromOffset(220, 24), UDim2.new(1, -205, 1, -370), WHITE)
+
+	-- Carry bar
+	local carryFrame = Instance.new("Frame")
+	carryFrame.AnchorPoint = Vector2.new(0.5, 1)
+	carryFrame.Position = UDim2.new(0.5, 0, 1, -20)
+	carryFrame.Size = UDim2.fromOffset(420, 56)
+	carryFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
+	carryFrame.BackgroundTransparency = 0.2
+	carryFrame.Visible = false
+	corner(carryFrame, 14)
+	stroke(carryFrame, 3)
+	carryFrame.Parent = gui
+	local carryLabel = label(carryFrame, "", UDim2.new(0.68, -10, 1, -12), UDim2.new(0, 10, 0, 6))
+	local releaseBtn = button(carryFrame, "Release", Color3.fromRGB(235, 70, 70), UDim2.new(0.3, 0, 1, -12), UDim2.new(0.7, -6, 0, 6))
+
+	-- Tug minigame
+	local tug = Instance.new("Frame")
+	tug.AnchorPoint = Vector2.new(0.5, 0)
+	tug.Position = UDim2.new(0.5, 0, 0, 120)
+	tug.Size = UDim2.fromOffset(460, 120)
+	tug.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
+	tug.BackgroundTransparency = 0.15
+	tug.Visible = false
+	corner(tug, 16)
+	stroke(tug, 4)
+	tug.Parent = gui
+	local tugName = label(tug, "", UDim2.new(1, -20, 0, 32), UDim2.new(0, 10, 0, 6))
+	local barBg = Instance.new("Frame")
+	barBg.Position = UDim2.new(0, 14, 0, 44)
+	barBg.Size = UDim2.new(1, -28, 0, 30)
+	barBg.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+	corner(barBg, 10)
+	barBg.Parent = tug
+	local barFill = Instance.new("Frame")
+	barFill.Size = UDim2.fromScale(0.25, 1)
+	barFill.BackgroundColor3 = Color3.fromRGB(80, 220, 100)
+	corner(barFill, 10)
+	barFill.Parent = barBg
+	local tugHint = label(tug, "TAP / CLICK FAST!", UDim2.new(1, -20, 0, 30), UDim2.new(0, 10, 0, 82), Color3.fromRGB(255, 220, 90))
+
+	-- Toasts
+	local toasts = Instance.new("Frame")
+	toasts.BackgroundTransparency = 1
+	toasts.AnchorPoint = Vector2.new(0.5, 0)
+	toasts.Position = UDim2.new(0.5, 0, 0, 250)
+	toasts.Size = UDim2.fromOffset(520, 300)
+	toasts.Parent = gui
+	local tl = Instance.new("UIListLayout")
+	tl.Padding = UDim.new(0, 6)
+	tl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	tl.SortOrder = Enum.SortOrder.LayoutOrder
+	tl.Parent = toasts
+
+	-- Shop panel
+	local shop = panel(gui, UDim2.fromOffset(540, 380), "SHOP")
+	local shopRows = {}
+	for i, name in Config.UpgradeOrder do
+		local u = Config.Upgrades[name]
+		local row = Instance.new("Frame")
+		row.Position = UDim2.new(0, 14, 0, 60 + (i - 1) * 100)
+		row.Size = UDim2.new(1, -28, 0, 90)
+		row.BackgroundColor3 = Color3.fromRGB(255, 225, 180)
+		corner(row, 12)
+		stroke(row, 2)
+		row.Parent = shop
+		local title = label(row, u.Display, UDim2.new(0.62, 0, 0.4, 0), UDim2.new(0, 10, 0, 6), Color3.fromRGB(255, 140, 40))
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		local info = label(row, "", UDim2.new(0.62, 0, 0.36, 0), UDim2.new(0, 10, 0.5, 0))
+		info.TextXAlignment = Enum.TextXAlignment.Left
+		local buy = button(row, "Buy", Color3.fromRGB(60, 190, 80), UDim2.new(0.33, 0, 0.75, 0), UDim2.new(0.65, 0, 0.125, 0))
+		shopRows[name] = { Info = info, Buy = buy }
+	end
+
+	-- Rebirth panel
+	local rebirth = panel(gui, UDim2.fromOffset(480, 320), "REBIRTH")
+	local rebirthInfo = label(rebirth, "", UDim2.new(1, -40, 0.45, 0), UDim2.new(0, 20, 0, 70))
+	rebirthInfo.TextWrapped = true
+	local rebirthGo = button(rebirth, "REBIRTH", Color3.fromRGB(190, 80, 255), UDim2.new(0.5, 0, 0, 60), UDim2.new(0.25, 0, 1, -80))
+
+	-- Store panel (Robux)
+	local store = panel(gui, UDim2.fromOffset(460, 340), "STORE")
+	local storeList = Instance.new("Frame")
+	storeList.BackgroundTransparency = 1
+	storeList.Position = UDim2.new(0, 20, 0, 64)
+	storeList.Size = UDim2.new(1, -40, 1, -80)
+	storeList.Parent = store
+	local sl = Instance.new("UIListLayout")
+	sl.Padding = UDim.new(0, 10)
+	sl.Parent = storeList
+	local storeItems = {
+		{ Kind = "Pass", Key = "DoubleCash", Text = "2x Cash (forever)", Color = Color3.fromRGB(60, 190, 80) },
+		{ Kind = "Pass", Key = "SuperLasso", Text = "Super Lasso +50% Power", Color = Color3.fromRGB(255, 140, 40) },
+		{ Kind = "Product", Key = "LuckBoost", Text = "Luck Boost 15 min", Color = Color3.fromRGB(190, 80, 255) },
+		{ Kind = "Product", Key = "CashPack", Text = "Cash Pack", Color = Color3.fromRGB(60, 160, 255) },
+	}
+	local storeButtons = {}
+	for _, item in storeItems do
+		local id = item.Kind == "Pass" and Config.GamePasses[item.Key] or Config.Products[item.Key]
+		if id ~= 0 then
+			local b = button(storeList, item.Text, item.Color, UDim2.new(1, 0, 0, 54))
+			table.insert(storeButtons, { Button = b, Kind = item.Kind, Id = id, Key = item.Key })
+		end
+	end
+
+	-- Popup
+	local popup = panel(gui, UDim2.fromOffset(460, 300), "")
+	local popupTitle = popup:FindFirstChildOfClass("TextLabel") :: TextLabel
+	local popupBody = label(popup, "", UDim2.new(1, -40, 0.5, 0), UDim2.new(0, 20, 0, 64))
+	popupBody.TextWrapped = true
+	local popupOk = button(popup, "OK", Color3.fromRGB(60, 190, 80), UDim2.new(0.4, 0, 0, 56), UDim2.new(0.3, 0, 1, -72))
+	local popupQueue = {}
+	local function showNextPopup()
+		if popup.Visible or #popupQueue == 0 then
+			return
+		end
+		local p = table.remove(popupQueue, 1)
+		popupTitle.Text = p[1]
+		popupBody.Text = p[2]
+		popup.Visible = true
+	end
+	popupOk.MouseButton1Click:Connect(function()
+		popup.Visible = false
+		task.defer(showNextPopup)
+	end)
+	popup:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not popup.Visible then
+			task.defer(showNextPopup)
+		end
+	end)
+
+	local function only(f: Frame)
+		for _, other in { shop, rebirth, store, popup } do
+			if other ~= f and other ~= popup then
+				other.Visible = false
+			end
+		end
+		f.Visible = not f.Visible
+	end
+	shopBtn.MouseButton1Click:Connect(function()
+		only(shop)
+	end)
+	rebirthBtn.MouseButton1Click:Connect(function()
+		only(rebirth)
+	end)
+	storeBtn.MouseButton1Click:Connect(function()
+		only(store)
+	end)
+
+	----------------------------------------------------------------------
+	-- API
+	----------------------------------------------------------------------
+	local api = {
+		Gui = gui,
+		ActionButton = actionBtn,
+		ReleaseButton = releaseBtn,
+		ShopRows = shopRows,
+		RebirthButton = rebirthGo,
+		StoreButtons = storeButtons,
+	}
+
+	function api.Refresh()
+		local cash = player:GetAttribute("Cash") or 0
+		cashLabel.Text = Util.Money(cash)
+		incomeLabel.Text = "+" .. Util.Money(player:GetAttribute("Income") or 0) .. "/s"
+		for name, row in shopRows do
+			local u = Config.Upgrades[name]
+			local lvl = player:GetAttribute(name) or u.Start
+			local effect
+			if name == "Power" then
+				effect = "Lv " .. lvl .. "  (x" .. string.format("%.2f", Config.PowerMult(lvl)) .. " pull)"
+			elseif name == "Range" then
+				effect = "Lv " .. lvl .. "  (" .. Config.RangeStuds(lvl) .. " studs)"
+			else
+				effect = (player:GetAttribute("RanchCount") or 0) .. " / " .. lvl .. " slots used"
+			end
+			row.Info.Text = effect
+			if lvl >= u.Max then
+				row.Buy.Text = "MAX"
+				row.Buy.BackgroundColor3 = Color3.fromRGB(140, 140, 140)
+			else
+				local cost = Config.UpgradeCost(name, lvl)
+				row.Buy.Text = Util.Money(cost)
+				row.Buy.BackgroundColor3 = cash >= cost and Color3.fromRGB(60, 190, 80) or Color3.fromRGB(170, 90, 90)
+			end
+		end
+		local reb = player:GetAttribute("Rebirths") or 0
+		local cost = Config.RebirthCost(reb)
+		rebirthInfo.Text = string.format(
+			"Rebirths: %d\nCost: %s\nReward: income x%s -> x%s forever\n(resets cash, upgrades and ranch)",
+			reb, Util.Money(cost), tostring(Config.RebirthMult(reb)), tostring(Config.RebirthMult(reb + 1))
+		)
+		rebirthGo.BackgroundColor3 = cash >= cost and Color3.fromRGB(190, 80, 255) or Color3.fromRGB(140, 140, 140)
+	end
+
+	function api.SetBanner(text: string?)
+		banner.Visible = text ~= nil and text ~= ""
+		banner.Text = text or ""
+	end
+
+	function api.SetCarry(name: string?)
+		if name and name ~= "" then
+			carryLabel.Text = "Carrying " .. name .. " - run home!"
+			carryFrame.Visible = true
+		else
+			carryFrame.Visible = false
+		end
+	end
+
+	function api.SetAction(text: string, color: Color3, hint: string?)
+		actionBtn.Text = text
+		actionBtn.BackgroundColor3 = color
+		actionHint.Text = hint or ""
+	end
+
+	function api.ShowTug(info: any)
+		local r = Config.Rarities[info.Rarity]
+		tugName.Text = (info.IsSteal and "STEALING " or "") .. info.Name .. "  [" .. info.Rarity .. "]"
+		tugName.TextColor3 = r and r.Color or WHITE
+		tug.Visible = true
+	end
+
+	function api.UpdateTug(progress: number)
+		barFill.Size = UDim2.fromScale(math.clamp(progress / 100, 0, 1), 1)
+		if progress > 70 then
+			barFill.BackgroundColor3 = Color3.fromRGB(80, 220, 100)
+		elseif progress > 35 then
+			barFill.BackgroundColor3 = Color3.fromRGB(255, 200, 60)
+		else
+			barFill.BackgroundColor3 = Color3.fromRGB(235, 70, 70)
+		end
+	end
+
+	function api.PunchTug()
+		tugHint.Rotation = math.random(-6, 6)
+		tug.Size = UDim2.fromOffset(475, 124)
+		TweenService:Create(tug, TweenInfo.new(0.08), { Size = UDim2.fromOffset(460, 120) }):Play()
+	end
+
+	function api.HideTug()
+		tug.Visible = false
+	end
+
+	local toastOrder = 0
+	function api.Toast(text: string, kind: string?)
+		toastOrder += 1
+		local f = Instance.new("Frame")
+		f.Size = UDim2.fromOffset(500, 40)
+		f.BackgroundColor3 = KIND_COLORS[kind or "info"] or KIND_COLORS.info
+		f.LayoutOrder = toastOrder
+		corner(f, 10)
+		stroke(f, 3)
+		label(f, text, UDim2.new(1, -16, 1, -8), UDim2.new(0, 8, 0, 4))
+		f.Parent = toasts
+		local items = {}
+		for _, c in toasts:GetChildren() do
+			if c:IsA("Frame") then
+				table.insert(items, c)
+			end
+		end
+		if #items > 5 then
+			table.sort(items, function(a, b)
+				return a.LayoutOrder < b.LayoutOrder
+			end)
+			items[1]:Destroy()
+		end
+		task.delay(3.5, function()
+			if f.Parent then
+				f:Destroy()
+			end
+		end)
+	end
+
+	function api.Popup(title: string, body: string)
+		table.insert(popupQueue, { title, body })
+		showNextPopup()
+	end
+
+	-- scale down the fixed-size bits on small (phone) screens
+	local scale = Instance.new("UIScale")
+	scale.Parent = gui
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		local y = cam and cam.ViewportSize.Y or 720
+		scale.Scale = math.clamp(y / 720, 0.6, 1.2)
+	end
+	rescale()
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+
+	return api
+end
+
+return Hud
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="LocalScript" referent="16">
+          <Properties>
+            <string name="Name">Main</string>
+            <string name="Source"><![CDATA[-- Client: input, lasso targeting, tug-of-war minigame, gates, UI updates.
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Util = require(ReplicatedStorage.Shared.Util)
+local Hud = require(script.Parent.Hud)
+
+local player = Players.LocalPlayer
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local creaturesFolder = workspace:WaitForChild("Creatures")
+local map = workspace:WaitForChild("Map")
+
+local ui = Hud.Build()
+
+----------------------------------------------------------------------
+-- Sounds (built-in Roblox sounds, no upload needed)
+----------------------------------------------------------------------
+local function sound(id: string, volume: number): Sound
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = volume
+	s.Parent = SoundService
+	return s
+end
+local sndCatch = sound("rbxasset://sounds/electronicpingshort.wav", 0.6)
+local sndTap = sound("rbxasset://sounds/clickfast.wav", 0.35)
+
+----------------------------------------------------------------------
+-- Helpers
+----------------------------------------------------------------------
+local function hrp(): BasePart?
+	local char = player.Character
+	return char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function myRange(): number
+	return Config.RangeStuds(player:GetAttribute("Range") or 1)
+end
+
+local function canCatchZone(model: Model): boolean
+	local zoneId = model:GetAttribute("Zone")
+	local zone = zoneId and Config.Zones[zoneId]
+	return zone == nil or (player:GetAttribute("Power") or 1) >= zone.Requirement
+end
+
+local function isMine(model: Model): boolean
+	-- carried brainrots are welded above the carrier's head
+	local char = player.Character
+	local root = model.PrimaryPart
+	if not char or not root then
+		return false
+	end
+	for _, c in root:GetChildren() do
+		if c:IsA("WeldConstraint") and c.Part0 and c.Part0:IsDescendantOf(char) then
+			return true
+		end
+	end
+	return false
+end
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Include
+rayParams.FilterDescendantsInstances = { creaturesFolder }
+
+local function creatureAtScreen(pos: Vector2, fromViewport: boolean): Model?
+	local cam = workspace.CurrentCamera
+	local ray = fromViewport and cam:ViewportPointToRay(pos.X, pos.Y) or cam:ScreenPointToRay(pos.X, pos.Y)
+	local result = workspace:Raycast(ray.Origin, ray.Direction * 600, rayParams)
+	if not result then
+		return nil
+	end
+	local model = Util.FindCreatureModel(result.Instance, creaturesFolder)
+	if model and isMine(model) then
+		return nil
+	end
+	return model
+end
+
+-- Closest brainrot in range (used by the LASSO button and E key)
+local function nearestCreature(): (Model?, number)
+	local root = hrp()
+	if not root then
+		return nil, math.huge
+	end
+	local best, bestDist = nil, math.huge
+	for _, model in creaturesFolder:GetChildren() do
+		if model:IsA("Model") and model.PrimaryPart and not isMine(model) then
+			local d = (model.PrimaryPart.Position - root.Position).Magnitude
+			if d < bestDist then
+				best, bestDist = model, d
+			end
+		end
+	end
+	return best, bestDist
+end
+
+----------------------------------------------------------------------
+-- Tug minigame
+----------------------------------------------------------------------
+local tug: any = nil
+local lastTap = 0
+
+local function throwAt(model: Model?)
+	if tug or not model then
+		return
+	end
+	local root = hrp()
+	if not root or not model.PrimaryPart then
+		return
+	end
+	local dist = (model.PrimaryPart.Position - root.Position).Magnitude
+	if dist > myRange() + 4 then
+		ui.Toast("Too far! Get closer (range " .. myRange() .. ").", "error")
+		return
+	end
+	Remotes.ThrowLasso:FireServer(model:GetAttribute("Uid"))
+end
+
+local function tap()
+	if not tug or tug.Done then
+		return
+	end
+	local now = os.clock()
+	if now - lastTap < 1 / Config.Tug.MaxTapsPerSecond then
+		return
+	end
+	lastTap = now
+	tug.Progress += tug.Gain
+	sndTap:Play()
+	ui.PunchTug()
+end
+
+local function finishTug(success: boolean)
+	if not tug or tug.Done then
+		return
+	end
+	tug.Done = true
+	Remotes.TugResult:FireServer(success)
+end
+
+Remotes.TugStart.OnClientEvent:Connect(function(info)
+	tug = {
+		Progress = info.Start,
+		Gain = info.Gain,
+		Decay = info.Decay,
+		Timeout = info.Timeout,
+		T0 = os.clock(),
+		Done = false,
+	}
+	ui.ShowTug(info)
+	ui.UpdateTug(tug.Progress)
+end)
+
+Remotes.TugEnd.OnClientEvent:Connect(function(success, reason)
+	tug = nil
+	ui.HideTug()
+	if success then
+		sndCatch:Play()
+	elseif reason and reason ~= "" then
+		ui.Toast(reason, "error")
+	end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	if tug and not tug.Done then
+		tug.Progress -= tug.Decay * dt
+		ui.UpdateTug(tug.Progress)
+		local elapsed = os.clock() - tug.T0
+		if tug.Progress >= 100 then
+			finishTug(true)
+		elseif (tug.Progress <= 0 and elapsed > 0.5) or elapsed > tug.Timeout then
+			finishTug(false)
+		end
+	end
+end)
+
+----------------------------------------------------------------------
+-- Input
+----------------------------------------------------------------------
+local function primaryAction()
+	if tug then
+		tap()
+	else
+		local model, dist = nearestCreature()
+		if model and dist <= myRange() + 4 then
+			throwAt(model)
+		else
+			ui.Toast("No brainrot in range. Walk closer!", "info")
+		end
+	end
+end
+
+ui.ActionButton.MouseButton1Down:Connect(primaryAction)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if tug then
+			tap()
+		else
+			local model = creatureAtScreen(UserInputService:GetMouseLocation(), true)
+			if model then
+				throwAt(model)
+			end
+		end
+	elseif input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonR2 then
+		primaryAction()
+	end
+end)
+
+UserInputService.TouchTapInWorld:Connect(function(pos, processed)
+	if processed then
+		return
+	end
+	if tug then
+		tap()
+	else
+		local model = creatureAtScreen(pos, false)
+		if model then
+			throwAt(model)
+		end
+	end
+end)
+
+ui.ReleaseButton.MouseButton1Click:Connect(function()
+	Remotes.Release:FireServer()
+end)
+
+for name, row in ui.ShopRows do
+	row.Buy.MouseButton1Click:Connect(function()
+		Remotes.BuyUpgrade:FireServer(name)
+	end)
+end
+
+ui.RebirthButton.MouseButton1Click:Connect(function()
+	Remotes.Rebirth:FireServer()
+end)
+
+for _, item in ui.StoreButtons do
+	item.Button.MouseButton1Click:Connect(function()
+		if item.Kind == "Pass" then
+			if player:GetAttribute(item.Key) then
+				ui.Toast("You already own this!", "info")
+			else
+				MarketplaceService:PromptGamePassPurchase(player, item.Id)
+			end
+		else
+			MarketplaceService:PromptProductPurchase(player, item.Id)
+		end
+	end)
+end
+
+----------------------------------------------------------------------
+-- Target highlight (shows what you'll catch)
+----------------------------------------------------------------------
+local highlight = Instance.new("Highlight")
+highlight.FillTransparency = 0.75
+highlight.OutlineTransparency = 0
+highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+highlight.Parent = workspace
+
+local mouseIsPrimary = UserInputService.MouseEnabled and not UserInputService.TouchEnabled
+
+RunService.RenderStepped:Connect(function()
+	if tug then
+		highlight.Adornee = nil
+		ui.SetAction("PULL!", Color3.fromRGB(60, 200, 90), "")
+		return
+	end
+	local target: Model? = nil
+	if mouseIsPrimary then
+		target = creatureAtScreen(UserInputService:GetMouseLocation(), true)
+	end
+	local nearest, dist = nearestCreature()
+	local inRange = false
+	if not target and nearest and dist <= myRange() + 4 then
+		target = nearest
+	end
+	if target and target.PrimaryPart then
+		local root = hrp()
+		inRange = root ~= nil and (target.PrimaryPart.Position - root.Position).Magnitude <= myRange() + 4
+	end
+	highlight.Adornee = target
+	if target then
+		local ok = inRange and canCatchZone(target)
+		highlight.OutlineColor = ok and Color3.fromRGB(80, 255, 100) or Color3.fromRGB(255, 70, 70)
+		highlight.FillColor = highlight.OutlineColor
+	end
+	if player:GetAttribute("Carrying") and player:GetAttribute("Carrying") ~= "" then
+		ui.SetAction("LASSO", Color3.fromRGB(140, 140, 140), "Bring it home first")
+	elseif target and inRange then
+		ui.SetAction("LASSO", Color3.fromRGB(255, 120, 40), "Tap LASSO, click it or press E")
+	else
+		ui.SetAction("LASSO", Color3.fromRGB(180, 110, 70), "Walk up to a brainrot")
+	end
+end)
+
+----------------------------------------------------------------------
+-- Gates: open locally once you have enough Power
+----------------------------------------------------------------------
+local function refreshGates()
+	local power = player:GetAttribute("Power") or 1
+	local gates = map:FindFirstChild("Gates")
+	if not gates then
+		return
+	end
+	for _, gate in gates:GetChildren() do
+		if gate:IsA("BasePart") then
+			local req = gate:GetAttribute("Requirement") or 1
+			local open = power >= req
+			gate.CanCollide = not open
+			gate.Transparency = open and 0.85 or 0.3
+			gate.Color = open and Color3.fromRGB(80, 255, 120) or Color3.fromRGB(255, 60, 60)
+			for _, sg in gate:GetChildren() do
+				local l = sg:FindFirstChild("Label")
+				if l and l:IsA("TextLabel") then
+					l.Text = open and "UNLOCKED" or ("LOCKED - Lasso Power " .. req .. " needed")
+				end
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- "YOUR RANCH" marker
+----------------------------------------------------------------------
+local ranchMarker: BillboardGui? = nil
+local function refreshMarker()
+	local idx = player:GetAttribute("PlotIndex")
+	if not idx then
+		return
+	end
+	local plot = map:WaitForChild("Plots"):FindFirstChild("Plot" .. idx)
+	local base = plot and plot:FindFirstChild("Base")
+	if not base then
+		return
+	end
+	if not ranchMarker then
+		local g = Instance.new("BillboardGui")
+		g.Size = UDim2.fromOffset(200, 50)
+		g.StudsOffset = Vector3.new(0, 14, 0)
+		g.AlwaysOnTop = true
+		g.LightInfluence = 0
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.fromScale(1, 1)
+		l.BackgroundTransparency = 1
+		l.Font = Enum.Font.FredokaOne
+		l.TextScaled = true
+		l.TextColor3 = Color3.fromRGB(255, 230, 80)
+		l.TextStrokeTransparency = 0
+		l.Text = "YOUR RANCH"
+		l.Parent = g
+		g.Parent = ui.Gui
+		ranchMarker = g
+	end
+	(ranchMarker :: BillboardGui).Adornee = base
+end
+
+----------------------------------------------------------------------
+-- Attribute listeners
+----------------------------------------------------------------------
+player:GetAttributeChangedSignal("Power"):Connect(refreshGates)
+player:GetAttributeChangedSignal("PlotIndex"):Connect(refreshMarker)
+player:GetAttributeChangedSignal("Carrying"):Connect(function()
+	ui.SetCarry(player:GetAttribute("Carrying"))
+	if ranchMarker then
+		local carrying = (player:GetAttribute("Carrying") or "") ~= ""
+		local l = ranchMarker:FindFirstChildOfClass("TextLabel")
+		if l then
+			l.Text = carrying and "BRING IT HERE!" or "YOUR RANCH"
+		end
+	end
+end)
+for _, attr in { "Cash", "Income", "Power", "Range", "Slots", "Rebirths", "RanchCount" } do
+	player:GetAttributeChangedSignal(attr):Connect(ui.Refresh)
+end
+
+Remotes.Notify.OnClientEvent:Connect(function(text, kind)
+	ui.Toast(text, kind)
+end)
+Remotes.Popup.OnClientEvent:Connect(function(title, body)
+	ui.Popup(title, body)
+end)
+Remotes.Caught.OnClientEvent:Connect(function()
+	sndCatch:Play()
+end)
+
+-- banner: golden hour + luck boost timers
+task.spawn(function()
+	while true do
+		local now = os.time()
+		local parts = {}
+		local golden = workspace:GetAttribute("GoldenUntil") or 0
+		if golden > now then
+			table.insert(parts, "GOLDEN HOUR " .. Util.Time(golden - now))
+		end
+		local luck = player:GetAttribute("LuckUntil") or 0
+		if luck > now then
+			table.insert(parts, "LUCK BOOST " .. Util.Time(luck - now))
+		end
+		ui.SetBanner(table.concat(parts, "   |   "))
+		task.wait(0.5)
+	end
+end)
+
+refreshGates()
+refreshMarker()
+ui.Refresh()
+ui.SetCarry(player:GetAttribute("Carrying"))
+Remotes.ClientReady:FireServer()
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+</roblox>
