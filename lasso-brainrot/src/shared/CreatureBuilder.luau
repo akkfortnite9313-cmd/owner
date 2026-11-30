@@ -303,7 +303,9 @@ function Builder.AddTag(model: Model, def: any, mutation: string?, incomePerSec:
 	local layout = Instance.new("UIListLayout")
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = gui
+	local order = 0
 
 	local function line(text: string, color: Color3, heightScale: number)
 		local l = Instance.new("TextLabel")
@@ -314,20 +316,23 @@ function Builder.AddTag(model: Model, def: any, mutation: string?, incomePerSec:
 		l.Text = text
 		l.TextColor3 = color
 		l.TextStrokeTransparency = 0.2
+		order += 1
+		l.LayoutOrder = order
 		l.Parent = gui
 		return l
 	end
 
 	local mut = mutation and Config.MutationByName[mutation]
+	local small = mut and 0.23 or 0.3
 	if mut then
-		line(mutation, mut.Color, 0.25)
+		line(mutation :: string, mut.Color, 0.22)
 	end
-	line(def.Name, Color3.fromRGB(255, 255, 255), 0.35)
-	local r = line(def.Rarity, rarity.Color, 0.25)
+	line(def.Name, Color3.fromRGB(255, 255, 255), mut and 0.32 or 0.4)
+	local r = line(def.Rarity, rarity.Color, small)
 	if def.Rarity == "Secret" then
 		r.TextStrokeColor3 = Color3.fromRGB(255, 0, 0)
 	end
-	line(Util.Money(incomePerSec) .. "/s", Color3.fromRGB(90, 255, 110), 0.25)
+	line(Util.Money(incomePerSec) .. "/s", Color3.fromRGB(90, 255, 110), small)
 end
 
 return Builder

@@ -275,7 +275,7 @@ game:BindToClose(function()
 		end)
 	end
 	local t0 = os.clock()
-	while threads > 0 and os.clock() - t0 < 25 do
+	while (threads > 0 or DataService.Pending() > 0) and os.clock() - t0 < 25 do
 		task.wait(0.2)
 	end
 end)

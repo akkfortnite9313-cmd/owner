@@ -527,7 +527,9 @@ function Builder.AddTag(model: Model, def: any, mutation: string?, incomePerSec:
 	local layout = Instance.new("UIListLayout")
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = gui
+	local order = 0
 
 	local function line(text: string, color: Color3, heightScale: number)
 		local l = Instance.new("TextLabel")
@@ -538,20 +540,23 @@ function Builder.AddTag(model: Model, def: any, mutation: string?, incomePerSec:
 		l.Text = text
 		l.TextColor3 = color
 		l.TextStrokeTransparency = 0.2
+		order += 1
+		l.LayoutOrder = order
 		l.Parent = gui
 		return l
 	end
 
 	local mut = mutation and Config.MutationByName[mutation]
+	local small = mut and 0.23 or 0.3
 	if mut then
-		line(mutation, mut.Color, 0.25)
+		line(mutation :: string, mut.Color, 0.22)
 	end
-	line(def.Name, Color3.fromRGB(255, 255, 255), 0.35)
-	local r = line(def.Rarity, rarity.Color, 0.25)
+	line(def.Name, Color3.fromRGB(255, 255, 255), mut and 0.32 or 0.4)
+	local r = line(def.Rarity, rarity.Color, small)
 	if def.Rarity == "Secret" then
 		r.TextStrokeColor3 = Color3.fromRGB(255, 0, 0)
 	end
-	line(Util.Money(incomePerSec) .. "/s", Color3.fromRGB(90, 255, 110), 0.25)
+	line(Util.Money(incomePerSec) .. "/s", Color3.fromRGB(90, 255, 110), small)
 end
 
 return Builder
@@ -762,7 +767,7 @@ local function spawnOne(zone: any)
 
 	local pos = randomPointIn(zone)
 	pos = Vector3.new(pos.X, root.Size.Y / 2, pos.Z)
-	root.CFrame = CFrame.new(pos)
+	model:PivotTo(CFrame.new(pos))
 	model.Parent = ctx.World.CreaturesFolder
 
 	local rec: Rec = {
@@ -1057,7 +1062,7 @@ local function onTugResult(player: Player, success: any)
 				newModel:SetAttribute("Uid", rec.Uid)
 				Builder.AddTag(newModel, rec.Def, m, rec.Def.Income * Config.MutationMult(m))
 				local root = newModel.PrimaryPart :: BasePart
-				root.CFrame = rec.Root.CFrame
+				newModel:PivotTo(rec.Root.CFrame)
 				newModel.Parent = ctx.World.CreaturesFolder
 				rec.Model:Destroy()
 				rec.Model = newModel
@@ -1251,6 +1256,7 @@ end
 
 export type Profile = { Data: any, CanSave: boolean }
 local profiles: { [Player]: Profile } = {}
+local inFlight = 0 -- saves still running (BindToClose waits for these)
 
 function DataService.Default()
 	return {
@@ -1325,16 +1331,22 @@ function DataService.Save(player: Player, release: boolean?)
 		return
 	end
 	profile.Data.LastOnline = os.time()
+	inFlight += 1
 	for attempt = 1, 3 do
 		local ok, err = pcall(function()
 			(store :: DataStore):SetAsync(key(player), profile.Data, { player.UserId })
 		end)
 		if ok then
-			return
+			break
 		end
 		warn(string.format("[Data] Save failed for %s (try %d): %s", player.Name, attempt, tostring(err)))
 		task.wait(2)
 	end
+	inFlight -= 1
+end
+
+function DataService.Pending(): number
+	return inFlight
 end
 
 function DataService.All(): { [Player]: Profile }
@@ -1626,7 +1638,7 @@ game:BindToClose(function()
 		end)
 	end
 	local t0 = os.clock()
-	while threads > 0 and os.clock() - t0 < 25 do
+	while (threads > 0 or DataService.Pending() > 0) and os.clock() - t0 < 25 do
 		task.wait(0.2)
 	end
 end)
@@ -1892,7 +1904,7 @@ function Ranch.Rebuild(player: Player)
 			local root = model.PrimaryPart :: BasePart
 			local pos = pad.Position + Vector3.new(0, root.Size.Y / 2 + 0.2, 0)
 			-- face +Z (towards the front of the ranch)
-			root.CFrame = CFrame.new(pos) * CFrame.Angles(0, math.pi, 0)
+			model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, math.pi, 0))
 			Builder.AddTag(model, def, entry.Mut, Ranch.EntryIncome(player, entry))
 
 			local prompt = Instance.new("ProximityPrompt")
@@ -2433,6 +2445,7 @@ function Hud.Build()
 	menu.Parent = gui
 	local list = Instance.new("UIListLayout")
 	list.Padding = UDim.new(0, 10)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
 	list.Parent = menu
 	local shopBtn = button(menu, "SHOP", Color3.fromRGB(255, 160, 40), UDim2.fromOffset(120, 54))
 	local rebirthBtn = button(menu, "REBIRTH", Color3.fromRGB(190, 80, 255), UDim2.fromOffset(120, 54))
@@ -2448,11 +2461,13 @@ function Hud.Build()
 			anyPaid = true
 		end
 	end
+	shopBtn.LayoutOrder, rebirthBtn.LayoutOrder, storeBtn.LayoutOrder = 1, 2, 3
 	storeBtn.Visible = anyPaid
 
 	-- Big action button (bottom right): LASSO / PULL
 	local actionBtn = button(gui, "LASSO", Color3.fromRGB(255, 120, 40), UDim2.fromOffset(150, 150), UDim2.new(1, -170, 1, -340))
-	corner(actionBtn, 75)
+	local actionCorner = actionBtn:FindFirstChildOfClass("UICorner") :: UICorner
+	actionCorner.CornerRadius = UDim.new(0.5, 0)
 	local actionHint = label(gui, "", UDim2.fromOffset(220, 24), UDim2.new(1, -205, 1, -370), WHITE)
 
 	-- Carry bar
@@ -2824,15 +2839,20 @@ rayParams.FilterDescendantsInstances = { creaturesFolder }
 local function creatureAtScreen(pos: Vector2, fromViewport: boolean): Model?
 	local cam = workspace.CurrentCamera
 	local ray = fromViewport and cam:ViewportPointToRay(pos.X, pos.Y) or cam:ScreenPointToRay(pos.X, pos.Y)
-	local result = workspace:Raycast(ray.Origin, ray.Direction * 600, rayParams)
-	if not result then
-		return nil
+	local origin = ray.Origin
+	-- skip through your own carried brainrot (it sits above your head)
+	for _ = 1, 3 do
+		local result = workspace:Raycast(origin, ray.Direction * 600, rayParams)
+		if not result then
+			return nil
+		end
+		local model = Util.FindCreatureModel(result.Instance, creaturesFolder)
+		if not (model and isMine(model)) then
+			return model
+		end
+		origin = result.Position + ray.Direction * 0.1
 	end
-	local model = Util.FindCreatureModel(result.Instance, creaturesFolder)
-	if model and isMine(model) then
-		return nil
-	end
-	return model
+	return nil
 end
 
 -- Closest brainrot in range (used by the LASSO button and E key)
@@ -3091,8 +3111,8 @@ local function refreshMarker()
 	if not idx then
 		return
 	end
-	local plot = map:WaitForChild("Plots"):FindFirstChild("Plot" .. idx)
-	local base = plot and plot:FindFirstChild("Base")
+	local plot = map:WaitForChild("Plots"):WaitForChild("Plot" .. idx, 10)
+	local base = plot and plot:WaitForChild("Base", 10)
 	if not base then
 		return
 	end
@@ -3111,7 +3131,7 @@ local function refreshMarker()
 		l.TextStrokeTransparency = 0
 		l.Text = "YOUR RANCH"
 		l.Parent = g
-		g.Parent = ui.Gui
+		g.Parent = player:WaitForChild("PlayerGui")
 		ranchMarker = g
 	end
 	(ranchMarker :: BillboardGui).Adornee = base
@@ -3121,7 +3141,10 @@ end
 -- Attribute listeners
 ----------------------------------------------------------------------
 player:GetAttributeChangedSignal("Power"):Connect(refreshGates)
-player:GetAttributeChangedSignal("PlotIndex"):Connect(refreshMarker)
+player:GetAttributeChangedSignal("PlotIndex"):Connect(function()
+	task.spawn(refreshMarker)
+end)
+map:WaitForChild("Gates").ChildAdded:Connect(refreshGates)
 player:GetAttributeChangedSignal("Carrying"):Connect(function()
 	ui.SetCarry(player:GetAttribute("Carrying"))
 	if ranchMarker then
@@ -3165,7 +3188,7 @@ task.spawn(function()
 end)
 
 refreshGates()
-refreshMarker()
+task.spawn(refreshMarker)
 ui.Refresh()
 ui.SetCarry(player:GetAttribute("Carrying"))
 Remotes.ClientReady:FireServer()
@@ -3174,5 +3197,12 @@ Remotes.ClientReady:FireServer()
         </Item>
       </Item>
     </Item>
+  </Item>
+  <Item class="Workspace" referent="17">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+      <bool name="StreamingEnabled">false</bool>
+    </Properties>
   </Item>
 </roblox>

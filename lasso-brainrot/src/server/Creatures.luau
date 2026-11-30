@@ -128,7 +128,7 @@ local function spawnOne(zone: any)
 
 	local pos = randomPointIn(zone)
 	pos = Vector3.new(pos.X, root.Size.Y / 2, pos.Z)
-	root.CFrame = CFrame.new(pos)
+	model:PivotTo(CFrame.new(pos))
 	model.Parent = ctx.World.CreaturesFolder
 
 	local rec: Rec = {
@@ -423,7 +423,7 @@ local function onTugResult(player: Player, success: any)
 				newModel:SetAttribute("Uid", rec.Uid)
 				Builder.AddTag(newModel, rec.Def, m, rec.Def.Income * Config.MutationMult(m))
 				local root = newModel.PrimaryPart :: BasePart
-				root.CFrame = rec.Root.CFrame
+				newModel:PivotTo(rec.Root.CFrame)
 				newModel.Parent = ctx.World.CreaturesFolder
 				rec.Model:Destroy()
 				rec.Model = newModel

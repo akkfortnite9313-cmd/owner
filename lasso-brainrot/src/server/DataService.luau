@@ -22,6 +22,7 @@ end
 
 export type Profile = { Data: any, CanSave: boolean }
 local profiles: { [Player]: Profile } = {}
+local inFlight = 0 -- saves still running (BindToClose waits for these)
 
 function DataService.Default()
 	return {
@@ -96,16 +97,22 @@ function DataService.Save(player: Player, release: boolean?)
 		return
 	end
 	profile.Data.LastOnline = os.time()
+	inFlight += 1
 	for attempt = 1, 3 do
 		local ok, err = pcall(function()
 			(store :: DataStore):SetAsync(key(player), profile.Data, { player.UserId })
 		end)
 		if ok then
-			return
+			break
 		end
 		warn(string.format("[Data] Save failed for %s (try %d): %s", player.Name, attempt, tostring(err)))
 		task.wait(2)
 	end
+	inFlight -= 1
+end
+
+function DataService.Pending(): number
+	return inFlight
 end
 
 function DataService.All(): { [Player]: Profile }

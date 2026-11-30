@@ -132,6 +132,7 @@ function Hud.Build()
 	menu.Parent = gui
 	local list = Instance.new("UIListLayout")
 	list.Padding = UDim.new(0, 10)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
 	list.Parent = menu
 	local shopBtn = button(menu, "SHOP", Color3.fromRGB(255, 160, 40), UDim2.fromOffset(120, 54))
 	local rebirthBtn = button(menu, "REBIRTH", Color3.fromRGB(190, 80, 255), UDim2.fromOffset(120, 54))
@@ -147,11 +148,13 @@ function Hud.Build()
 			anyPaid = true
 		end
 	end
+	shopBtn.LayoutOrder, rebirthBtn.LayoutOrder, storeBtn.LayoutOrder = 1, 2, 3
 	storeBtn.Visible = anyPaid
 
 	-- Big action button (bottom right): LASSO / PULL
 	local actionBtn = button(gui, "LASSO", Color3.fromRGB(255, 120, 40), UDim2.fromOffset(150, 150), UDim2.new(1, -170, 1, -340))
-	corner(actionBtn, 75)
+	local actionCorner = actionBtn:FindFirstChildOfClass("UICorner") :: UICorner
+	actionCorner.CornerRadius = UDim.new(0.5, 0)
 	local actionHint = label(gui, "", UDim2.fromOffset(220, 24), UDim2.new(1, -205, 1, -370), WHITE)
 
 	-- Carry bar

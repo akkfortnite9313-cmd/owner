@@ -141,7 +141,7 @@ function Ranch.Rebuild(player: Player)
 			local root = model.PrimaryPart :: BasePart
 			local pos = pad.Position + Vector3.new(0, root.Size.Y / 2 + 0.2, 0)
 			-- face +Z (towards the front of the ranch)
-			root.CFrame = CFrame.new(pos) * CFrame.Angles(0, math.pi, 0)
+			model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, math.pi, 0))
 			Builder.AddTag(model, def, entry.Mut, Ranch.EntryIncome(player, entry))
 
 			local prompt = Instance.new("ProximityPrompt")

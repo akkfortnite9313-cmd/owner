@@ -70,15 +70,20 @@ rayParams.FilterDescendantsInstances = { creaturesFolder }
 local function creatureAtScreen(pos: Vector2, fromViewport: boolean): Model?
 	local cam = workspace.CurrentCamera
 	local ray = fromViewport and cam:ViewportPointToRay(pos.X, pos.Y) or cam:ScreenPointToRay(pos.X, pos.Y)
-	local result = workspace:Raycast(ray.Origin, ray.Direction * 600, rayParams)
-	if not result then
-		return nil
+	local origin = ray.Origin
+	-- skip through your own carried brainrot (it sits above your head)
+	for _ = 1, 3 do
+		local result = workspace:Raycast(origin, ray.Direction * 600, rayParams)
+		if not result then
+			return nil
+		end
+		local model = Util.FindCreatureModel(result.Instance, creaturesFolder)
+		if not (model and isMine(model)) then
+			return model
+		end
+		origin = result.Position + ray.Direction * 0.1
 	end
-	local model = Util.FindCreatureModel(result.Instance, creaturesFolder)
-	if model and isMine(model) then
-		return nil
-	end
-	return model
+	return nil
 end
 
 -- Closest brainrot in range (used by the LASSO button and E key)
@@ -337,8 +342,8 @@ local function refreshMarker()
 	if not idx then
 		return
 	end
-	local plot = map:WaitForChild("Plots"):FindFirstChild("Plot" .. idx)
-	local base = plot and plot:FindFirstChild("Base")
+	local plot = map:WaitForChild("Plots"):WaitForChild("Plot" .. idx, 10)
+	local base = plot and plot:WaitForChild("Base", 10)
 	if not base then
 		return
 	end
@@ -357,7 +362,7 @@ local function refreshMarker()
 		l.TextStrokeTransparency = 0
 		l.Text = "YOUR RANCH"
 		l.Parent = g
-		g.Parent = ui.Gui
+		g.Parent = player:WaitForChild("PlayerGui")
 		ranchMarker = g
 	end
 	(ranchMarker :: BillboardGui).Adornee = base
@@ -367,7 +372,10 @@ end
 -- Attribute listeners
 ----------------------------------------------------------------------
 player:GetAttributeChangedSignal("Power"):Connect(refreshGates)
-player:GetAttributeChangedSignal("PlotIndex"):Connect(refreshMarker)
+player:GetAttributeChangedSignal("PlotIndex"):Connect(function()
+	task.spawn(refreshMarker)
+end)
+map:WaitForChild("Gates").ChildAdded:Connect(refreshGates)
 player:GetAttributeChangedSignal("Carrying"):Connect(function()
 	ui.SetCarry(player:GetAttribute("Carrying"))
 	if ranchMarker then
@@ -411,7 +419,7 @@ task.spawn(function()
 end)
 
 refreshGates()
-refreshMarker()
+task.spawn(refreshMarker)
 ui.Refresh()
 ui.SetCarry(player:GetAttribute("Carrying"))
 Remotes.ClientReady:FireServer()
