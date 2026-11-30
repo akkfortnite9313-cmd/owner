@@ -18,6 +18,19 @@ local function setSign(plot: any, text: string)
 	end
 end
 
+-- unlocked slots glow mint green, locked ones are plain grey
+function Ranch.StylePad(pad: BasePart, unlocked: boolean)
+	if unlocked then
+		pad.Color = Color3.fromRGB(110, 255, 170)
+		pad.Material = Enum.Material.Neon
+		pad.Transparency = 0.25
+	else
+		pad.Color = Color3.fromRGB(150, 150, 158)
+		pad.Material = Enum.Material.SmoothPlastic
+		pad.Transparency = 0
+	end
+end
+
 function Ranch.Init(context: any)
 	ctx = context
 end
@@ -46,8 +59,7 @@ function Ranch.ReleasePlot(player: Player)
 	end
 	plot.CreatureFolder:ClearAllChildren()
 	for _, pad in plot.Pads do
-		pad.Color = Color3.fromRGB(120, 120, 120)
-		pad.Transparency = 0.6
+		Ranch.StylePad(pad, false)
 	end
 	setSign(plot, "Empty Ranch")
 	plot.Owner = nil
@@ -124,13 +136,7 @@ function Ranch.Rebuild(player: Player)
 	plot.CreatureFolder:ClearAllChildren()
 
 	for i, pad in plot.Pads do
-		if i <= data.Slots then
-			pad.Color = Color3.fromRGB(120, 230, 120)
-			pad.Transparency = 0.2
-		else
-			pad.Color = Color3.fromRGB(120, 120, 120)
-			pad.Transparency = 0.75
-		end
+		Ranch.StylePad(pad, i <= data.Slots)
 	end
 
 	for i, entry in data.Ranch do

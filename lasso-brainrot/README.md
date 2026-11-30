@@ -31,7 +31,7 @@
 | Фича | Описание |
 |---|---|
 | 3 зоны | Meme Meadow (старт), Desert of Drip (сила 10), Neon Volcano (сила 25) |
-| 17 брейнротов | Common → Rare → Epic → Legendary → Mythic → Secret |
+| 17 брейнротов | Уникальная модель у каждого (30–70 деталей): Common → Rare → Epic → Legendary → Mythic → Secret |
 | Мутации | Gold x2, Diamond x4, Rainbow x8 к доходу |
 | Golden Hour | Каждые 10 минут на 90 секунд: редкие звери и мутации x3 |
 | Ежедневная награда | Растёт со стриком до 7 дней |
@@ -47,4 +47,6 @@
 ```
 rojo build default.project.json -o LassoABrainrot.rbxlx
 ```
-Весь баланс (цены, доход зверей, шансы) в `src/shared/Config.luau`.
+- Весь баланс (цены, доход зверей, шансы) в `src/shared/Config.luau`.
+- 3D-модели брейнротов рисуются в `tools/design_creatures.py`, а декор карты (рельеф, деревья, сараи, фонари) в `tools/design_world.py`. После правки запусти скрипт, он перегенерирует `CreatureModels.luau` / `WorldData.luau`.
+- Превью без Roblox: `tools/preview` (three.js + Playwright) рендерит те же данные, например `node shot.js out.png "mode=ranch"` (режимы: lineup, hero&id=Bonkus, ranch, meadow, desert, volcano, overview).

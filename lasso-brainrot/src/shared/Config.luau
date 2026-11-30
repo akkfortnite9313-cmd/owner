@@ -46,9 +46,8 @@ function Config.MutationMult(name: string?): number
 end
 
 ----------------------------------------------------------------------
--- Brainrots
--- Shape: blob | quad | bird | tall
--- Accessories: tophat, sunglasses, crown, sombrero, toast, horns, halo, cone, fin, propeller
+-- Brainrots. Their 3D models are designed in tools/design_creatures.py
+-- (generated into CreatureModels.luau). Scale makes rarer ones bigger.
 ----------------------------------------------------------------------
 local function rgb(r, g, b)
 	return Color3.fromRGB(r, g, b)
@@ -56,27 +55,27 @@ end
 
 Config.Creatures = {
 	-- Zone 1: Meme Meadow
-	{ Id = "Bonkus", Name = "Bonkus", Rarity = "Common", Zone = 1, Income = 1, Shape = "blob", Color = rgb(255, 220, 60), Accent = rgb(255, 150, 40), Scale = 0.9, Accessories = {} },
-	{ Id = "PebblePete", Name = "Pebble Pete", Rarity = "Common", Zone = 1, Income = 2, Shape = "blob", Color = rgb(150, 150, 160), Accent = rgb(90, 90, 100), Scale = 0.8, Accessories = { "tophat" } },
-	{ Id = "SirQuackers", Name = "Sir Quackers", Rarity = "Common", Zone = 1, Income = 2, Shape = "bird", Color = rgb(250, 250, 250), Accent = rgb(255, 150, 30), Scale = 0.8, Accessories = { "cone" } },
-	{ Id = "NoodleMoo", Name = "Noodle Moo", Rarity = "Common", Zone = 1, Income = 3, Shape = "quad", Color = rgb(245, 245, 245), Accent = rgb(40, 40, 40), Scale = 0.9, Accessories = { "horns" } },
-	{ Id = "Toastoad", Name = "Toastoad", Rarity = "Rare", Zone = 1, Income = 9, Shape = "blob", Color = rgb(90, 200, 90), Accent = rgb(40, 130, 50), Scale = 1, Accessories = { "toast" } },
-	{ Id = "WobblePug", Name = "Wobble Pug", Rarity = "Rare", Zone = 1, Income = 12, Shape = "quad", Color = rgb(220, 180, 120), Accent = rgb(90, 60, 40), Scale = 0.85, Accessories = { "propeller" } },
+	{ Id = "Bonkus", Name = "Bonkus", Rarity = "Common", Zone = 1, Income = 1, Scale = 1 },
+	{ Id = "PebblePete", Name = "Pebble Pete", Rarity = "Common", Zone = 1, Income = 2, Scale = 1 },
+	{ Id = "SirQuackers", Name = "Sir Quackers", Rarity = "Common", Zone = 1, Income = 2, Scale = 1 },
+	{ Id = "NoodleMoo", Name = "Noodle Moo", Rarity = "Common", Zone = 1, Income = 3, Scale = 1 },
+	{ Id = "Toastoad", Name = "Toastoad", Rarity = "Rare", Zone = 1, Income = 9, Scale = 1.05 },
+	{ Id = "WobblePug", Name = "Wobble Pug", Rarity = "Rare", Zone = 1, Income = 12, Scale = 1.05 },
 
 	-- Zone 2: Desert of Drip
-	{ Id = "Cactoni", Name = "Cactoni Spikolini", Rarity = "Rare", Zone = 2, Income = 14, Shape = "tall", Color = rgb(60, 170, 80), Accent = rgb(255, 120, 170), Scale = 1, Accessories = { "sombrero" } },
-	{ Id = "Sharkwich", Name = "Sharkwich", Rarity = "Rare", Zone = 2, Income = 16, Shape = "blob", Color = rgb(90, 140, 220), Accent = rgb(230, 230, 240), Scale = 1, Accessories = { "fin" } },
-	{ Id = "LlamaDrama", Name = "Llama Drama", Rarity = "Epic", Zone = 2, Income = 45, Shape = "quad", Color = rgb(250, 235, 200), Accent = rgb(200, 150, 100), Scale = 1.1, Accessories = { "sunglasses" } },
-	{ Id = "BurritoBandito", Name = "Burrito Bandito", Rarity = "Epic", Zone = 2, Income = 55, Shape = "tall", Color = rgb(235, 170, 80), Accent = rgb(200, 60, 40), Scale = 1.05, Accessories = { "sombrero", "sunglasses" } },
-	{ Id = "Chonkadillo", Name = "Chonkadillo", Rarity = "Epic", Zone = 2, Income = 70, Shape = "blob", Color = rgb(150, 110, 80), Accent = rgb(100, 70, 50), Scale = 1.25, Accessories = { "propeller" } },
-	{ Id = "PharaohPigeon", Name = "Pharaoh Pigeon", Rarity = "Legendary", Zone = 2, Income = 280, Shape = "bird", Color = rgb(120, 120, 140), Accent = rgb(255, 200, 40), Scale = 1.2, Accessories = { "crown" } },
+	{ Id = "Cactoni", Name = "Cactoni Spikolini", Rarity = "Rare", Zone = 2, Income = 14, Scale = 1.05 },
+	{ Id = "Sharkwich", Name = "Sharkwich", Rarity = "Rare", Zone = 2, Income = 16, Scale = 1.05 },
+	{ Id = "LlamaDrama", Name = "Llama Drama", Rarity = "Epic", Zone = 2, Income = 45, Scale = 1.12 },
+	{ Id = "BurritoBandito", Name = "Burrito Bandito", Rarity = "Epic", Zone = 2, Income = 55, Scale = 1.12 },
+	{ Id = "Chonkadillo", Name = "Chonkadillo", Rarity = "Epic", Zone = 2, Income = 70, Scale = 1.12 },
+	{ Id = "PharaohPigeon", Name = "Pharaoh Pigeon", Rarity = "Legendary", Zone = 2, Income = 280, Scale = 1.2 },
 
 	-- Zone 3: Neon Volcano
-	{ Id = "GummyGolem", Name = "Gummy Golem", Rarity = "Epic", Zone = 3, Income = 85, Shape = "tall", Color = rgb(255, 90, 160), Accent = rgb(255, 200, 230), Scale = 1.2, Accessories = { "horns" }, Material = "Glass", Transparency = 0.25 },
-	{ Id = "DiscoDino", Name = "Disco Dino", Rarity = "Legendary", Zone = 3, Income = 350, Shape = "quad", Color = rgb(150, 70, 230), Accent = rgb(60, 255, 200), Scale = 1.3, Accessories = { "sunglasses" } },
-	{ Id = "LavaLobster", Name = "Lava Lobster", Rarity = "Legendary", Zone = 3, Income = 420, Shape = "blob", Color = rgb(230, 60, 40), Accent = rgb(255, 170, 40), Scale = 1.2, Accessories = { "horns", "sunglasses" } },
-	{ Id = "CosmicCapybara", Name = "Cosmic Capybara", Rarity = "Mythic", Zone = 3, Income = 2000, Shape = "quad", Color = rgb(40, 40, 110), Accent = rgb(140, 220, 255), Scale = 1.4, Accessories = { "halo" }, Glow = true },
-	{ Id = "Bonkfather", Name = "The Bonkfather", Rarity = "Secret", Zone = 3, Income = 12000, Shape = "blob", Color = rgb(25, 25, 25), Accent = rgb(200, 20, 30), Scale = 1.7, Accessories = { "tophat", "sunglasses" }, Glow = true },
+	{ Id = "GummyGolem", Name = "Gummy Golem", Rarity = "Epic", Zone = 3, Income = 85, Scale = 1.12 },
+	{ Id = "DiscoDino", Name = "Disco Dino", Rarity = "Legendary", Zone = 3, Income = 350, Scale = 1.2 },
+	{ Id = "LavaLobster", Name = "Lava Lobster", Rarity = "Legendary", Zone = 3, Income = 420, Scale = 1.2 },
+	{ Id = "CosmicCapybara", Name = "Cosmic Capybara", Rarity = "Mythic", Zone = 3, Income = 2000, Scale = 1.3 },
+	{ Id = "Bonkfather", Name = "The Bonkfather", Rarity = "Secret", Zone = 3, Income = 12000, Scale = 1.45 },
 }
 
 Config.CreatureById = {}

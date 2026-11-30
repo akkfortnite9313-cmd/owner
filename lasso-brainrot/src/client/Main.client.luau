@@ -276,7 +276,7 @@ local mouseIsPrimary = UserInputService.MouseEnabled and not UserInputService.To
 RunService.RenderStepped:Connect(function()
 	if tug then
 		highlight.Adornee = nil
-		ui.SetAction("PULL!", Color3.fromRGB(60, 200, 90), "")
+		ui.SetAction("💪 PULL!", Color3.fromRGB(60, 200, 90), "")
 		return
 	end
 	local target: Model? = nil
@@ -299,11 +299,11 @@ RunService.RenderStepped:Connect(function()
 		highlight.FillColor = highlight.OutlineColor
 	end
 	if player:GetAttribute("Carrying") and player:GetAttribute("Carrying") ~= "" then
-		ui.SetAction("LASSO", Color3.fromRGB(140, 140, 140), "Bring it home first")
+		ui.SetAction("🤠 LASSO", Color3.fromRGB(140, 140, 140), "Bring it home first")
 	elseif target and inRange then
-		ui.SetAction("LASSO", Color3.fromRGB(255, 120, 40), "Tap LASSO, click it or press E")
+		ui.SetAction("🤠 LASSO", Color3.fromRGB(255, 120, 40), "Tap LASSO, click it or press E")
 	else
-		ui.SetAction("LASSO", Color3.fromRGB(180, 110, 70), "Walk up to a brainrot")
+		ui.SetAction("🤠 LASSO", Color3.fromRGB(180, 110, 70), "Walk up to a brainrot")
 	end
 end)
 
