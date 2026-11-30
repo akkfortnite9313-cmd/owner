@@ -28,6 +28,9 @@
       "$properties": {
         "Technology": "Future"
       }
+    },
+    "ReplicatedFirst": {
+      "$path": "src/first"
     }
   }
 }

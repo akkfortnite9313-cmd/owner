@@ -59,7 +59,7 @@ Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, n
 scene.add(sun);
 
 const camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 4000);
-const models = await (await fetch('./models.json')).json();
+const models = await (await fetch('./' + (params.get('models') || 'models.json'))).json();
 const ctx = { THREE, scene, camera, sun, models, W, H, buildCreature, tags: [] };
 await buildScene(mode, ctx, params);
 

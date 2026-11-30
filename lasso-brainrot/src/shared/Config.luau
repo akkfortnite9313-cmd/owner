@@ -54,28 +54,43 @@ local function rgb(r, g, b)
 end
 
 Config.Creatures = {
+	-- Behavior: how it acts when you try to catch it (see Config.Behaviors)
 	-- Zone 1: Meme Meadow
-	{ Id = "Bonkus", Name = "Bonkus", Rarity = "Common", Zone = 1, Income = 1, Scale = 1 },
-	{ Id = "PebblePete", Name = "Pebble Pete", Rarity = "Common", Zone = 1, Income = 2, Scale = 1 },
-	{ Id = "SirQuackers", Name = "Sir Quackers", Rarity = "Common", Zone = 1, Income = 2, Scale = 1 },
-	{ Id = "NoodleMoo", Name = "Noodle Moo", Rarity = "Common", Zone = 1, Income = 3, Scale = 1 },
-	{ Id = "Toastoad", Name = "Toastoad", Rarity = "Rare", Zone = 1, Income = 9, Scale = 1.05 },
-	{ Id = "WobblePug", Name = "Wobble Pug", Rarity = "Rare", Zone = 1, Income = 12, Scale = 1.05 },
+	{ Id = "Bonkus", Name = "Bonkus", Rarity = "Common", Zone = 1, Income = 1, Scale = 1, Behavior = "normal" },
+	{ Id = "PebblePete", Name = "Pebble Pete", Rarity = "Common", Zone = 1, Income = 2, Scale = 1, Behavior = "heavy" },
+	{ Id = "SirQuackers", Name = "Sir Quackers", Rarity = "Common", Zone = 1, Income = 2, Scale = 1, Behavior = "flee" },
+	{ Id = "Snailcopter", Name = "Snailcopter", Rarity = "Common", Zone = 1, Income = 2, Scale = 1, Behavior = "normal" },
+	{ Id = "NoodleMoo", Name = "Noodle Moo", Rarity = "Common", Zone = 1, Income = 3, Scale = 1, Behavior = "heavy" },
+	{ Id = "Toastoad", Name = "Toastoad", Rarity = "Rare", Zone = 1, Income = 9, Scale = 1.05, Behavior = "dodge" },
+	{ Id = "Breadcat", Name = "Breadcat", Rarity = "Rare", Zone = 1, Income = 10, Scale = 1.05, Behavior = "dodge" },
+	{ Id = "WobblePug", Name = "Wobble Pug", Rarity = "Rare", Zone = 1, Income = 12, Scale = 1.05, Behavior = "flee" },
 
 	-- Zone 2: Desert of Drip
-	{ Id = "Cactoni", Name = "Cactoni Spikolini", Rarity = "Rare", Zone = 2, Income = 14, Scale = 1.05 },
-	{ Id = "Sharkwich", Name = "Sharkwich", Rarity = "Rare", Zone = 2, Income = 16, Scale = 1.05 },
-	{ Id = "LlamaDrama", Name = "Llama Drama", Rarity = "Epic", Zone = 2, Income = 45, Scale = 1.12 },
-	{ Id = "BurritoBandito", Name = "Burrito Bandito", Rarity = "Epic", Zone = 2, Income = 55, Scale = 1.12 },
-	{ Id = "Chonkadillo", Name = "Chonkadillo", Rarity = "Epic", Zone = 2, Income = 70, Scale = 1.12 },
-	{ Id = "PharaohPigeon", Name = "Pharaoh Pigeon", Rarity = "Legendary", Zone = 2, Income = 280, Scale = 1.2 },
+	{ Id = "Cactoni", Name = "Cactoni Spikolini", Rarity = "Rare", Zone = 2, Income = 14, Scale = 1.05, Behavior = "normal" },
+	{ Id = "Sharkwich", Name = "Sharkwich", Rarity = "Rare", Zone = 2, Income = 16, Scale = 1.05, Behavior = "flee" },
+	{ Id = "BobbaTurtle", Name = "Bobba Turtle", Rarity = "Rare", Zone = 2, Income = 18, Scale = 1.05, Behavior = "heavy" },
+	{ Id = "LlamaDrama", Name = "Llama Drama", Rarity = "Epic", Zone = 2, Income = 45, Scale = 1.12, Behavior = "dodge" },
+	{ Id = "BurritoBandito", Name = "Burrito Bandito", Rarity = "Epic", Zone = 2, Income = 55, Scale = 1.12, Behavior = "flee" },
+	{ Id = "Camelamp", Name = "Camelamp", Rarity = "Epic", Zone = 2, Income = 60, Scale = 1.12, Behavior = "flee" },
+	{ Id = "Chonkadillo", Name = "Chonkadillo", Rarity = "Epic", Zone = 2, Income = 70, Scale = 1.12, Behavior = "heavy" },
+	{ Id = "PharaohPigeon", Name = "Pharaoh Pigeon", Rarity = "Legendary", Zone = 2, Income = 280, Scale = 1.2, Behavior = "dodge" },
 
 	-- Zone 3: Neon Volcano
-	{ Id = "GummyGolem", Name = "Gummy Golem", Rarity = "Epic", Zone = 3, Income = 85, Scale = 1.12 },
-	{ Id = "DiscoDino", Name = "Disco Dino", Rarity = "Legendary", Zone = 3, Income = 350, Scale = 1.2 },
-	{ Id = "LavaLobster", Name = "Lava Lobster", Rarity = "Legendary", Zone = 3, Income = 420, Scale = 1.2 },
-	{ Id = "CosmicCapybara", Name = "Cosmic Capybara", Rarity = "Mythic", Zone = 3, Income = 2000, Scale = 1.3 },
-	{ Id = "Bonkfather", Name = "The Bonkfather", Rarity = "Secret", Zone = 3, Income = 12000, Scale = 1.45 },
+	{ Id = "GummyGolem", Name = "Gummy Golem", Rarity = "Epic", Zone = 3, Income = 85, Scale = 1.12, Behavior = "heavy" },
+	{ Id = "DiscoDino", Name = "Disco Dino", Rarity = "Legendary", Zone = 3, Income = 350, Scale = 1.2, Behavior = "dodge" },
+	{ Id = "LavaLobster", Name = "Lava Lobster", Rarity = "Legendary", Zone = 3, Income = 420, Scale = 1.2, Behavior = "heavy" },
+	{ Id = "ToasterPhoenix", Name = "Toaster Phoenix", Rarity = "Legendary", Zone = 3, Income = 450, Scale = 1.2, Behavior = "flee" },
+	{ Id = "CosmicCapybara", Name = "Cosmic Capybara", Rarity = "Mythic", Zone = 3, Income = 2000, Scale = 1.3, Behavior = "normal" },
+	{ Id = "Bonkfather", Name = "The Bonkfather", Rarity = "Secret", Zone = 3, Income = 12000, Scale = 1.45, Behavior = "heavy" },
+
+	-- Zone 4: Frosty Peaks
+	{ Id = "PancakePenguin", Name = "Pancake Penguin", Rarity = "Epic", Zone = 4, Income = 120, Scale = 1.12, Behavior = "flee" },
+	{ Id = "YetiSpaghetti", Name = "Yeti Spaghetti", Rarity = "Epic", Zone = 4, Income = 140, Scale = 1.12, Behavior = "heavy" },
+	{ Id = "FrostieNarwhal", Name = "Frostie Narwhal", Rarity = "Legendary", Zone = 4, Income = 800, Scale = 1.2, Behavior = "dodge" },
+	{ Id = "SnowglobeOwl", Name = "Snowglobe Owl", Rarity = "Legendary", Zone = 4, Income = 900, Scale = 1.2, Behavior = "dodge" },
+	{ Id = "PolarPizzaBear", Name = "Polar Pizza Bear", Rarity = "Legendary", Zone = 4, Income = 1000, Scale = 1.2, Behavior = "heavy" },
+	{ Id = "AuroraAxolotl", Name = "Aurora Axolotl", Rarity = "Mythic", Zone = 4, Income = 6000, Scale = 1.3, Behavior = "dodge" },
+	{ Id = "Popsiclezilla", Name = "Popsiclezilla", Rarity = "Secret", Zone = 4, Income = 40000, Scale = 1.45, Behavior = "heavy" },
 }
 
 Config.CreatureById = {}
@@ -102,8 +117,68 @@ Config.Zones = {
 		Color = rgb(60, 40, 80), Material = "Slate",
 		Weights = { Epic = 48, Legendary = 37, Mythic = 13, Secret = 2 },
 	},
+	{
+		Id = 4, Name = "Frosty Peaks", ZMin = 550, ZMax = 730, Requirement = 45, MaxCreatures = 12,
+		Color = rgb(225, 240, 255), Material = "Snow",
+		Weights = { Epic = 40, Legendary = 40, Mythic = 16, Secret = 4 },
+	},
 }
 Config.MapHalfWidth = 120 -- X goes from -120 to 120
+
+----------------------------------------------------------------------
+-- Catch behaviors (Config.Creatures[i].Behavior)
+--   normal: wanders, standard tug
+--   flee:   runs away when a player comes close, then gets tired and rests
+--   heavy:  slow walker, but the tug is long and it yanks the rope back
+--   dodge:  hops aside when lassoed unless it is tired (after dodging a few times)
+----------------------------------------------------------------------
+Config.Behaviors = {
+	normal = { Icon = "", Hint = "" },
+	flee = {
+		Icon = "🏃", Hint = "Fast! Sneak up or chase it until it gets tired.",
+		Radius = 22, -- a player this close makes it run
+		SpeedMult = 2.4, -- x its normal walk speed while fleeing
+		MaxSpeed = 19, -- never faster than this (players walk at 22, carry at 17)
+		RunTime = 4, -- seconds of running before it gets tired
+		TiredTime = 3.5, -- seconds it rests (catchable) before it can flee again
+	},
+	heavy = {
+		Icon = "🏋️", Hint = "Heavy! Long tug and it pulls back.",
+		SpeedMult = 0.7,
+		GainMult = 0.75, -- progress per tap
+		DecayMult = 0.85,
+		YankEvery = { 2.2, 4 }, -- seconds between yanks (random in range)
+		YankAmount = 12, -- progress lost per yank
+	},
+	dodge = {
+		Icon = "💨", Hint = "Dodgy! Throw when it is tired (💦).",
+		Chance = 0.65, -- chance to dodge a throw while not tired
+		HopDistance = 7,
+		DodgesUntilTired = 2,
+		TiredTime = 3,
+	},
+}
+
+----------------------------------------------------------------------
+-- Evolution: brainrots on your ranch grow and can evolve into a Mega form
+----------------------------------------------------------------------
+Config.Evolution = {
+	-- seconds on the ranch until it can evolve (keeps growing while you are offline)
+	TimeByRarity = { Common = 300, Rare = 600, Epic = 1200, Legendary = 2400, Mythic = 4800, Secret = 9600 },
+	MegaIncomeMult = 3,
+	MegaScale = 1.25,
+	MegaSellMult = 3,
+}
+
+----------------------------------------------------------------------
+-- Collection index: discover every brainrot of a zone to claim a reward
+----------------------------------------------------------------------
+Config.IndexRewards = {
+	[1] = { Cash = 1000, IncomeBonus = 0.1 },
+	[2] = { Cash = 25000, IncomeBonus = 0.1 },
+	[3] = { Cash = 500000, IncomeBonus = 0.1 },
+	[4] = { Cash = 10000000, IncomeBonus = 0.1 },
+}
 
 ----------------------------------------------------------------------
 -- Upgrades

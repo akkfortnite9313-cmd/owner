@@ -63,6 +63,7 @@ export function material(rgb, matName, tr) {
 export function buildParts(parts, scale = 1) {
   const g = new THREE.Group();
   for (const p of parts) {
+    if (p.lid) continue; // blink eyelids are hidden in game except while blinking
     const mesh = new THREE.Mesh(geo(p.t), material(p.c, p.m, p.tr));
     mesh.scale.set(p.s[0] * scale, p.s[1] * scale, p.s[2] * scale);
     mesh.position.set(p.p[0] * scale, p.p[1] * scale, p.p[2] * scale);

@@ -60,10 +60,12 @@ function lineup(ctx) {
 
 // one creature, close up
 function hero(ctx, params) {
-  const id = params.get('id') || 'Bonkus';
+  const stage = params.get('stage') === '2' ? 2 : 1;
+  const id = (params.get('id') || 'Bonkus') + (stage === 2 ? '_Mega' : '');
   ctx.scene.fog = new THREE.Fog(0xcfe9ff, 40, 160);
   groundPlane(ctx, '#7ccf5e');
-  const g = place(ctx, id, 0, 0, -0.35, { tag: false });
+  const yaw = params.get('yaw') ? Number(params.get('yaw')) * Math.PI / 180 : -0.35;
+  const g = place(ctx, id, 0, 0, yaw, { tag: false, scale: (ctx.models[id].meta || {}).scale || 1 });
   const h = g.userData.height;
   ctx.camera.fov = 35; ctx.camera.updateProjectionMatrix();
   ctx.camera.position.set(-h * 0.7, h * 0.95, -h * 2.3);

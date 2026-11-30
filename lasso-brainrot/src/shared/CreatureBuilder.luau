@@ -71,11 +71,13 @@ local RAINBOW = ColorSequence.new({
 	ColorSequenceKeypoint.new(1, Color3.fromRGB(80, 120, 255)),
 })
 
--- def: entry from Config.Creatures. mutation: "Normal" | "Gold" | "Diamond" | "Rainbow"
-function Builder.Build(def: any, mutation: string?): Model
-	local data = Models[def.Id]
+-- def: entry from Config.Creatures. mutation: "Normal" | "Gold" | "Diamond" | "Rainbow".
+-- stage: 1 = normal, 2 = Mega (evolved: own model "<Id>_Mega", bigger, glowing aura).
+function Builder.Build(def: any, mutation: string?, stage: number?): Model
+	local isMega = stage == 2
+	local data = (isMega and Models[def.Id .. "_Mega"]) or Models[def.Id]
 	assert(data, "No model data for " .. tostring(def.Id))
-	local s = def.Scale or 1
+	local s = (def.Scale or 1) * (isMega and Config.Evolution.MegaScale or 1)
 	local mut = mutation and Config.MutationByName[mutation]
 
 	local model = Instance.new("Model")
@@ -104,7 +106,18 @@ function Builder.Build(def: any, mutation: string?): Model
 		if p[14] == "Neon" or p[16] > 0.5 then
 			part.CastShadow = false
 		end
-		if p[15] == 1 then
+		local flags = p[15]
+		if bit32.band(flags, 2) ~= 0 then
+			-- blink eyelid: hidden; the client shows it for a split second to blink
+			part:SetAttribute("Lid", true)
+			part:SetAttribute("LidTransparency", p[16])
+			part.Transparency = 1
+			part.CastShadow = false
+			if mut then
+				part.Color = mut.Color
+			end
+		end
+		if bit32.band(flags, 1) ~= 0 then
 			part:SetAttribute("Paint", true)
 			if mut then
 				mutationLook(part, mutation :: string, mut.Color)
@@ -119,7 +132,7 @@ function Builder.Build(def: any, mutation: string?): Model
 
 	-- effects
 	local rarity = Config.Rarities[def.Rarity]
-	if rarity.Order >= 4 then
+	if rarity.Order >= 4 or isMega then
 		local light = Instance.new("PointLight")
 		light.Color = rarity.Color
 		light.Range = 12 * s
@@ -143,22 +156,33 @@ function Builder.Build(def: any, mutation: string?): Model
 		local seq = mutation == "Rainbow" and RAINBOW or ColorSequence.new(mut.Color, Color3.new(1, 1, 1))
 		particles(root, seq, mutation == "Gold" and 5 or 12, 0.4 * s)
 	end
+	if isMega then
+		local aura = particles(root, ColorSequence.new(Color3.fromRGB(255, 230, 90), rarity.Color), 8, 0.7 * s)
+		aura.Lifetime = NumberRange.new(1.2, 2)
+		aura.Speed = NumberRange.new(0.2, 0.8)
+	end
 
 	model:SetAttribute("CreatureId", def.Id)
+	model:SetAttribute("Stage", isMega and 2 or 1)
+	model:SetAttribute("Behavior", def.Behavior or "normal")
 	model:SetAttribute("Mutation", mutation or "Normal")
 	model:SetAttribute("Height", root.Size.Y)
 	return model
 end
 
-function Builder.DisplayName(def: any, mutation: string?): string
-	if mutation and mutation ~= "Normal" then
-		return mutation .. " " .. def.Name
+function Builder.DisplayName(def: any, mutation: string?, stage: number?): string
+	local name = def.Name
+	if stage == 2 then
+		name = "Mega " .. name
 	end
-	return def.Name
+	if mutation and mutation ~= "Normal" then
+		return mutation .. " " .. name
+	end
+	return name
 end
 
 -- Floating name tag above a brainrot.
-function Builder.AddTag(model: Model, def: any, mutation: string?, incomePerSec: number)
+function Builder.AddTag(model: Model, def: any, mutation: string?, incomePerSec: number, stage: number?)
 	local root = model.PrimaryPart :: BasePart
 	local rarity = Config.Rarities[def.Rarity]
 
@@ -199,8 +223,10 @@ function Builder.AddTag(model: Model, def: any, mutation: string?, incomePerSec:
 	if mut then
 		line(mutation :: string, mut.Color, 0.22)
 	end
-	line(def.Name, Color3.fromRGB(255, 255, 255), mut and 0.32 or 0.4)
-	local r = line(def.Rarity, rarity.Color, small)
+	line((stage == 2 and "⭐ Mega " or "") .. def.Name, stage == 2 and Color3.fromRGB(255, 230, 110) or Color3.fromRGB(255, 255, 255), mut and 0.32 or 0.4)
+	local behavior = Config.Behaviors[def.Behavior or "normal"]
+	local icon = behavior and behavior.Icon or ""
+	local r = line(def.Rarity .. (icon ~= "" and ("  " .. icon) or ""), rarity.Color, small)
 	if def.Rarity == "Secret" then
 		r.TextStrokeColor3 = Color3.fromRGB(200, 0, 0)
 		local grad = Instance.new("UIGradient")
