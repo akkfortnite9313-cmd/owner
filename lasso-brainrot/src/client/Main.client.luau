@@ -116,6 +116,57 @@ local function canCatchZone(model: Model): boolean
 	return (player:GetAttribute("Power") or 1) >= zoneRequirement(model)
 end
 
+-- Someone (maybe you) has a rope on it: the server parents the rope Beam "LassoRope" to the Root for
+-- the whole tug or steal attempt. FindFirstChild allocates nothing, so this is fine per frame.
+local function isRoped(model: Model): boolean
+	local root = model.PrimaryPart
+	return root ~= nil and root:FindFirstChild("LassoRope") ~= nil
+end
+
+-- Same doability test as the server (Creatures.tugParams): a tug no human can win is refused there.
+local function canWinTug(model: Model): boolean
+	local id = model:GetAttribute("CreatureId")
+	local def = if type(id) == "string" then Config.CreatureById[id] else nil
+	if not def or not Config.Rarities[def.Rarity] then
+		return true -- unknown: let the server decide
+	end
+	local isSteal = carryWeldOf(model) ~= nil
+	local power = tonumber(player:GetAttribute("Power")) or 1
+	local gain, decay = Config.TugParams(Config.PowerMult(power, player:GetAttribute("SuperLasso") == true), def.Rarity, isSteal)
+	local yankDrain = 0
+	local hc = Config.Behaviors.heavy
+	if not isSteal and def.Behavior == "heavy" and hc then
+		gain *= hc.GainMult
+		decay *= hc.DecayMult
+		local every = (hc.YankEvery[1] + hc.YankEvery[2]) / 2
+		if every > 0 then
+			yankDrain = hc.YankAmount / every
+		end
+	end
+	return Config.TugDoable(gain, decay + yankDrain)
+end
+
+-- Why the server would refuse a throw at this brainrot right now (nil = it should land). Mirrors the
+-- server's checks that the client can see; for the rest the server answers with ThrowRejected.
+local function throwBlocker(model: Model): string?
+	if isCarrying() then
+		return "Bring it home first"
+	end
+	if player:GetAttribute("PlotIndex") == nil then
+		return "Waiting for a free ranch" -- the server refuses throws without one (nowhere to bring it)
+	end
+	if not canCatchZone(model) then
+		return "Need Lasso Power " .. zoneRequirement(model)
+	end
+	if isRoped(model) then
+		return "Someone is already lassoing it!"
+	end
+	if not canWinTug(model) then
+		return "Too strong! Upgrade Lasso Power"
+	end
+	return nil
+end
+
 -- Wild brainrot list, refreshed only when the folder changes (no per-frame GetChildren allocation).
 local wildList: { Instance } = {}
 local wildDirty = true
@@ -194,7 +245,8 @@ end
 ----------------------------------------------------------------------
 -- Tug minigame
 ----------------------------------------------------------------------
-local THROW_COOLDOWN = 0.25 -- the server ignores throws faster than 0.2 s anyway
+-- the server silently drops throws closer than 0.15 s apart (on arrival): 0.3 s here leaves room for jitter
+local THROW_COOLDOWN = 0.3
 local YANK_FLOOR = 3 -- a yank alone never drops progress below this (decay still can)
 local TUG_END_WAIT = 5 -- safety net: forget a finished tug if TugEnd never arrives
 
@@ -225,8 +277,9 @@ local function throwAt(model: Model?)
 	end
 	lastThrow = now
 	Remotes.ThrowLasso:FireServer(model:GetAttribute("Uid"))
-	-- local lasso-loop projectile (skipped when the server will refuse the throw anyway)
-	if not isCarrying() and canCatchZone(model) then
+	-- local lasso-loop projectile, skipped when the server will refuse the throw anyway (it still gets
+	-- the throw and toasts why). If it refuses for a reason we can't see, ThrowRejected drops the loop.
+	if throwBlocker(model) == nil then
 		fx("Throw", model)
 	end
 end
@@ -453,20 +506,20 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 	highlight.Adornee = target
-	local catchable = false
+	local blocker: string? = nil
 	if target then
-		catchable = inRange and canCatchZone(target)
-		local c = if catchable then COLOR_OK else COLOR_BAD
+		blocker = if inRange then throwBlocker(target) else "Too far"
+		local c = if blocker == nil then COLOR_OK else COLOR_BAD
 		highlight.OutlineColor = c
 		highlight.FillColor = c
 	end
 	if isCarrying() then
 		ui.SetAction("🤠 LASSO", COLOR_CARRY, "Bring it home first", false)
 	elseif target and inRange then
-		if catchable then
+		if blocker == nil then
 			ui.SetAction("🤠 LASSO", COLOR_READY, "Tap LASSO, click it or press E", true)
 		else
-			ui.SetAction("🤠 LASSO", COLOR_CARRY, "Need Lasso Power " .. zoneRequirement(target), false)
+			ui.SetAction("🤠 LASSO", COLOR_CARRY, blocker, false)
 		end
 	else
 		ui.SetAction("🤠 LASSO", COLOR_IDLE, "Walk up to a brainrot", false)
@@ -607,6 +660,9 @@ local function onRemote(name: string, handler: (...any) -> ())
 end
 onRemote("Evolved", function(plotIndex, slot, creatureId, mutation, ownerUserId)
 	fx("Evolved", plotIndex, slot, creatureId, mutation, ownerUserId)
+end)
+onRemote("ThrowRejected", function(uid)
+	fx("ThrowRejected", uid)
 end)
 onRemote("Dodged", function(uid)
 	if Effects then

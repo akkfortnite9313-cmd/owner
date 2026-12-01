@@ -35,6 +35,7 @@ for _, name in {
 	"Evolve", -- C->S slot
 	"Evolved", -- S->all plotIndex, slot, creatureId, mutation, ownerUserId
 	"Dodged", -- S->C uid
+	"ThrowRejected", -- S->C uid: the server refused this ThrowLasso (the client drops its lasso-loop effect)
 	"ClaimIndex", -- C->S zoneId
 } do
 	local r = Instance.new("RemoteEvent")
@@ -231,6 +232,23 @@ end
 ----------------------------------------------------------------------
 -- Players
 ----------------------------------------------------------------------
+-- Teleports the character to its ranch spawn (or the shared spawn when the player has no plot).
+local function sendHome(player: Player)
+	local char = player.Character
+	if not char or not char.Parent then
+		return
+	end
+	local plot = Ranch.GetPlot(player)
+	local target: CFrame? = plot and plot.SpawnCFrame or nil
+	if not target then
+		local sp = ctx.World and ctx.World.Map and ctx.World.Map:FindFirstChildOfClass("SpawnLocation")
+		target = sp and (sp.CFrame + Vector3.new(0, 4, 0)) or nil
+	end
+	if target then
+		char:PivotTo(target)
+	end
+end
+
 local function onCharacter(player: Player, char: Model)
 	local hum = char:WaitForChild("Humanoid", 10) :: Humanoid?
 	local hrp = char:WaitForChild("HumanoidRootPart", 10) :: BasePart?
@@ -250,6 +268,28 @@ local function onCharacter(player: Player, char: Model)
 end
 
 local started: { [Player]: boolean } = {}
+local waitingForPlot: { [Player]: boolean } = {} -- joined while all plots were taken
+
+-- A plot was freed: hand it to a player who joined while the server was full.
+local function givePlotToWaiting()
+	for _, p in Players:GetPlayers() do
+		if waitingForPlot[p] then
+			if not DataService.Get(p) then
+				waitingForPlot[p] = nil
+			else
+				local plot = Ranch.AssignPlot(p)
+				if not plot then
+					return -- still none free
+				end
+				waitingForPlot[p] = nil
+				Ranch.Rebuild(p)
+				ctx.Sync(p)
+				ctx.Notify(p, "A ranch is free now and it's yours! Follow the YOUR RANCH marker.", "good")
+				return
+			end
+		end
+	end
+end
 
 local function onPlayerAdded(player: Player)
 	if started[player] then
@@ -259,6 +299,13 @@ local function onPlayerAdded(player: Player)
 	local profile = DataService.Load(player)
 	if not player.Parent then
 		DataService.Save(player, true)
+		return
+	end
+	if not profile.CanSave and not RunService:IsStudio() then
+		-- Their real save could not be read. Playing on would show an empty ranch (looks like a wipe) and
+		-- throw away everything earned this session, so ask them to come back instead.
+		DataService.Save(player, true) -- forgets the profile (nothing is written)
+		player:Kick("We couldn't load your save because Roblox data servers are busy. Your progress is safe, please rejoin in a moment!")
 		return
 	end
 	local d = profile.Data
@@ -284,7 +331,12 @@ local function onPlayerAdded(player: Player)
 	end
 	local plot = Ranch.AssignPlot(player)
 	if not plot then
-		ctx.Popup(player, "Server full", "No free ranch on this server. Please join another server!")
+		waitingForPlot[player] = true -- gets the next plot that frees up (see PlayerRemoving)
+		ctx.Popup(
+			player,
+			"Server full",
+			"Every ranch on this server is taken. You'll get one as soon as someone leaves, or join another server!"
+		)
 	end
 	Ranch.Rebuild(player)
 
@@ -332,8 +384,16 @@ Players.PlayerRemoving:Connect(function(player)
 	readyPlayers[player] = nil
 	pendingPopups[player] = nil
 	started[player] = nil
+	waitingForPlot[player] = nil
 	pcall(Creatures.CleanupPlayer, player)
+	local hadPlot = Ranch.GetPlot(player) ~= nil
 	Ranch.ReleasePlot(player)
+	if hadPlot then
+		local ok, err = pcall(givePlotToWaiting)
+		if not ok then
+			warn("[Main] plot hand-over failed: " .. tostring(err))
+		end
+	end
 	DataService.Save(player, true)
 end)
 
@@ -420,6 +480,9 @@ Remotes.Rebirth.OnServerEvent:Connect(function(player)
 	d.Slots = Config.Upgrades.Slots.Start
 	d.Ranch = {} -- Index, MegaIndex and IndexClaimed are kept forever
 	Ranch.Rebuild(player)
+	-- Power is back to the start, so every zone gate closes again for them (the gates span the whole map):
+	-- bring them home instead of leaving them locked inside a zone they can no longer catch in.
+	sendHome(player)
 	ctx.Sync(player)
 	ctx.NotifyAll(player.DisplayName .. " rebirthed! (Rebirth " .. d.Rebirths .. ")", "rare")
 	ctx.Notify(player, "Income is now x" .. Config.RebirthMult(d.Rebirths) .. " forever!", "good")

@@ -115,6 +115,9 @@ function Ranch.GetPlot(player: Player)
 end
 
 function Ranch.AssignPlot(player: Player)
+	if plotOf[player] then
+		return plotOf[player] -- already has one
+	end
 	for _, plot in ctx.World.Plots do
 		if plot.Owner == nil then
 			plot.Owner = player
@@ -202,7 +205,13 @@ function Ranch.Sell(player: Player, slot: number, expected: any?)
 		return
 	end
 	local price = Ranch.SellPrice(entry)
-	table.remove(profile.Data.Ranch, slot)
+	-- Swap-remove: the last brainrot moves into the freed slot. table.remove would shift every later
+	-- entry down one slot, and Rebuild would then re-create all of their models (up to 19 at ~100+
+	-- parts each, replicated to everyone) instead of just the one that moved.
+	local ranch = profile.Data.Ranch
+	local last = #ranch
+	ranch[slot] = ranch[last]
+	ranch[last] = nil
 	ctx.AddCash(player, price)
 	local def = Config.CreatureById[entry.Id]
 	local name = def and Builder.DisplayName(def, entry.Mut, stageOf(entry)) or tostring(entry.Id)
@@ -425,9 +434,10 @@ local function refreshIncome(b: Built, def: any, income: number)
 end
 
 -- Brings the player's plot in sync with their data: pad colours, and one brainrot per ranch entry.
--- Incremental: a model whose entry is unchanged is kept (only its income/tag is refreshed when the
--- multipliers changed), so a catch, sale or evolution only rebuilds the slots that really changed
--- instead of re-creating and re-replicating every model (~100+ parts each) on the ranch.
+-- Incremental: a model whose entry is unchanged and still in the same slot is kept (only its income/tag
+-- is refreshed when the multipliers changed), so a catch, sale (swap-remove: one slot) or evolution only
+-- rebuilds the slots that really changed instead of re-creating and re-replicating every model (~100+
+-- parts each) on the ranch.
 function Ranch.Rebuild(player: Player)
 	local plot = plotOf[player]
 	local profile = ctx.Data.Get(player)

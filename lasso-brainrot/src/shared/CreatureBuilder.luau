@@ -103,7 +103,9 @@ function Builder.Build(def: any, mutation: string?, stage: number?): Model
 		part.Color = Color3.fromRGB(p[11], p[12], p[13])
 		part.Material = Enum.Material[p[14]]
 		part.Transparency = p[16]
-		if p[14] == "Neon" or p[16] > 0.5 then
+		-- Only body-sized parts cast shadows: most parts are tiny details (eyes, teeth, spines, seeds)
+		-- whose shadows are invisible but still cost a shadow-pass draw each.
+		if p[14] == "Neon" or p[16] > 0.5 or math.max(p[2], p[3], p[4]) * s < 1 then
 			part.CastShadow = false
 		end
 		local flags = p[15]

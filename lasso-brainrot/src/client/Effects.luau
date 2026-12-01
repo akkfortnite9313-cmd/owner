@@ -38,6 +38,13 @@ local IDLE_NEAR_STEP = if IS_TOUCH then 1 / 30 else 0
 local IDLE_MID_STEP = 0.05
 local IDLE_FAR_STEP = 0.1
 local BAR_DIST = 80
+-- Legendary+ and Mega brainrots carry a PointLight and 1-4 ParticleEmitters on their Root, and a late-game
+-- ranch row can hold well over a hundred of them: only nearby ones emit, only the nearest few glow
+-- (a moving light, e.g. on a bobbing ranch model, is costly for the voxel lighting phones use).
+local EMIT_DIST = if IS_TOUCH then 60 else 80
+local LIGHT_DIST = 70
+local LIGHT_MAX = if IS_TOUCH then 6 else 12
+local LIGHT_KEEP_BONUS = 6 -- studs of hysteresis at the light cut-off
 local MARKER_DIST = 120
 local CASH_EVERY = 2.5
 local CASH_DIST = 140
@@ -129,6 +136,13 @@ type Rec = {
 	SortKey: number,
 	Bar: Bar?,
 	BarSec: number,
+	-- glow culling (PointLights / ParticleEmitters on the Root)
+	Lights: { Light },
+	Emitters: { ParticleEmitter },
+	EmitOn: boolean,
+	LightOn: boolean,
+	WantLight: boolean,
+	LightKey: number,
 	-- wild
 	Uid: string?,
 	Tired: boolean,
@@ -143,6 +157,7 @@ local wildByUid: { [string]: Rec } = {}
 local active: { Rec } = {}
 local activeN = 0
 local idleCand: { Rec } = {} -- reused every scan
+local lightCand: { Rec } = {} -- reused every scan
 local watchedFolders: { [Instance]: boolean } = {}
 
 local barPool: { Bar } = {}
@@ -492,6 +507,35 @@ end
 ----------------------------------------------------------------------
 -- Creature registry (wild + ranch models)
 ----------------------------------------------------------------------
+-- the server never touches these after building the model, so a local Enabled change sticks
+local function addGlow(rec: Rec, inst: Instance)
+	if inst:IsA("ParticleEmitter") then
+		table.insert(rec.Emitters, inst)
+		if not rec.EmitOn then
+			inst.Enabled = false
+		end
+	elseif inst:IsA("Light") then
+		table.insert(rec.Lights, inst)
+		if not rec.LightOn then
+			inst.Enabled = false
+		end
+	end
+end
+
+local function setEmit(rec: Rec, on: boolean)
+	rec.EmitOn = on
+	for _, e in rec.Emitters do
+		e.Enabled = on
+	end
+end
+
+local function setLight(rec: Rec, on: boolean)
+	rec.LightOn = on
+	for _, l in rec.Lights do
+		l.Enabled = on
+	end
+end
+
 local function findRoot(rec: Rec)
 	if rec.Root then
 		return
@@ -501,6 +545,17 @@ local function findRoot(rec: Rec)
 	if root and root:IsA("BasePart") then
 		rec.Root = root
 		rec.HalfY = root.Size.Y / 2
+		for _, c in root:GetChildren() do
+			addGlow(rec, c)
+		end
+		table.insert(
+			rec.Conns,
+			root.ChildAdded:Connect(function(c)
+				if rec.Alive then
+					addGlow(rec, c)
+				end
+			end)
+		)
 		if rec.Ranch then
 			-- the server never moves ranch models, so this is the pivot to restore
 			local origin = root.CFrame
@@ -555,6 +610,12 @@ local function register(model: Instance, ranch: boolean)
 		SortKey = math.huge,
 		Bar = nil,
 		BarSec = math.huge,
+		Lights = {},
+		Emitters = {},
+		EmitOn = true, -- as built by the server
+		LightOn = true,
+		WantLight = false,
+		LightKey = math.huge,
 		Uid = nil,
 		Tired = false,
 		Fleeing = false,
@@ -699,6 +760,10 @@ local function byKey(a: Rec, b: Rec): boolean
 	return a.SortKey < b.SortKey
 end
 
+local function byLightKey(a: Rec, b: Rec): boolean
+	return a.LightKey < b.LightKey
+end
+
 local function stopIdle(rec: Rec)
 	if rec.Idle then
 		rec.Idle = false
@@ -717,6 +782,7 @@ local function scan()
 	local serverNow = workspace:GetServerTimeNow()
 	local now = os.clock()
 	local nCand = 0
+	local nLight = 0
 	for i = 1, #recs do
 		local rec = recs[i]
 		local root = rec.Root
@@ -725,6 +791,17 @@ local function scan()
 		end
 		local d = (root.Position - camPos).Magnitude
 		rec.Dist = d
+
+		local emit = d < EMIT_DIST
+		if emit ~= rec.EmitOn then
+			setEmit(rec, emit)
+		end
+		rec.WantLight = false
+		if #rec.Lights > 0 and d < LIGHT_DIST then
+			nLight += 1
+			lightCand[nLight] = rec
+			rec.LightKey = if rec.LightOn then d - LIGHT_KEEP_BONUS else d
+		end
 
 		local blink = d < BLINK_DIST and #rec.Lids > 0
 		if not blink and rec.Blinking then
@@ -767,10 +844,24 @@ local function scan()
 		end
 	end
 
+	-- glow: only the nearest LIGHT_MAX lights stay on
+	for i = nLight + 1, #lightCand do
+		lightCand[i] = nil
+	end
+	if nLight > LIGHT_MAX then
+		table.sort(lightCand, byLightKey)
+	end
+	for i = 1, math.min(nLight, LIGHT_MAX) do
+		lightCand[i].WantLight = true
+	end
+
 	-- per-frame work list: models that blink or idle
 	local n = 0
 	for i = 1, #recs do
 		local rec = recs[i]
+		if rec.WantLight ~= rec.LightOn and #rec.Lights > 0 then
+			setLight(rec, rec.WantLight)
+		end
 		if rec.Root and (rec.CanBlink or rec.Idle) then
 			n += 1
 			active[n] = rec
@@ -1405,6 +1496,14 @@ function Effects.Dodged(uid: any)
 	local root = rec and rec.Root
 	if root then
 		puffAt(root.Position)
+	end
+end
+
+-- The server refused the throw (someone else is pulling it, out of range, ...): the loop drops onto the
+-- spot instead of sliding down over the brainrot.
+function Effects.ThrowRejected(uid: any)
+	if type(uid) == "string" and th.Active and th.Uid == uid then
+		th.Missed = true
 	end
 end
 

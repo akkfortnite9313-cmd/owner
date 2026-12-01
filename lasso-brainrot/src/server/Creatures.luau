@@ -17,9 +17,12 @@ local BEH = Config.Behaviors
 -- tuning that is not gameplay balance (balance lives in Config)
 local SCAN_INTERVAL = 0.1 -- seconds between player-proximity scans (flee + culling)
 -- Every Root.CFrame write replicates to every client (StreamingEnabled is off), and each client then moves
--- ~100 welded parts. So only creatures close to someone animate every frame.
-local FULL_DIST = 100 -- a living player this close: CFrame written every frame
+-- ~100 welded parts. So writes are rate-limited by the distance to the closest living player. That tier
+-- is shared by every client (not per client), so even tier 0 is capped below the frame rate; only a
+-- tugged brainrot is written every frame (its thrower watches it struggle up close).
+local FULL_DIST = 80 -- a living player this close: CFrame written at FULL_INTERVAL
 local NEAR_DIST = 220 -- a living player this close: CFrame written at MID_INTERVAL
+local FULL_INTERVAL = 1 / 30 -- seconds between CFrame writes for close creatures
 local MID_INTERVAL = 1 / 20 -- seconds between CFrame writes for mid-distance creatures
 local FAR_INTERVAL = 0.3 -- seconds between CFrame writes for far creatures
 local DEPOSIT_RETRY = 2 -- seconds before retrying a deposit that errored
@@ -28,7 +31,7 @@ local FLEE_CALM_MULT = 1.6 -- a fleeing creature calms down once the closest pla
 local FLEE_REGEN_TIME = 8 -- seconds of calm to refill a flee creature's full RunTime stamina
 local HOP_TIME = 0.35 -- dodge hop duration
 local HOP_HEIGHT = 2.4 -- dodge hop arc height
-local THROW_COOLDOWN = 0.2 -- per-player ThrowLasso throttle
+local THROW_COOLDOWN = 0.15 -- per-player ThrowLasso throttle (the client waits 0.3 s, so jitter never trips it)
 
 local RAD = math.rad
 local SIN = math.sin
@@ -339,7 +342,7 @@ local function spawnOne(zone: any)
 		Lean = 0,
 		TugYaw = yaw,
 		Tier = 0,
-		FarAcc = 0,
+		FarAcc = math.random() * FULL_INTERVAL, -- random phase: spreads the writes over frames
 		Tired = false,
 		TiredUntil = 0,
 		Fleeing = false,
@@ -629,51 +632,69 @@ end
 ----------------------------------------------------------------------
 -- Remote handlers
 ----------------------------------------------------------------------
+-- The throw was refused: say why (if there is something to say) and tell the thrower's client, so its
+-- local lasso-loop projectile drops instead of landing on the brainrot.
+local function refuse(player: Player, uid: string, text: string?)
+	if text then
+		ctx.Notify(player, text, "error")
+	end
+	local remote = ctx.Remotes.ThrowRejected
+	if remote and player.Parent then
+		remote:FireClient(player, uid)
+	end
+end
+
 local function onThrow(player: Player, uid: any)
 	if typeof(uid) ~= "string" then
 		return
 	end
-	if tugs[player] then
-		return
-	end
 	local now = os.clock()
 	if now - (lastThrow[player] or 0) < THROW_COOLDOWN then
-		return
+		return -- spam: dropped silently (the client's own cooldown is twice as long)
 	end
 	lastThrow[player] = now
+	if tugs[player] then
+		refuse(player, uid, nil) -- already pulling one (its TugStart is still on the way)
+		return
+	end
 	local profile = ctx.Data.Get(player)
 	if not profile then
+		refuse(player, uid, nil)
+		return
+	end
+	if not ctx.Ranch.GetPlot(player) then
+		-- no ranch on this server (all plots taken): a catch could never be brought home
+		refuse(player, uid, "No free ranch on this server yet, so you can't keep brainrots here. Join another server!")
 		return
 	end
 	local rec = wild[uid]
-	if not rec then
-		return
-	end
-	if rec.Carrier == player then
+	if not rec or rec.Carrier == player then
+		refuse(player, uid, nil)
 		return
 	end
 	if carrying[player] then
-		ctx.Notify(player, "Bring your brainrot home first!", "error")
+		refuse(player, uid, "Bring your brainrot home first!")
 		return
 	end
 	local hrp = hrpOf(player)
 	if not hrp then
+		refuse(player, uid, nil)
 		return
 	end
 	local range = Config.RangeStuds(profile.Data.Range)
 	if (rec.Root.Position - hrp.Position).Magnitude > range + 4 then
-		ctx.Notify(player, "Too far! Get closer or upgrade Lasso Range.", "error")
+		refuse(player, uid, "Too far! Get closer or upgrade Lasso Range.")
 		return
 	end
 
 	if rec.State == "wander" then
 		if profile.Data.Power < rec.Zone.Requirement then
-			ctx.Notify(player, "You need Lasso Power " .. rec.Zone.Requirement .. " here.", "error")
+			refuse(player, uid, "You need Lasso Power " .. rec.Zone.Requirement .. " here.")
 			return
 		end
 		local gain, decay, doable = tugParams(player, profile, rec, false)
 		if not doable then
-			ctx.Notify(player, "Too strong! Upgrade your Lasso Power.", "error")
+			refuse(player, uid, "Too strong! Upgrade your Lasso Power.")
 			return
 		end
 		if rec.Behavior == "dodge" and not rec.Tired then
@@ -691,26 +712,26 @@ local function onThrow(player: Player, uid: any)
 		startTug(player, rec, false, range, gain, decay)
 	elseif rec.State == "carried" then
 		if rec.TugBy then
-			ctx.Notify(player, "Someone is already stealing it!", "error")
+			refuse(player, uid, "Someone is already stealing it!")
 			return
 		end
 		if os.clock() < rec.StealCooldownUntil then
-			ctx.Notify(player, "It was just stolen, wait a moment!", "error")
+			refuse(player, uid, "It was just stolen, wait a moment!")
 			return
 		end
 		if rec.Carrier and isSafe(rec.Carrier) then
-			ctx.Notify(player, "Too late, they're safe on their ranch!", "error")
+			refuse(player, uid, "Too late, they're safe on their ranch!")
 			return
 		end
 		-- steals are never dodged and always use the normal tug
 		local gain, decay, doable = tugParams(player, profile, rec, true)
 		if not doable then
-			ctx.Notify(player, "Too strong! Upgrade your Lasso Power.", "error")
+			refuse(player, uid, "Too strong! Upgrade your Lasso Power.")
 			return
 		end
 		startTug(player, rec, true, range, gain, decay)
 	else
-		ctx.Notify(player, "Someone is already lassoing that one!", "error")
+		refuse(player, uid, "Someone is already lassoing that one!")
 	end
 end
 
@@ -1027,15 +1048,20 @@ local function wanderStep(rawDt: number)
 		rec.Lean += (lean - rec.Lean) * k
 		rec.YawOff += (yawOffTarget - rec.YawOff) * k
 
-		-- a struggling (tugged) brainrot always animates at full rate for its thrower
-		local tier = if state == "tug" then 0 else rec.Tier
-		local write = tier == 0
+		-- a struggling (tugged) brainrot animates every frame for its thrower; everything else is capped
+		-- (FarAcc starts at a random phase, so the writes of different creatures fall on different frames)
+		local write = state == "tug"
 		if not write then
-			rec.FarAcc += dt
-			if rec.FarAcc >= (if tier == 1 then MID_INTERVAL else FAR_INTERVAL) then
-				rec.FarAcc = 0
+			local tier = rec.Tier
+			local interval = if tier == 0 then FULL_INTERVAL elseif tier == 1 then MID_INTERVAL else FAR_INTERVAL
+			local acc = rec.FarAcc + dt
+			if acc >= interval then
+				-- keep the remainder so 1/30 s really means 30 writes per second at 60 fps,
+				-- but never bank more than one interval (after a tier change or a long frame)
+				acc = math.min(acc - interval, interval)
 				write = true
 			end
+			rec.FarAcc = acc
 		end
 		if write then
 			-- pivot around the feet: yaw, then lean/pitch, then roll

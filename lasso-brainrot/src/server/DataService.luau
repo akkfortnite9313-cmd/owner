@@ -2,6 +2,7 @@
 -- In Studio, saving only works if "Enable Studio Access to API Services" is on
 -- (Game Settings -> Security). Without it the game still runs, it just won't save.
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -12,7 +13,11 @@ local DataService = {}
 local STORE_NAME = "LassoBrainrot_v1"
 
 local store: DataStore? = nil
-do
+-- retried on every load while it is missing, so one failure at server start can't disable saving for good
+local function getStore(): DataStore?
+	if store then
+		return store
+	end
 	local ok, result = pcall(function()
 		return DataStoreService:GetDataStore(STORE_NAME)
 	end)
@@ -21,10 +26,25 @@ do
 	else
 		warn("[Data] DataStore unavailable: " .. tostring(result))
 	end
+	return store
 end
+getStore()
 
 -- Saving: a write for this profile is running. SaveAgain: someone asked for another save meanwhile.
-export type Profile = { Data: any, CanSave: boolean, Saving: boolean?, SaveAgain: boolean?, LastSaveOk: boolean? }
+-- SessionId: this session's id in the stored Lock. Releasing: the player left (the next write frees the
+-- lock). Released: nothing of this profile is pending any more. Lost: another session took the save over.
+export type Profile = {
+	Data: any,
+	CanSave: boolean,
+	SessionId: string,
+	UserId: number,
+	Saving: boolean?,
+	SaveAgain: boolean?,
+	LastSaveOk: boolean?,
+	Releasing: boolean?,
+	Released: boolean?,
+	Lost: boolean?,
+}
 local profiles: { [Player]: Profile } = {}
 local inFlight = 0 -- saves still running (BindToClose waits for these)
 local MAX_RECEIPTS = 50 -- remembered developer-product purchase ids (stops double grants)
@@ -144,22 +164,78 @@ local function key(player: Player): string
 	return "u_" .. player.UserId
 end
 
+-- Session lock: every write is an UpdateAsync that only goes through while the stored Lock is this
+-- session's own, so a server that lost the save (the player rejoined elsewhere) can never overwrite newer
+-- progress with its old copy. A new session waits for the previous one to release the lock (its leave
+-- save clears it), so a quick rejoin never loads data older than the last session's final save.
+local LOCK_EXPIRE = 300 -- seconds: a lock this old belongs to a dead server (live ones refresh it on every save)
+local LOCK_RETRY = 4 -- seconds between tries while another server holds the lock
+local LOCK_TRIES = 6 -- after this many tries (~24 s) the lock is taken over anyway (that server is stuck)
+local SAME_SERVER_WAIT = 30 -- seconds a rejoin waits for this server's own leave save of that user
+
+-- userId -> profiles of that user on this server that are loaded or still writing their leave save
+local busy: { [number]: number } = {}
+
+local function lockIsForeign(lock: any, sessionId: string): boolean
+	if type(lock) ~= "table" or lock.Id == sessionId then
+		return false
+	end
+	-- same server: the earlier session of this user is gone (Load waited for its leave save)
+	if lock.Job == game.JobId then
+		return false
+	end
+	return finite(lock.Time) and os.time() - lock.Time < LOCK_EXPIRE
+end
+
 function DataService.Load(player: Player): Profile
+	local userId = player.UserId
+	-- a rejoin on this server: let the previous session's leave save land first
+	local t0 = os.clock()
+	while (busy[userId] or 0) > 0 and player.Parent and os.clock() - t0 < SAME_SERVER_WAIT do
+		task.wait(0.25)
+	end
+	busy[userId] = (busy[userId] or 0) + 1
+
+	local sessionId = HttpService:GenerateGUID(false)
+	local userIds = if userId > 0 then { userId } else nil
 	local data, success = nil, false
-	if store then
-		for attempt = 1, 3 do
-			local ok, result = pcall(function()
-				return (store :: DataStore):GetAsync(key(player))
+	if getStore() then
+		local errors, lockedTries = 0, 0
+		while player.Parent do
+			local force = lockedTries >= LOCK_TRIES
+			local locked, loaded = false, nil
+			local ok, err = pcall(function()
+				(store :: DataStore):UpdateAsync(key(player), function(old)
+					-- may run more than once (write conflicts): only the last run counts
+					locked, loaded = false, nil
+					local current = if type(old) == "table" then old else nil
+					if not force and current and lockIsForeign(current.Lock, sessionId) then
+						locked = true
+						return nil -- cancel: another live server still has this save open
+					end
+					local d = current or DataService.Default()
+					d.Lock = { Job = game.JobId, Id = sessionId, Time = os.time() }
+					loaded = d
+					return d, userIds
+				end)
 			end)
-			if ok then
-				data, success = result, true
+			if ok and loaded then
+				if force then
+					warn("[Data] Took over a stuck session lock for " .. player.Name)
+				end
+				data, success = loaded, true
 				break
+			elseif ok and locked then
+				lockedTries += 1
+				task.wait(LOCK_RETRY)
+			else
+				errors += 1
+				warn(string.format("[Data] Load failed for %s (try %d): %s", player.Name, errors, tostring(err)))
+				if errors >= 3 then
+					break -- out of tries (CanSave stays false)
+				end
+				task.wait(1.5)
 			end
-			warn(string.format("[Data] Load failed for %s (try %d): %s", player.Name, attempt, tostring(result)))
-			if attempt == 3 or not player.Parent then
-				break -- out of tries, or they already left (CanSave stays false)
-			end
-			task.wait(1.5)
 		end
 	end
 	if type(data) ~= "table" then
@@ -167,7 +243,7 @@ function DataService.Load(player: Player): Profile
 	end
 	reconcile(data)
 	-- if loading failed, never save (would wipe their real progress)
-	local profile = { Data = data, CanSave = success }
+	local profile: Profile = { Data = data, CanSave = success, SessionId = sessionId, UserId = userId }
 	if not success and RunService:IsStudio() then
 		warn("[Data] Not saving in Studio. Turn on Game Settings -> Security -> Enable Studio Access to API Services to test saving.")
 	end
@@ -180,15 +256,34 @@ function DataService.Get(player: Player): Profile?
 end
 
 -- One write (with retries) of the profile's current data. Returns true when it was stored.
+-- The write is refused when the stored lock is no longer this session's (the save was taken over).
 local function writeProfile(player: Player, profile: Profile): boolean
 	-- the userIds list (GDPR tagging) only takes real accounts; Studio test players have ids <= 0
-	local userIds = if player.UserId > 0 then { player.UserId } else nil
+	local userIds = if profile.UserId > 0 then { profile.UserId } else nil
 	for attempt = 1, 3 do
-		profile.Data.LastOnline = os.time()
+		local lost = false
 		local ok, err = pcall(function()
-			(store :: DataStore):SetAsync(key(player), profile.Data, userIds)
+			(store :: DataStore):UpdateAsync(key(player), function(old)
+				lost = false
+				local lock = if type(old) == "table" then old.Lock else nil
+				if type(lock) ~= "table" or lock.Id ~= profile.SessionId then
+					lost = true
+					return nil -- cancel: never overwrite a save another session owns
+				end
+				local d = profile.Data
+				d.LastOnline = os.time()
+				-- the leave save frees the lock, so the next session can load right away
+				d.Lock = if profile.Releasing then nil else { Job = game.JobId, Id = profile.SessionId, Time = os.time() }
+				return d, userIds
+			end)
 		end)
 		if ok then
+			if lost then
+				profile.CanSave = false
+				profile.Lost = true
+				warn("[Data] " .. player.Name .. "'s save was opened by another session; this server stops saving it.")
+				return false
+			end
 			return true
 		end
 		warn(string.format("[Data] Save failed for %s (try %d): %s", player.Name, attempt, tostring(err)))
@@ -199,7 +294,17 @@ local function writeProfile(player: Player, profile: Profile): boolean
 	return false
 end
 
--- Saves the player's data (yields). release = they are leaving: forget the profile.
+-- The profile is gone from this server for good (left and saved, or never saveable).
+local function finishRelease(profile: Profile)
+	if profile.Released then
+		return
+	end
+	profile.Released = true
+	local n = (busy[profile.UserId] or 1) - 1
+	busy[profile.UserId] = if n > 0 then n else nil
+end
+
+-- Saves the player's data (yields). release = they are leaving: forget the profile and free the lock.
 -- Only one write per player runs at a time: a save asked for meanwhile makes the running one write
 -- again with the newest data (in order, and fewer writes to the same key). Returns true if stored.
 function DataService.Save(player: Player, release: boolean?): boolean
@@ -209,29 +314,44 @@ function DataService.Save(player: Player, release: boolean?): boolean
 	end
 	if release then
 		profiles[player] = nil
+		profile.Releasing = true
 	end
 	if not profile.CanSave or not store then
+		if release then
+			finishRelease(profile)
+		end
+		if profile.Lost and not release and player.Parent then
+			player:Kick("Your game was opened on another server. Please rejoin!")
+		end
 		return false
 	end
+	local ok = false
 	if profile.Saving then
 		profile.SaveAgain = true
 		local t0 = os.clock()
 		while profile.Saving and os.clock() - t0 < 60 do
 			task.wait(0.1)
 		end
-		return profile.LastSaveOk == true and not profile.Saving
+		ok = profile.LastSaveOk == true and not profile.Saving
+	else
+		profile.Saving = true
+		inFlight += 1
+		repeat
+			profile.SaveAgain = false
+			local done, result = pcall(writeProfile, player, profile)
+			ok = done and result == true
+		until not profile.SaveAgain or profile.Lost
+		profile.LastSaveOk = ok
+		profile.Saving = false
+		inFlight -= 1
 	end
-	profile.Saving = true
-	inFlight += 1
-	local ok = false
-	repeat
-		profile.SaveAgain = false
-		local done, result = pcall(writeProfile, player, profile)
-		ok = done and result == true
-	until not profile.SaveAgain
-	profile.LastSaveOk = ok
-	profile.Saving = false
-	inFlight -= 1
+	-- whichever call finishes the last write of a leaving player frees its same-server rejoin wait
+	if profile.Releasing and not profile.Saving then
+		finishRelease(profile)
+	end
+	if profile.Lost and not release and player.Parent then
+		player:Kick("Your game was opened on another server. Please rejoin!")
+	end
 	return ok
 end
 
