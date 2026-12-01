@@ -1,4 +1,5 @@
--- Wild brainrots: spawning, wandering, lasso tug-of-war, carrying home and stealing.
+-- Wild brainrots: spawning, wandering, catch behaviors (flee / heavy / dodge),
+-- lasso tug-of-war, carrying home and stealing.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,6 +12,42 @@ local Builder = require(ReplicatedStorage.Shared.CreatureBuilder)
 local Creatures = {}
 local ctx: any
 
+local BEH = Config.Behaviors
+
+-- tuning that is not gameplay balance (balance lives in Config)
+local SCAN_INTERVAL = 0.1 -- seconds between player-proximity scans (flee + culling)
+local NEAR_DIST = 220 -- creatures with no living player this close animate at a low rate
+local FAR_INTERVAL = 0.3 -- seconds between CFrame writes for far creatures
+local BOUNDS_MARGIN = 8 -- studs kept between a creature and its zone edge
+local FLEE_CALM_MULT = 1.6 -- a fleeing creature calms down once the closest player is Radius * this away
+local FLEE_REGEN_TIME = 8 -- seconds of calm to refill a flee creature's full RunTime stamina
+local HOP_TIME = 0.35 -- dodge hop duration
+local HOP_HEIGHT = 2.4 -- dodge hop arc height
+local THROW_COOLDOWN = 0.2 -- per-player ThrowLasso throttle
+
+local RAD = math.rad
+local SIN = math.sin
+local ABS = math.abs
+
+local ROPE_COLORS = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(250, 214, 130)),
+	ColorSequenceKeypoint.new(0.2, Color3.fromRGB(196, 128, 58)),
+	ColorSequenceKeypoint.new(0.4, Color3.fromRGB(250, 214, 130)),
+	ColorSequenceKeypoint.new(0.6, Color3.fromRGB(196, 128, 58)),
+	ColorSequenceKeypoint.new(0.8, Color3.fromRGB(250, 214, 130)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(196, 128, 58)),
+})
+
+type Hop = {
+	From: Vector3,
+	To: Vector3,
+	T0: number,
+	Dur: number,
+	FaceYaw: number,
+	RollSign: number,
+	Tire: boolean,
+}
+
 type Rec = {
 	Uid: string,
 	Def: any,
@@ -18,15 +55,44 @@ type Rec = {
 	Model: Model,
 	Root: BasePart,
 	Zone: any,
+	Behavior: string, -- "normal" | "flee" | "heavy" | "dodge"
 	State: string, -- "wander" | "tug" | "carried"
-	Pos: Vector3,
+	Pos: Vector3, -- centre of the hitbox at rest (Y = HalfY)
+	HalfY: number,
 	Target: Vector3,
 	PauseUntil: number,
 	TugBy: Player?,
 	Carrier: Player?,
 	Weld: WeldConstraint?,
 	StealCooldownUntil: number,
-	BaseCF: CFrame?,
+	-- zone bounds (with margin)
+	BX0: number,
+	BX1: number,
+	BZ0: number,
+	BZ1: number,
+	-- movement / animation
+	WalkSpeed: number,
+	StepFreq: number,
+	HopH: number,
+	RollAmp: number,
+	FleeSpeed: number,
+	FleeFreq: number,
+	Phase: number,
+	Yaw: number,
+	YawOff: number,
+	Lean: number,
+	TugYaw: number,
+	Near: boolean,
+	FarAcc: number,
+	-- behaviors
+	Tired: boolean,
+	TiredUntil: number,
+	Fleeing: boolean,
+	FleeX: number,
+	FleeZ: number,
+	RunLeft: number,
+	Dodges: number,
+	Hop: Hop?,
 }
 
 type Tug = {
@@ -46,13 +112,20 @@ local zoneCount: { [number]: number } = {}
 local tugs: { [Player]: Tug } = {}
 local carrying: { [Player]: Rec } = {}
 local fullWarned: { [Player]: number } = {}
+local lastThrow: { [Player]: number } = {}
+local badDefs: { [string]: boolean } = {} -- creature ids whose model failed to build
+
+-- reused every scan (no per-frame allocations of tables)
+local threatPos: { Vector3 } = {}
+local threatN = 0
+local scanAcc = 0
 
 local function hrpOf(player: Player): BasePart?
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hrp and hum and hum.Health > 0 then
-		return hrp :: BasePart
+	if hrp and hum and hum.Health > 0 and hrp:IsA("BasePart") then
+		return hrp
 	end
 	return nil
 end
@@ -67,8 +140,81 @@ local function randomPointIn(zone: any): Vector3
 	return Vector3.new(math.random() * 2 * w - w, 0, zone.ZMin + 12 + math.random() * (zone.ZMax - zone.ZMin - 24))
 end
 
-local function groundY(rec: Rec): number
-	return rec.Root.Size.Y / 2
+-- model faces -Z: yaw that makes its LookVector point along (dx, dz)
+local function yawOf(dx: number, dz: number): number
+	return math.atan2(-dx, -dz)
+end
+
+-- move angle a toward b (shortest way) by fraction k
+local function turn(a: number, b: number, k: number): number
+	local diff = (b - a + math.pi) % (2 * math.pi) - math.pi
+	return a + diff * math.min(1, k)
+end
+
+local function clampXZ(rec: Rec, x: number, z: number): (number, number)
+	return math.clamp(x, rec.BX0, rec.BX1), math.clamp(z, rec.BZ0, rec.BZ1)
+end
+
+local function behaviorOf(def: any): string
+	local b = def.Behavior
+	if type(b) == "string" and BEH[b] ~= nil then
+		return b
+	end
+	return "normal"
+end
+
+local function setFleeing(rec: Rec, value: boolean)
+	if rec.Fleeing ~= value then
+		rec.Fleeing = value
+		rec.Model:SetAttribute("Fleeing", value)
+	end
+end
+
+local function setTiredFlag(rec: Rec, value: boolean)
+	if rec.Tired ~= value then
+		rec.Tired = value
+		rec.Model:SetAttribute("Tired", value)
+	end
+end
+
+local function becomeTired(rec: Rec, duration: number, now: number)
+	setFleeing(rec, false)
+	rec.TiredUntil = now + duration
+	setTiredFlag(rec, true)
+end
+
+local function endTired(rec: Rec, now: number)
+	setTiredFlag(rec, false)
+	if rec.Behavior == "flee" then
+		rec.RunLeft = BEH.flee.RunTime
+	end
+	rec.Dodges = 0
+	rec.PauseUntil = now + 0.3
+	rec.Target = randomPointIn(rec.Zone)
+end
+
+-- attributes every wild model carries (clients read them)
+local function applyAttributes(model: Model, rec: Rec)
+	model:SetAttribute("Uid", rec.Uid)
+	model:SetAttribute("Zone", rec.Zone.Id)
+	model:SetAttribute("Behavior", rec.Behavior)
+	model:SetAttribute("Tired", rec.Tired)
+	model:SetAttribute("Fleeing", rec.Fleeing)
+end
+
+local function tryBuild(def: any, mut: string): Model?
+	local ok, model = pcall(Builder.Build, def, mut, 1)
+	if ok and typeof(model) == "Instance" and model:IsA("Model") and model.PrimaryPart then
+		return model
+	end
+	if not badDefs[def.Id] then
+		badDefs[def.Id] = true
+		warn("[Creatures] could not build " .. tostring(def.Id) .. ": " .. tostring(model))
+	end
+	if ok and typeof(model) == "Instance" then
+		model:Destroy()
+	end
+	return nil
 end
 
 local function pickCreature(zone: any, luck: number)
@@ -102,8 +248,16 @@ local function pickCreature(zone: any, luck: number)
 	chosen = chosen or next(zone.Weights)
 	local options = {}
 	for _, def in Config.Creatures do
-		if def.Zone == zone.Id and def.Rarity == chosen then
+		if def.Zone == zone.Id and def.Rarity == chosen and not badDefs[def.Id] then
 			table.insert(options, def)
+		end
+	end
+	if #options == 0 then
+		-- every creature of that rarity failed to build: fall back to any buildable one of the zone
+		for _, def in Config.Creatures do
+			if def.Zone == zone.Id and not badDefs[def.Id] then
+				table.insert(options, def)
+			end
 		end
 	end
 	if #options == 0 then
@@ -119,18 +273,33 @@ local function spawnOne(zone: any)
 		return
 	end
 	local mut = Config.RollMutation(luck)
-	local model = Builder.Build(def, mut)
+	local model = tryBuild(def, mut)
+	if not model then
+		return
+	end
 	local root = model.PrimaryPart :: BasePart
 	local uid = HttpService:GenerateGUID(false)
-	model:SetAttribute("Uid", uid)
-	model:SetAttribute("Zone", zone.Id)
-	Builder.AddTag(model, def, mut, def.Income * Config.MutationMult(mut))
+	Builder.AddTag(model, def, mut, def.Income * Config.MutationMult(mut), 1)
 
-	local pos = randomPointIn(zone)
-	pos = Vector3.new(pos.X, root.Size.Y / 2, pos.Z)
-	model:PivotTo(CFrame.new(pos))
-	model.Parent = ctx.World.CreaturesFolder
+	local behavior = behaviorOf(def)
+	local rarity = Config.Rarities[def.Rarity]
+	local walkSpeed = rarity.Speed
+	local heavy = behavior == "heavy"
+	if heavy then
+		walkSpeed *= BEH.heavy.SpeedMult
+	end
+	local fleeSpeed = 0
+	if behavior == "flee" then
+		fleeSpeed = math.min(rarity.Speed * BEH.flee.SpeedMult, BEH.flee.MaxSpeed)
+	end
 
+	local halfY = root.Size.Y / 2
+	local spot = randomPointIn(zone)
+	local pos = Vector3.new(spot.X, halfY, spot.Z)
+	local yaw = math.random() * 2 * math.pi
+	model:PivotTo(CFrame.new(pos) * CFrame.fromOrientation(0, yaw, 0))
+
+	local margin = BOUNDS_MARGIN
 	local rec: Rec = {
 		Uid = uid,
 		Def = def,
@@ -138,20 +307,49 @@ local function spawnOne(zone: any)
 		Model = model,
 		Root = root,
 		Zone = zone,
+		Behavior = behavior,
 		State = "wander",
 		Pos = pos,
+		HalfY = halfY,
 		Target = randomPointIn(zone),
 		PauseUntil = 0,
 		TugBy = nil,
 		Carrier = nil,
 		Weld = nil,
 		StealCooldownUntil = 0,
-		BaseCF = nil,
+		BX0 = -Config.MapHalfWidth + margin,
+		BX1 = Config.MapHalfWidth - margin,
+		BZ0 = zone.ZMin + margin,
+		BZ1 = zone.ZMax - margin,
+		WalkSpeed = walkSpeed,
+		StepFreq = (heavy and 2.5 or 4) + walkSpeed * 0.5,
+		HopH = heavy and 0.2 or 0.45,
+		RollAmp = heavy and RAD(9) or RAD(6),
+		FleeSpeed = fleeSpeed,
+		FleeFreq = 6 + fleeSpeed * 0.5,
+		Phase = math.random() * 10,
+		Yaw = yaw,
+		YawOff = 0,
+		Lean = 0,
+		TugYaw = yaw,
+		Near = true,
+		FarAcc = 0,
+		Tired = false,
+		TiredUntil = 0,
+		Fleeing = false,
+		FleeX = 0,
+		FleeZ = 1,
+		RunLeft = behavior == "flee" and BEH.flee.RunTime or 0,
+		Dodges = 0,
+		Hop = nil,
 	}
+	applyAttributes(model, rec)
+	model.Parent = ctx.World.CreaturesFolder
+
 	wild[uid] = rec
 	zoneCount[zone.Id] = (zoneCount[zone.Id] or 0) + 1
 
-	local order = Config.Rarities[def.Rarity].Order
+	local order = rarity.Order
 	if order >= 5 or mut == "Rainbow" or (order >= 4 and mut ~= "Normal") then
 		ctx.NotifyAll("A " .. Builder.DisplayName(def, mut) .. " (" .. def.Rarity .. ") appeared in " .. zone.Name .. "!", "rare")
 	end
@@ -188,16 +386,20 @@ end
 
 local function makeRope(att0: Attachment, att1: Attachment, parent: Instance): Beam
 	local beam = Instance.new("Beam")
+	beam.Name = "LassoRope"
 	beam.Attachment0 = att0
 	beam.Attachment1 = att1
-	beam.Width0 = 0.3
-	beam.Width1 = 0.3
-	beam.Segments = 12
+	beam.Width0 = 0.35
+	beam.Width1 = 0.35
+	beam.Segments = 16
 	beam.CurveSize0 = 2
 	beam.CurveSize1 = -2
 	beam.FaceCamera = true
-	beam.LightInfluence = 0.5
-	beam.Color = ColorSequence.new(Color3.fromRGB(205, 160, 90))
+	beam.LightEmission = 0.4
+	beam.LightInfluence = 0.25
+	beam.Brightness = 1.3
+	beam.Transparency = NumberSequence.new(0)
+	beam.Color = ROPE_COLORS
 	beam.Parent = parent
 	return beam
 end
@@ -231,6 +433,9 @@ local function attachTo(player: Player, rec: Rec)
 		rec.Weld:Destroy()
 		rec.Weld = nil
 	end
+	rec.Hop = nil
+	setFleeing(rec, false)
+	setTiredFlag(rec, false)
 	local h = rec.Root.Size.Y
 	rec.Root.Anchored = true
 	rec.Root.CFrame = hrp.CFrame * CFrame.new(0, 2.6 + h / 2, 0)
@@ -265,26 +470,50 @@ local function clearCarry(player: Player)
 	return rec
 end
 
-local function startTug(player: Player, rec: Rec, isSteal: boolean, range: number)
-	local profile = ctx.Data.Get(player)
+-- gain / decay for this player vs this creature, and whether a human can win it
+local function tugParams(player: Player, profile: any, rec: Rec, isSteal: boolean): (number, number, boolean)
 	local powerMult = Config.PowerMult(profile.Data.Power, player:GetAttribute("SuperLasso") == true)
 	local gain, decay = Config.TugParams(powerMult, rec.Def.Rarity, isSteal)
-	if not Config.TugDoable(gain, decay) then
-		ctx.Notify(player, "Too strong! Upgrade your Lasso Power.", "error")
-		return
+	local yankDrain = 0
+	if not isSteal and rec.Behavior == "heavy" then
+		local hc = BEH.heavy
+		gain *= hc.GainMult
+		decay *= hc.DecayMult
+		-- yanks cost YankAmount every ~mean(YankEvery) seconds: count them when judging doability
+		local every = (hc.YankEvery[1] + hc.YankEvery[2]) / 2
+		if every > 0 then
+			yankDrain = hc.YankAmount / every
+		end
 	end
+	return gain, decay, Config.TugDoable(gain, decay + yankDrain)
+end
+
+local function startTug(player: Player, rec: Rec, isSteal: boolean, range: number, gain: number, decay: number)
+	local hrp = hrpOf(player)
 	local att0 = handAttachment(player)
-	if not att0 then
+	if not att0 or not hrp then
+		if att0 then
+			att0:Destroy()
+		end
 		return
 	end
 	local att1 = Instance.new("Attachment")
+	att1.Name = "LassoAttachment"
 	att1.Parent = rec.Root
 	local beam = makeRope(att0, att1, rec.Root)
 
 	rec.TugBy = player
 	if not isSteal then
 		rec.State = "tug"
-		rec.BaseCF = rec.Root.CFrame
+		rec.Hop = nil
+		setFleeing(rec, false)
+		-- struggle facing away from the thrower
+		local away = Vector3.new(rec.Pos.X - hrp.Position.X, 0, rec.Pos.Z - hrp.Position.Z)
+		if away.Magnitude > 0.05 then
+			rec.TugYaw = yawOf(away.X, away.Z)
+		else
+			rec.TugYaw = rec.Yaw
+		end
 	end
 	tugs[player] = {
 		Rec = rec,
@@ -297,7 +526,8 @@ local function startTug(player: Player, rec: Rec, isSteal: boolean, range: numbe
 		Att0 = att0,
 		Att1 = att1,
 	}
-	ctx.Remotes.TugStart:FireClient(player, {
+	local behavior = isSteal and "normal" or rec.Behavior
+	local info: { [string]: any } = {
 		Uid = rec.Uid,
 		Name = Builder.DisplayName(rec.Def, rec.Mut),
 		Rarity = rec.Def.Rarity,
@@ -306,7 +536,14 @@ local function startTug(player: Player, rec: Rec, isSteal: boolean, range: numbe
 		Start = Config.Tug.StartProgress,
 		Timeout = Config.Tug.Timeout,
 		IsSteal = isSteal,
-	})
+		Behavior = behavior,
+	}
+	if behavior == "heavy" then
+		local hc = BEH.heavy
+		info.YankEvery = { hc.YankEvery[1], hc.YankEvery[2] }
+		info.YankAmount = hc.YankAmount
+	end
+	ctx.Remotes.TugStart:FireClient(player, info)
 	if isSteal and rec.Carrier then
 		ctx.Notify(rec.Carrier, player.DisplayName .. " is stealing your " .. rec.Def.Name .. "! RUN HOME!", "error")
 	end
@@ -317,6 +554,73 @@ local function isSafe(player: Player): boolean
 	return ctx.Ranch.IsInOwnPlot(player)
 end
 
+----------------------------------------------------------------------
+-- Dodge
+----------------------------------------------------------------------
+local function fireDodged(player: Player, rec: Rec)
+	local remote = ctx.Remotes.Dodged
+	if remote then
+		remote:FireClient(player, rec.Uid)
+	else
+		ctx.Notify(player, "It dodged! Wait until it's tired 💦", "error")
+	end
+end
+
+-- hop sideways (relative to the thrower) HopDistance studs, staying inside the zone
+local function startDodge(player: Player, rec: Rec, hrp: BasePart)
+	local dc = BEH.dodge
+	rec.Dodges += 1
+	local tire = rec.Dodges >= dc.DodgesUntilTired
+	if tire then
+		rec.Dodges = 0
+	end
+
+	local ax, az = rec.Pos.X - hrp.Position.X, rec.Pos.Z - hrp.Position.Z
+	local am = math.sqrt(ax * ax + az * az)
+	if am < 0.05 then
+		-- thrower is right on top of it: use the creature's own facing
+		ax, az = -SIN(rec.Yaw), -math.cos(rec.Yaw)
+		am = 1
+	end
+	ax, az = ax / am, az / am
+	local px, pz = -az, ax -- perpendicular to the throw line
+	local dist = dc.HopDistance
+	local side = math.random() < 0.5 and 1 or -1
+
+	local function dest(s: number): Vector3
+		local x, z = clampXZ(rec, rec.Pos.X + px * s * dist, rec.Pos.Z + pz * s * dist)
+		return Vector3.new(x, rec.HalfY, z)
+	end
+	local to = dest(side)
+	local got = (to - rec.Pos).Magnitude
+	if got < dist * 0.6 then
+		local alt = dest(-side)
+		local altGot = (alt - rec.Pos).Magnitude
+		if altGot > got then
+			to = alt
+			side = -side
+		end
+	end
+
+	local faceYaw = yawOf(-ax, -az) -- look at the thrower while hopping
+	-- creature's right vector at faceYaw is (cos, 0, -sin); lean into the hop
+	local rightDot = px * side * math.cos(faceYaw) - pz * side * SIN(faceYaw)
+	rec.Hop = {
+		From = rec.Pos,
+		To = to,
+		T0 = os.clock(),
+		Dur = HOP_TIME,
+		FaceYaw = faceYaw,
+		RollSign = rightDot >= 0 and -1 or 1,
+		Tire = tire,
+	}
+	rec.PauseUntil = 0
+	fireDodged(player, rec)
+end
+
+----------------------------------------------------------------------
+-- Remote handlers
+----------------------------------------------------------------------
 local function onThrow(player: Player, uid: any)
 	if typeof(uid) ~= "string" then
 		return
@@ -324,6 +628,11 @@ local function onThrow(player: Player, uid: any)
 	if tugs[player] then
 		return
 	end
+	local now = os.clock()
+	if now - (lastThrow[player] or 0) < THROW_COOLDOWN then
+		return
+	end
+	lastThrow[player] = now
 	local profile = ctx.Data.Get(player)
 	if not profile then
 		return
@@ -354,7 +663,24 @@ local function onThrow(player: Player, uid: any)
 			ctx.Notify(player, "You need Lasso Power " .. rec.Zone.Requirement .. " here.", "error")
 			return
 		end
-		startTug(player, rec, false, range)
+		local gain, decay, doable = tugParams(player, profile, rec, false)
+		if not doable then
+			ctx.Notify(player, "Too strong! Upgrade your Lasso Power.", "error")
+			return
+		end
+		if rec.Behavior == "dodge" and not rec.Tired then
+			if rec.Hop then
+				-- still in the air from the last dodge
+				fireDodged(player, rec)
+				return
+			end
+			if math.random() < BEH.dodge.Chance then
+				startDodge(player, rec, hrp)
+				return
+			end
+		end
+		-- tired dodgers, flee, heavy and normal brainrots: the throw always lands
+		startTug(player, rec, false, range, gain, decay)
 	elseif rec.State == "carried" then
 		if rec.TugBy then
 			ctx.Notify(player, "Someone is already stealing it!", "error")
@@ -367,7 +693,13 @@ local function onThrow(player: Player, uid: any)
 		if rec.Carrier and isSafe(rec.Carrier) then
 			return
 		end
-		startTug(player, rec, true, range)
+		-- steals are never dodged and always use the normal tug
+		local gain, decay, doable = tugParams(player, profile, rec, true)
+		if not doable then
+			ctx.Notify(player, "Too strong! Upgrade your Lasso Power.", "error")
+			return
+		end
+		startTug(player, rec, true, range, gain, decay)
 	else
 		ctx.Notify(player, "Someone is already lassoing that one!", "error")
 	end
@@ -384,6 +716,7 @@ local function onTugResult(player: Player, success: any)
 		return
 	end
 	-- anti-cheat: was it physically possible to finish this fast?
+	-- (heavy yanks only make the real time longer, so this bound stays valid)
 	local maxRate = tug.Gain * Config.Tug.MaxTapsPerSecond - tug.Decay
 	local needed = 100 - Config.Tug.StartProgress
 	local elapsed = os.clock() - tug.Start
@@ -413,21 +746,27 @@ local function onTugResult(player: Player, success: any)
 		endTug(player, true)
 		-- leaves the zone population
 		zoneCount[rec.Zone.Id] = math.max(0, (zoneCount[rec.Zone.Id] or 1) - 1)
+		rec.Hop = nil
+		setFleeing(rec, false)
+		setTiredFlag(rec, false)
 		-- personal luck boost can upgrade a normal brainrot on catch
 		if rec.Mut == "Normal" and (player:GetAttribute("LuckUntil") or 0) > os.time() then
 			local m = Config.RollMutation(Config.LuckBoostMult)
 			if m ~= "Normal" then
-				rec.Mut = m
-				ctx.Notify(player, "LUCKY! It turned " .. m .. "!", "rare")
-				local newModel = Builder.Build(rec.Def, m)
-				newModel:SetAttribute("Uid", rec.Uid)
-				Builder.AddTag(newModel, rec.Def, m, rec.Def.Income * Config.MutationMult(m))
-				local root = newModel.PrimaryPart :: BasePart
-				newModel:PivotTo(rec.Root.CFrame)
-				newModel.Parent = ctx.World.CreaturesFolder
-				rec.Model:Destroy()
-				rec.Model = newModel
-				rec.Root = root
+				local newModel = tryBuild(rec.Def, m)
+				if newModel then
+					rec.Mut = m
+					ctx.Notify(player, "LUCKY! It turned " .. m .. "!", "rare")
+					Builder.AddTag(newModel, rec.Def, m, rec.Def.Income * Config.MutationMult(m), 1)
+					applyAttributes(newModel, rec)
+					local root = newModel.PrimaryPart :: BasePart
+					newModel:PivotTo(rec.Root.CFrame)
+					newModel.Parent = ctx.World.CreaturesFolder
+					rec.Model:Destroy()
+					rec.Model = newModel
+					rec.Root = root
+					rec.HalfY = root.Size.Y / 2
+				end
 			end
 		end
 		rec.State = "carried"
@@ -459,6 +798,7 @@ function Creatures.CleanupPlayer(player: Player)
 	end
 	Creatures.DropCarried(player)
 	fullWarned[player] = nil
+	lastThrow[player] = nil
 end
 
 function Creatures.IsCarrying(player: Player): boolean
@@ -468,30 +808,206 @@ end
 ----------------------------------------------------------------------
 -- Loops
 ----------------------------------------------------------------------
-local function wanderStep(dt: number)
-	local now = os.clock()
+
+-- 10 Hz: where are the living players? -> flee decisions + distance culling
+local function scan(now: number)
+	threatN = 0
+	for _, p in Players:GetPlayers() do
+		local hrp = hrpOf(p)
+		if hrp then
+			threatN += 1
+			threatPos[threatN] = hrp.Position
+		end
+	end
+	local fc = BEH.flee
+	local radius2 = fc.Radius * fc.Radius
+	local calm = fc.Radius * FLEE_CALM_MULT
+	local calm2 = calm * calm
+	local near2 = NEAR_DIST * NEAR_DIST
 	for _, rec in wild do
-		if rec.State == "wander" then
-			local flat = Vector3.new(rec.Target.X - rec.Pos.X, 0, rec.Target.Z - rec.Pos.Z)
-			local dist = flat.Magnitude
-			local y = groundY(rec)
-			if now < rec.PauseUntil then
-				-- idle: little bounce
-				rec.Root.CFrame = CFrame.new(rec.Pos.X, y + math.abs(math.sin(now * 4)) * 0.3, rec.Pos.Z) * rec.Root.CFrame.Rotation
-			elseif dist < 1 then
-				rec.Target = randomPointIn(rec.Zone)
-				rec.PauseUntil = now + math.random() * 2.5
-			else
-				local speed = Config.Rarities[rec.Def.Rarity].Speed
-				local step = flat.Unit * math.min(dist, speed * dt)
-				rec.Pos = Vector3.new(rec.Pos.X + step.X, y, rec.Pos.Z + step.Z)
-				local hop = math.abs(math.sin(now * speed * 0.9)) * 0.6
-				local pos = Vector3.new(rec.Pos.X, y + hop, rec.Pos.Z)
-				rec.Root.CFrame = CFrame.lookAt(pos, pos + flat.Unit)
+		if rec.State == "carried" then
+			continue
+		end
+		local px, pz = rec.Pos.X, rec.Pos.Z
+		local best, bx, bz = math.huge, 0, 0
+		for i = 1, threatN do
+			local tp = threatPos[i]
+			local dx, dz = px - tp.X, pz - tp.Z
+			local d2 = dx * dx + dz * dz
+			if d2 < best then
+				best, bx, bz = d2, dx, dz
 			end
-		elseif rec.State == "tug" and rec.BaseCF then
-			-- struggle animation
-			rec.Root.CFrame = rec.BaseCF * CFrame.Angles(0, math.sin(now * 25) * 0.25, math.sin(now * 17) * 0.1)
+		end
+		rec.Near = best < near2
+		if rec.Behavior == "flee" and rec.State == "wander" and not rec.Tired then
+			if best < (rec.Fleeing and calm2 or radius2) then
+				-- run directly away from the closest player
+				local m = math.sqrt(best)
+				if m > 0.05 then
+					rec.FleeX, rec.FleeZ = bx / m, bz / m
+				else
+					rec.FleeX, rec.FleeZ = -SIN(rec.Yaw), -math.cos(rec.Yaw)
+				end
+				if not rec.Fleeing then
+					setFleeing(rec, true)
+					rec.PauseUntil = 0
+				end
+			elseif rec.Fleeing then
+				-- got away: calm down and wander somewhere new
+				setFleeing(rec, false)
+				rec.PauseUntil = now + 0.8
+				rec.Target = randomPointIn(rec.Zone)
+			end
+		end
+	end
+end
+
+-- direction (dx, dz) with the components that push out of the zone removed (slide along edges)
+local function slide(rec: Rec, dx: number, dz: number): (number, number)
+	local x, z = rec.Pos.X, rec.Pos.Z
+	if (dx < 0 and x <= rec.BX0 + 0.01) or (dx > 0 and x >= rec.BX1 - 0.01) then
+		dx = 0
+	end
+	if (dz < 0 and z <= rec.BZ0 + 0.01) or (dz > 0 and z >= rec.BZ1 - 0.01) then
+		dz = 0
+	end
+	local m = math.sqrt(dx * dx + dz * dz)
+	if m < 0.05 then
+		return 0, 0 -- cornered
+	end
+	return dx / m, dz / m
+end
+
+-- One Heartbeat loop moves and animates every wild brainrot (Root.CFrame only;
+-- every other part is welded to Root).
+local function wanderStep(rawDt: number)
+	local dt = math.min(rawDt, 0.1)
+	local now = os.clock()
+	scanAcc += dt
+	if scanAcc >= SCAN_INTERVAL then
+		scanAcc = 0
+		scan(now)
+	end
+
+	for _, rec in wild do
+		local state = rec.State
+		if state == "carried" then
+			continue
+		end
+		if rec.Tired and now >= rec.TiredUntil then
+			endTired(rec, now)
+		end
+
+		local t = now + rec.Phase
+		local hopY, pitch, roll, shake = 0, 0, 0, 0
+		local lean, yawOffTarget = 0, 0
+
+		if state == "tug" then
+			-- struggle against the rope, leaning away from the thrower
+			local heavy = rec.Behavior == "heavy"
+			local sp = heavy and 14 or 25
+			rec.Yaw = turn(rec.Yaw, rec.TugYaw, dt * 10)
+			shake = SIN(now * sp) * (heavy and 0.18 or 0.25)
+			roll = SIN(now * sp * 0.7) * (heavy and 0.14 or 0.1)
+			pitch = SIN(now * 13) * RAD(4)
+			hopY = ABS(SIN(now * 11)) * 0.15
+			lean = -RAD(14)
+		elseif rec.Hop then
+			local hop = rec.Hop :: Hop
+			local a = (now - hop.T0) / hop.Dur
+			if a >= 1 then
+				rec.Pos = hop.To
+				rec.Hop = nil
+				rec.PauseUntil = now + 0.5
+				if hop.Tire then
+					becomeTired(rec, BEH.dodge.TiredTime, now)
+				end
+			else
+				local e = 1 - (1 - a) * (1 - a) -- ease out
+				rec.Pos = hop.From:Lerp(hop.To, e)
+				local arc = SIN(a * math.pi)
+				hopY = arc * HOP_HEIGHT
+				roll = hop.RollSign * arc * RAD(28)
+				rec.Yaw = turn(rec.Yaw, hop.FaceYaw, dt * 20)
+			end
+		elseif rec.Tired then
+			-- panting: quick shallow breaths, droopy lean, woozy side wobble
+			local pant = SIN(t * 10)
+			hopY = ABS(pant) * 0.1
+			pitch = pant * RAD(2.5)
+			roll = SIN(t * 2.4) * RAD(6)
+			lean = -RAD(10)
+		elseif rec.Fleeing then
+			local dx, dz = slide(rec, rec.FleeX, rec.FleeZ)
+			if dx ~= 0 or dz ~= 0 then
+				local step = rec.FleeSpeed * dt
+				local nx, nz = clampXZ(rec, rec.Pos.X + dx * step, rec.Pos.Z + dz * step)
+				rec.Pos = Vector3.new(nx, rec.HalfY, nz)
+				rec.Yaw = turn(rec.Yaw, yawOf(dx, dz), dt * 14)
+			end
+			local s = SIN(t * rec.FleeFreq)
+			hopY = ABS(s) * 0.85
+			roll = s * RAD(8)
+			lean = -RAD(14)
+			rec.RunLeft -= dt
+			if rec.RunLeft <= 0 then
+				rec.RunLeft = 0
+				becomeTired(rec, BEH.flee.TiredTime, now)
+			end
+		else
+			local walking = false
+			if now >= rec.PauseUntil then
+				local fx, fz = rec.Target.X - rec.Pos.X, rec.Target.Z - rec.Pos.Z
+				local dist = math.sqrt(fx * fx + fz * fz)
+				if dist < 1 then
+					rec.Target = randomPointIn(rec.Zone)
+					rec.PauseUntil = now + 0.3 + math.random() * 2.5
+				else
+					walking = true
+					local ux, uz = fx / dist, fz / dist
+					local stepLen = math.min(dist, rec.WalkSpeed * dt)
+					rec.Pos = Vector3.new(rec.Pos.X + ux * stepLen, rec.HalfY, rec.Pos.Z + uz * stepLen)
+					rec.Yaw = turn(rec.Yaw, yawOf(ux, uz), dt * 8)
+					-- waddle: hop every step, roll from foot to foot
+					local s = SIN(t * rec.StepFreq)
+					hopY = ABS(s) * rec.HopH
+					roll = s * rec.RollAmp
+					lean = -RAD(4)
+				end
+			end
+			if not walking then
+				-- idle: slow breathing bob and a curious look around
+				hopY = (0.5 + 0.5 * SIN(t * 2.4)) * 0.12
+				roll = SIN(t * 1.2) * RAD(2.5)
+				yawOffTarget = SIN(t * 0.7) * 0.35
+			end
+		end
+
+		-- calm flee creatures slowly get their stamina back
+		if rec.Behavior == "flee" and not rec.Fleeing and not rec.Tired then
+			local full = BEH.flee.RunTime
+			if rec.RunLeft < full then
+				rec.RunLeft = math.min(full, rec.RunLeft + dt * full / FLEE_REGEN_TIME)
+			end
+		end
+
+		-- smooth the slow pose parts so state changes never snap
+		local k = math.min(1, dt * 6)
+		rec.Lean += (lean - rec.Lean) * k
+		rec.YawOff += (yawOffTarget - rec.YawOff) * k
+
+		local write = rec.Near
+		if not write then
+			rec.FarAcc += dt
+			if rec.FarAcc >= FAR_INTERVAL then
+				rec.FarAcc = 0
+				write = true
+			end
+		end
+		if write then
+			-- pivot around the feet: yaw, then lean/pitch, then roll
+			local rot = CFrame.fromOrientation(rec.Lean + pitch, rec.Yaw + rec.YawOff + shake, roll)
+			rec.Root.CFrame = rot + (Vector3.new(rec.Pos.X, hopY, rec.Pos.Z) + rot.UpVector * rec.HalfY)
 		end
 	end
 end
@@ -544,7 +1060,10 @@ local function spawnLoop()
 	while true do
 		for _, zone in ctx.World.Zones do
 			if (zoneCount[zone.Id] or 0) < zone.MaxCreatures then
-				spawnOne(zone)
+				local ok, err = pcall(spawnOne, zone)
+				if not ok then
+					warn("[Creatures] spawn error in zone " .. tostring(zone.Id) .. ": " .. tostring(err))
+				end
 			end
 		end
 		task.wait(1.5)
@@ -562,10 +1081,13 @@ function Creatures.Init(context: any)
 		end
 	end)
 
-	-- fill zones quickly at start
+	-- fill zones quickly at start (zones come from the world, so new zones work automatically)
 	for _, zone in ctx.World.Zones do
 		for _ = 1, math.floor(zone.MaxCreatures * 0.7) do
-			spawnOne(zone)
+			local ok, err = pcall(spawnOne, zone)
+			if not ok then
+				warn("[Creatures] initial spawn error in zone " .. tostring(zone.Id) .. ": " .. tostring(err))
+			end
 		end
 	end
 

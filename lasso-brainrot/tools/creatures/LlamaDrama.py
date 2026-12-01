@@ -1,41 +1,315 @@
-"""LlamaDrama - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved)."""
+"""LlamaDrama - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
+
+Stage 1: a fluffy cream llama with a big head, long banana ears, a wool fringe and chest/rump wool puffs,
+short chunky legs (wool "pants", fluffy cuffs, split hooves), lashy eyes peeking over pink heart
+sunglasses slid down the snout, buck teeth and a red/yellow/teal striped saddle blanket with pom-poms.
+Mega: Diva Llama - standing on a little red-velvet show stage ringed with marquee bulbs, a pink feather boa,
+a gold tiara-crown with glowing gems, gold-framed heart glasses, a glam pink hairdo, gold hooves, a purple
+and gold blanket and twinkling spotlight sparkles.
+"""
 import math  # noqa: F401
 import random  # noqa: F401
 from kit import *  # noqa: F401,F403
 
+
+# ------------------------------------------------------------------ local geometry helpers
+def _norm(v):
+    ln = math.sqrt(sum(a * a for a in v)) or 1.0
+    return [a / ln for a in v]
+
+
+def _cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def euler(xa, ya):
+    """Euler XYZ angles (deg, Roblox CFrame.Angles order) of a frame whose local X / Y point along xa / ya."""
+    xa = _norm(xa)
+    za = _norm(_cross(xa, ya))
+    ya = _cross(za, xa)
+    b = math.asin(max(-1.0, min(1.0, za[0])))
+    if abs(za[0]) > 0.99999:
+        a, c = math.atan2(za[0] * xa[1], ya[1]), 0.0
+    else:
+        a = math.atan2(-za[1], za[2])
+        c = math.atan2(-ya[0], xa[0])
+    return (math.degrees(a), math.degrees(b), math.degrees(c))
+
+
+def _rot(r):
+    return mat_xyz(*(math.radians(v) for v in r))
+
+
+def _m2e(R):
+    return euler([R[0][0], R[1][0], R[2][0]], [R[0][1], R[1][1], R[2][1]])
+
+
+class Frame:
+    """Local coordinate frame: parts are given in local coordinates and rotated/moved into the model."""
+
+    def __init__(self, m, origin, r=(0, 0, 0)):
+        self.m, self.o, self.R = m, origin, _rot(r)
+
+    def pt(self, p):
+        v = mul(self.R, p)
+        return [self.o[i] + v[i] for i in range(3)]
+
+    def add(self, t, s, p, c, r=(0, 0, 0), **kw):
+        self.m.add(t, s, self.pt(p), c, _m2e(mm(self.R, _rot(r))), **kw)
+
+    def E(self, s, p, c, r=(0, 0, 0), **kw):
+        if isinstance(s, (int, float)):
+            s = (s, s, s)
+        self.add("E", s, p, c, r, **kw)
+
+    def B(self, s, p, c, r=(0, 0, 0), **kw):
+        self.add("B", s, p, c, r, **kw)
+
+    def W(self, s, p, c, r=(0, 0, 0), **kw):
+        self.add("W", s, p, c, r, **kw)
+
+    def C(self, length, d, p, c, axis="y", r=None, **kw):
+        base = {"x": (0, 0, 0), "y": (0, 0, 90), "z": (0, 90, 0)}[axis]
+        self.add("C", (length, d, d), p, c, r if r is not None else base, **kw)
+
+    def seg(self, p0, p1, d, c, kind="C", **kw):
+        self.m.seg(self.pt(p0), self.pt(p1), d, c, kind=kind, **kw)
+
+
+def surf(c, r, d):
+    """Point and outward normal on ellipsoid (centre c, diameters r) in direction d from the centre."""
+    h = [v / 2 for v in r]
+    t = 1.0 / math.sqrt(sum((d[i] / h[i]) ** 2 for i in range(3)))
+    p = [c[i] + d[i] * t for i in range(3)]
+    n = _norm([(p[i] - c[i]) / h[i] ** 2 for i in range(3)])
+    return p, n
+
+
+def decal(md, kind, size, c, r, d, color, spin=0.0, sink=0.0, **kw):
+    """Part lying on an ellipsoid surface. E/B: thin axis = local Y = normal. C: cylinder axis = normal."""
+    p, n = surf(c, r, d)
+    ref = [0, 1, 0] if abs(n[1]) < 0.9 else [0, 0, -1]
+    t = _norm(_cross(n, ref))
+    b = _cross(n, t)
+    s, co = math.sin(math.radians(spin)), math.cos(math.radians(spin))
+    t2 = [t[i] * co + b[i] * s for i in range(3)]
+    pos = [p[i] - n[i] * sink for i in range(3)]
+    if kind == "C":
+        md.add("C", size, pos, color, euler(n, t2), **kw)
+    else:
+        md.add(kind, size, pos, color, euler(t2, n), **kw)
+    return pos, n
+
+
+def fdir(c, r, x, y):
+    """Direction from the ellipsoid centre to its front (-Z) surface point at (x, y)."""
+    return (x - c[0], y - c[1], Model.front(c, r, x, y) - c[2])
+
+
+def surface_line(m, c, r, pts, w, color, sink=0.02):
+    """Thin line (mouth, seams) drawn along an ellipsoid's front surface through (x, y) points."""
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        L = math.hypot(x1 - x0, y1 - y0)
+        spin = -math.degrees(math.atan2(y1 - y0, x1 - x0))
+        decal(m, "B", (L + w * 0.6, 0.08, w), c, r, fdir(c, r, (x0 + x1) / 2, (y0 + y1) / 2), color, spin=spin,
+              sink=sink)
+
+
+def tube(md, pts, d, color, kind="E", taper=0.0, **kw):
+    """Chain of segments through points (curved handles, tails, mustache curls). taper shrinks d per segment."""
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        md.seg(a, b, max(0.05, d - taper * i), color, kind=kind, **kw)
+
+
+def cyl_pt(cx, cz, r, ang, y):
+    """Point on a vertical circle; ang 0 = front (-Z), positive = toward +X."""
+    a = math.radians(ang)
+    return (cx + math.sin(a) * r, y, cz - math.cos(a) * r)
+
 ID = "LlamaDrama"
+
+
+# ------------------------------------------------------------------ palette
+FUR, FLUFF, SNOUT = "#f4dfbd", "#fff8ec", "#e9c999"
+HOOF, INNER = "#6b4a3a", "#ffb7c5"
+B_RED, B_YEL, B_TEAL, B_ORANGE = "#e63946", "#ffd23f", "#2ec4b6", "#ff9f1c"
+PINK, HOTPINK, GOLDC = "#ff8fc8", "#ff3d8b", "#ffcc33"
+PURPLE = "#7b2cbf"
+
+BODY_C, BODY_R = (0, 2.35, 0.55), (2.5, 2.0, 3.2)
+HEAD_C, HEAD_R = (0, 4.85, -1.15), (2.05, 1.8, 1.9)
+MUZ_C, MUZ_R = (0, 4.42, -1.92), (1.3, 1.0, 1.1)
+LEGS = [(-1, -0.35), (1, -0.35), (-1, 1.45), (1, 1.45)]
+
+
+def puff(m, p, d, color=FLUFF):
+    m.E(d, p, color, paint=True)
+
+
+def body(m, mega=False):
+    m.E(BODY_R, BODY_C, FUR, paint=True)
+    # wool: chest, rump and lower flanks
+    for p, d in (((0, 2.35, -0.95), 0.95), ((-0.5, 2.0, -0.85), 0.8), ((0.5, 2.0, -0.85), 0.8),
+                 ((-0.62, 2.62, 1.9), 0.95), ((0.62, 2.62, 1.9), 0.95), ((0, 2.95, 1.95), 0.9),
+                 ((-1.02, 1.85, 0.55), 0.85), ((1.02, 1.85, 0.55), 0.85)):
+        puff(m, p, d)
+    # fluffy tail
+    for p, d in (((0, 2.75, 2.3), 0.62), ((0, 2.45, 2.5), 0.56), ((0.05, 2.12, 2.55), 0.46)):
+        puff(m, p, d)
+
+
+def legs(m, mega=False):
+    """Short, chunky legs: wool 'pants' at the top, a fluffy cuff and a split hoof."""
+    for sd, z in LEGS:
+        x = sd * 0.66
+        puff(m, (x, 1.42, z), (0.9, 0.86, 0.9))
+        m.E((0.62, 1.12, 0.62), (x, 0.82, z), FUR, paint=True)
+        puff(m, (x, 0.44, z), (0.82, 0.4, 0.82))
+        m.E((0.68, 0.34, 0.82), (x, 0.17, z - 0.06), GOLDC if mega else HOOF, m="Metal" if mega else "SmoothPlastic")
+
+
+def blanket(m, mega=False):
+    """Striped saddle blanket: a top panel and two side panels folded over the back, pom-pom tassels."""
+    base, s1, s2 = (B_RED, B_YEL, B_TEAL) if not mega else (PURPLE, GOLDC, "#ff8fc8")
+    mat = "Fabric"
+    zc, L, yt, hw = 0.6, 1.9, 3.42, 0.9
+    m.B((hw * 2, 0.14, L), (0, yt, zc), base, m=mat)
+    for sd in (-1, 1):
+        m.B((0.2, 0.04, L + 0.02), (sd * 0.5, yt + 0.08, zc), s1, m=mat)
+        m.C(L, 0.2, (sd * hw, yt - 0.02, zc), base, axis="z", m=mat)                       # rounded fold
+        A = math.radians(20)
+        d = (sd * math.sin(A), -math.cos(A), 0)
+        n = (sd * math.cos(A), math.sin(A), 0)
+        h = 1.3
+        c = [sd * hw + d[0] * h / 2, yt + d[1] * h / 2, zc]
+        up = [-v for v in d]
+        m.add("B", (0.14, h, L), c, base, euler(n, up), m=mat)
+        for off, w, col in ((0.1, 0.24, s2), (-0.38, 0.16, s1)):
+            p = [c[0] + n[0] * 0.08 + up[0] * off, c[1] + n[1] * 0.08 + up[1] * off, zc]
+            m.add("B", (0.04, w, L + 0.02), p, col, euler(n, up), m=mat)
+        # pom-pom tassels on the lower edge
+        for k in range(3):
+            z = zc - 0.62 + k * 0.62
+            bx, by = c[0] + d[0] * (h / 2 + 0.12), c[1] + d[1] * (h / 2 + 0.12)
+            m.E((0.24, 0.3, 0.24), (bx, by, z), GOLDC if mega else B_ORANGE, m="Metal" if mega else "Fabric")
+
+
+def heart(m, x, y, z, s, color, mat="SmoothPlastic", tr=0.0, depth=0.12):
+    """Heart shape facing -Z: two round lobes and a diamond point."""
+    for sd in (-1, 1):
+        m.C(depth, s * 0.6, (x + sd * s * 0.2, y + s * 0.1, z), color, axis="z", m=mat, tr=tr)
+    m.B((s * 0.5, s * 0.5, depth), (x, y - s * 0.12, z), color, (0, 0, 45), m=mat, tr=tr)
+
+
+def sunglasses_heart(m, mega=False):
+    y, s = 4.72, 0.74
+    frame = GOLDC if mega else WHITE
+    for sd in (-1, 1):
+        x = sd * 0.47
+        z = Model.front(MUZ_C, MUZ_R, x * 0.8, y) - 0.1
+        heart(m, x, y, z + 0.04, s * 1.16, frame, mat="Metal" if mega else "SmoothPlastic", depth=0.1)
+        heart(m, x, y + 0.01, z - 0.03, s, HOTPINK, mat="Glass", depth=0.1)
+        m.E((0.14, 0.07, 0.04), (x - sd * 0.0 + 0.12, y + 0.12, z - 0.09), WHITE, (0, 0, -30), m="Neon", tr=0.2)
+        m.seg((sd * 0.9, y + 0.08, z + 0.02), (sd * 0.95, y + 0.2, z + 0.8), 0.07, frame)   # arms to the head
+    m.B((0.3, 0.08, 0.08), (0, y + 0.12, Model.front(MUZ_C, MUZ_R, 0, y) - 0.08), frame)
+
+
+def head(m, mega=False):
+    # neck with a wool collar
+    m.E((1.34, 1.9, 1.24), (0, 3.7, -0.8), FUR, (-12, 0, 0), paint=True)
+    for p, d in (((0, 3.15, -1.25), 1.0), ((-0.55, 3.25, -1.02), 0.88), ((0.55, 3.25, -1.02), 0.88),
+                 ((-0.66, 3.45, -0.5), 0.82), ((0.66, 3.45, -0.5), 0.82)):
+        puff(m, p, d)
+    m.E(HEAD_R, HEAD_C, FUR, paint=True)
+    m.E(MUZ_R, MUZ_C, SNOUT, paint=True)
+    # llama nose: two slanted nostrils and the split lip
+    for sd in (-1, 1):
+        decal(m, "E", (0.2, 0.06, 0.1), MUZ_C, MUZ_R, fdir(MUZ_C, MUZ_R, sd * 0.19, 4.36), "#6b4a3a", spin=sd * 35,
+              sink=-0.01)
+    surface_line(m, MUZ_C, MUZ_R, [(0, 4.28), (0, 4.14)], 0.06, "#6b4a3a", sink=0.0)
+    surface_line(m, MUZ_C, MUZ_R, [(-0.34, 4.19), (-0.14, 4.1), (0.14, 4.1), (0.34, 4.19)], 0.06,
+                 "#6b4a3a", sink=0.0)
+    for sd in (-1, 1):                                                                      # buck teeth
+        decal(m, "B", (0.12, 0.06, 0.14), MUZ_C, MUZ_R, fdir(MUZ_C, MUZ_R, sd * 0.075, 4.02), WHITE, sink=-0.0)
+    # big eyes with lashes peeking over the heart sunglasses
+    for sd in (-1, 1):
+        x, y = sd * 0.5, 5.1
+        m.eye(x, y, Model.front(HEAD_C, HEAD_R, x, y) + 0.12, 0.74, iris="#6a3f8f", look=(0, 0.2), lash=True,
+              blink=FUR)
+        decal(m, "C", (0.06, 0.36, 0.36), HEAD_C, HEAD_R, fdir(HEAD_C, HEAD_R, sd * 0.86, 4.5), BLUSH, tr=0.2)
+    sunglasses_heart(m, mega)
+    # long banana ears with pink insides
+    for sd in (-1, 1):
+        m.E((0.46, 1.12, 0.38), (sd * 0.68, 5.82, -0.98), FUR, (0, 0, -sd * 18), paint=True)
+        m.E((0.24, 0.74, 0.16), (sd * 0.71, 5.86, -1.15), INNER, (0, 0, -sd * 18))
+    # fluffy fringe on top of the head
+    for p, d in (((0, 5.7, -1.48), 0.64), ((-0.34, 5.6, -1.62), 0.52), ((0.34, 5.6, -1.62), 0.52),
+                 ((0.0, 5.5, -1.86), 0.46), ((-0.12, 5.86, -1.15), 0.56)):
+        puff(m, p, d, "#ffd0ea" if mega else FLUFF)            # Mega: glam pink hairdo
+
+
+# ------------------------------------------------------------------ Mega pieces
+def boa(m):
+    """Hot-pink feather boa around the neck, both ends trailing down the chest."""
+    ring = []
+    for i in range(8):
+        a = math.radians(-157.5 + i * 45)
+        ring.append((math.sin(a) * 0.78, 3.62 + math.cos(a) * 0.12, -0.78 - math.cos(a) * 0.72))
+    rnd = random.Random(7)
+    for i, p in enumerate(ring[:-1]):
+        m.E((0.72, 0.5, 0.62), p, PINK if i % 2 else HOTPINK, (rnd.uniform(-40, 40), rnd.uniform(0, 180), rnd.uniform(-40, 40)),
+            m="Fabric")
+    for sd in (-1, 1):
+        for k, (dx, y, z) in enumerate(((0.66, 3.0, -1.45), (0.74, 2.45, -1.42), (0.8, 1.92, -1.25))):
+            m.E((0.66, 0.52, 0.58), (sd * dx, y, z), HOTPINK if k % 2 else PINK,
+                (rnd.uniform(-40, 40), rnd.uniform(0, 180), 60 + rnd.uniform(-20, 20)), m="Fabric")
+
+
+def tiara_crown(m):
+    x, y, z = 0, 5.82, -1.05
+    m.C(0.3, 1.12, (x, y, z), GOLDC, axis="y", m="Metal")
+    for k in range(5):
+        a = math.radians(-90 + k * 45)
+        px, pz = x + math.sin(a) * 0.54, z - math.cos(a) * 0.54
+        h = 0.78 if k == 2 else 0.54
+        m.W((0.16, h, 0.3), (px, y + 0.14 + h / 2, pz), GOLDC, (0, -math.degrees(a), 0), m="Metal")
+        m.E(0.16, (px, y + 0.2 + h, pz), "#ff3d8b" if k == 2 else "#7cf6ff", m="Neon")
+    m.E((0.24, 0.28, 0.1), (x, y + 0.02, z - 0.58), "#ff3d8b", m="Neon")
+
+
+def sparkle(m, p, s, color="#fff6a8"):
+    """4-point twinkle: two crossed spindles (tapered ends read as a star, not a cross)."""
+    m.E((s * 0.16, s * 1.15, s * 0.16), p, color, m="Neon")
+    m.E((s * 0.8, s * 0.14, s * 0.14), p, color, m="Neon")
+
+
+def show_stage(m):
+    """Little round show stage: gold base, red velvet top and marquee bulbs."""
+    m.C(0.2, 4.7, (0, 0.1, 0.4), GOLDC, axis="y", m="Metal")
+    m.C(0.2, 4.4, (0, 0.28, 0.4), "#c1121f", axis="y", m="Fabric")
+    for k in range(8):
+        a = math.radians(k * 45 + 22.5)
+        m.E(0.24, (math.sin(a) * 2.32, 0.2, 0.4 - math.cos(a) * 2.32), "#fff2a8", m="Neon")
 
 
 def build(stage=1):
     m = Model()
-    c, fl, sn = "#f6e7cb", "#fffaf0", "#e7cfa6"
-    m.E((2.6, 2.0, 3.4), (0, 2.65, 0.6), c, paint=True)
-    rnd = random.Random(4)
-    for _ in range(9):
-        m.E(rnd.uniform(0.9, 1.3), (rnd.uniform(-1.0, 1.0), rnd.uniform(2.6, 3.4), rnd.uniform(-0.6, 1.9)), fl, paint=True)
-    for x in (-0.7, 0.7):
-        for z in (-0.4, 1.6):
-            m.E((0.62, 1.9, 0.62), (x, 1.1, z), c, paint=True)
-            m.E((0.62, 0.36, 0.72), (x, 0.18, z - 0.05), "#6b5040")
-    m.C(1.9, 1.0, (0, 3.95, -0.85), c, r=(-12, 0, 90), paint=True)
-    for i in range(5):
-        a = i * math.tau / 5
-        m.E(0.75, (math.cos(a) * 0.45, 3.5, -0.85 + math.sin(a) * 0.45), fl, paint=True)
-    m.E((1.65, 1.55, 1.95), (0, 5.15, -1.2), c, paint=True)
-    m.E((1.05, 0.85, 0.95), (0, 4.78, -2.02), sn)
-    m.sym(lambda sd: m.E((0.12, 0.18, 0.08), (sd * 0.2, 4.9, -2.48), "#6b4a3a"))
-    m.smile(0, 4.55, -2.47, 0.45, color="#5a3a2a")
-    m.sym(lambda sd: m.E((0.38, 0.95, 0.35), (sd * 0.5, 6.05, -1.0), c, (0, 0, -sd * 12), paint=True))
-    m.sym(lambda sd: m.E((0.2, 0.6, 0.2), (sd * 0.5, 6.05, -1.12), "#ffb7c5", (0, 0, -sd * 12)))
-    for (x, y) in ((-0.3, 5.9), (0.1, 6.0), (0.35, 5.85), (0, 5.75)):
-        m.E(0.5, (x, y, -1.4), fl, paint=True)
-    sunglasses(m, 5.3, -2.05, 0.4, 0.62, lens="#ff3d8b", frame="#ffffff")
-    m.B((2.75, 0.2, 2.0), (0, 3.68, 0.65), "#e63946")
-    for i, col in enumerate(("#ffd23f", "#2ec4b6", "#ffd23f")):
-        m.B((2.8, 0.22, 0.25), (0, 3.7, 0.0 + i * 0.6), col)
-    for sd in (-1, 1):
-        for i in range(4):
-            m.E(0.22, (sd * 1.42, 3.5, -0.1 + i * 0.5), "#ff9f1c")
-    if stage == 2:
-        mega_placeholder(m)
+    mega = stage == 2
+    body(m, mega)
+    legs(m, mega)
+    blanket(m, mega)
+    head(m, mega)
+    if not mega:
+        return m
+
+    # ---------------------------------------------------------------- Mega: Diva Llama
+    boa(m)
+    tiara_crown(m)
+    for p, s in (((-1.55, 5.5, -1.2), 0.62), ((1.6, 4.6, -1.0), 0.5), ((1.25, 6.3, -0.4), 0.42)):
+        sparkle(m, p, s)
+    # lift the llama onto a show stage
+    for p in m.parts:
+        p["p"][1] += 0.38
+    show_stage(m)
+    m.fx.append("sparkle")
     return m

@@ -1,20 +1,29 @@
 // Preview of the map, built from tools/preview/world.json (same data as src/server/WorldData.luau)
 // plus the functional pieces from WorldBuilder.luau (plots, podiums, arches, gates) mirrored by hand.
 import * as THREE from 'three';
-import { buildParts, material } from './prims.js';
+import { buildParts, material, P } from './prims.js';
 import { place, tagHtml, RARITY } from './scenes.js';
 
 const D2R = Math.PI / 180;
 const hex = (h) => { const c = new THREE.Color(h); return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]; };
 
+const ZONE_NAMES = ['Meme Meadow', 'Desert of Drip  -  Power 10', 'Neon Volcano  -  Power 25', 'Frosty Peaks  -  Power 45'];
+const ZONE_COLS = ['#5aaa46', '#d79646', '#963cc8', '#5fafe6'];
+const SIGN_NAMES = ['Meme Meadow', 'Desert of Drip', 'Neon Volcano', 'Frosty Peaks'];
+
 function terrain(ctx, world) {
   const tc = world.terrainColors;
+  let nBlock = 0;
   world.terrain.forEach((op, i) => {
-    const lift = i * 0.003;
+    // flat ground layers share y = 0 with the floor: lift them a hair so they don't z-fight
+    const flat = op[0] === 'block' || (op[0] === 'cyl' && Math.abs(op[2] + op[4] / 2) < 0.01);
+    const lift = flat ? 0.02 + (nBlock++) * 0.012 : 0;
     let mesh;
     const matName = op[op.length - 1];
+    if (matName === 'Air') return;
     const color = hex(tc[matName] || '#888888');
-    const mat = material(color, matName === 'CrackedLava' ? 'Neon' : 'Grass', 0);
+    const look = matName === 'CrackedLava' ? 'Neon' : (matName === 'Ice' || matName === 'Glacier') ? 'Ice' : 'Grass';
+    const mat = material(color, look, 0);
     if (op[0] === 'block') {
       mesh = new THREE.Mesh(new THREE.BoxGeometry(op[4], op[5], op[6]), mat);
       mesh.position.set(op[1], op[2] + lift, op[3]);
@@ -22,24 +31,37 @@ function terrain(ctx, world) {
       mesh = new THREE.Mesh(new THREE.SphereGeometry(op[4], 40, 24), mat);
       mesh.position.set(op[1], op[2], op[3]);
     } else {
-      mesh = new THREE.Mesh(new THREE.CylinderGeometry(op[5], op[5], op[4], 48), mat);
-      mesh.position.set(op[1], op[2], op[3]);
+      // stacked cylinders (volcano, mountains) are smoothed by Roblox terrain: draw each layer as a frustum
+      // that meets the next layer's radius
+      const nx = world.terrain[i + 1];
+      const stacked = nx && nx[0] === 'cyl' && Math.abs(nx[2] - (op[2] + op[4])) < 0.5 &&
+        Math.hypot(nx[1] - op[1], nx[3] - op[3]) < op[5] * 0.2 && nx[5] < op[5];
+      const rTop = stacked ? nx[5] : op[5];
+      mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, op[5], op[4], 48), mat);
+      mesh.position.set(op[1], op[2] + lift, op[3]);
     }
     mesh.receiveShadow = true; mesh.castShadow = op[0] !== 'block';
     ctx.scene.add(mesh);
   });
 }
 
-const tplCache = {};
+const visibleParts = {};
 function prop(ctx, world, name, x, y, z, yaw, scale, parent) {
   const t = world.templates[name];
   if (!t) return;
-  const g = buildParts(t.parts, scale);
+  // fully transparent parts are collision helpers in game (igloo): not drawn
+  if (!visibleParts[name]) visibleParts[name] = t.parts.filter(p => p.tr < 0.99);
+  const g = buildParts(visibleParts[name], scale);
   g.position.set(x, y, z);
   g.rotation.y = yaw * D2R;
-  if (t.fx.includes('lamp') || t.fx.includes('lava')) {
-    const l = new THREE.PointLight(t.fx.includes('lava') ? 0xff7a20 : 0xffd696, 12, 22 * scale, 2);
-    l.position.set(0, t.fx.includes('lava') ? 1 : 6.9 * scale, 0);
+  const lit = t.fx.find(f => f === 'lamp' || f === 'lava' || f === 'geyser');
+  if (lit) {
+    // the game puts the light on the first Neon part
+    const neon = t.parts.find(p => p.m === 'Neon');
+    const warm = lit === 'lamp';
+    const l = new THREE.PointLight(warm ? 0xffd696 : 0xff7a20, 12, (warm ? 22 : 18) * scale, 2);
+    if (neon) l.position.set(neon.p[0] * scale, neon.p[1] * scale, neon.p[2] * scale);
+    else l.position.set(0, 6.9 * scale, 0);
     g.add(l);
   }
   (parent || ctx.scene).add(g);
@@ -103,8 +125,7 @@ function plots(ctx, world, owner) {
 }
 
 function arches(ctx, world) {
-  const names = ['Meme Meadow', 'Desert of Drip  -  Power 10', 'Neon Volcano  -  Power 25'];
-  const cols = ['#5aaa46', '#d79646', '#963cc8'];
+  const names = ZONE_NAMES, cols = ZONE_COLS;
   world.zones.forEach(([z0], i) => {
     for (const x of [-14, 14]) {
       vcyl(ctx, 17, 2.2, [x, 8.5, z0], '#7a5030', 'Wood');
@@ -124,15 +145,83 @@ function arches(ctx, world) {
   });
 }
 
+// signpost near the ranch exit (mirrors signpost() in WorldBuilder.luau)
+function signposts(ctx, world) {
+  for (const [sx, sy, sz, syaw] of world.signposts || []) {
+    const g = new THREE.Group();
+    g.position.set(sx, sy, sz); g.rotation.y = syaw * D2R; ctx.scene.add(g);
+    const entries = SIGN_NAMES.slice(0, world.zones.length).map((t, i) => ({ text: t, col: ZONE_COLS[i] }));
+    entries.push({ text: 'Ranches', col: '#c8463c', back: true });
+    const top = 2.2 + entries.length * 1.3;
+    const parts = [
+      P.C(top + 0.6, 0.7, [0, (top + 0.6) / 2, 0], hex('#7a5030'), { m: 'Wood' }),
+      P.B([1, 0.5, 1], [0, top + 0.85, 0], hex('#5a3a22'), { r: [0, 45, 0], m: 'Wood' }),
+    ];
+    entries.forEach((e, i) => {
+      const y = top - 0.4 - i * 1.3, dir = e.back ? -1 : 1, tipZ = dir * 5.3;
+      parts.push(P.W([0.3, 0.55, 0.8], [-0.55, y + 0.275, tipZ], hex(e.col), { r: e.back ? [0, 0, 0] : [0, 180, 0], m: 'WoodPlanks' }));
+      parts.push(P.W([0.3, 0.55, 0.8], [-0.55, y - 0.275, tipZ], hex(e.col), { r: e.back ? [0, 0, 180] : [180, 0, 0], m: 'WoodPlanks' }));
+      const tex = textSprite(e.text, 640, 126, e.col, '#fff8e1', 76);
+      const texFlip = tex.clone(); texFlip.wrapS = THREE.RepeatWrapping; texFlip.repeat.x = -1; texFlip.needsUpdate = true;
+      const plain = material(hex(e.col), 'WoodPlanks', 0);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.1, 5.6), [
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }),
+        plain, plain, plain, plain]);
+      board.position.set(-0.55, y, dir * 2.1); board.castShadow = true; g.add(board);
+    });
+    g.add(buildParts(parts));
+  }
+}
+
+// a cheap stand-in for the in-game particle volumes (snow, embers, butterflies, volcano plume)
+function ambient(ctx, world, onlyNear) {
+  const rand = (a, b) => a + Math.random() * (b - a);
+  for (const [kind, cx, cy, cz, sx, sy, sz, rate] of world.ambient || []) {
+    if (onlyNear && Math.abs(cz - onlyNear) > 200) continue;
+    if (kind === 'plume') {
+      for (let i = 0; i < 9; i++) {
+        const r = 6 + i * 2.2;
+        const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12),
+          new THREE.MeshStandardMaterial({ color: 0x4a4250, transparent: true, opacity: 0.32 - i * 0.025, depthWrite: false }));
+        m.position.set(cx + i * 2.5, cy + 4 + i * 9, cz + i * 1.2); ctx.scene.add(m);
+      }
+      continue;
+    }
+    const cfg = {
+      snow: { n: rate * 30, color: 0xffffff, size: 0.3, y0: 0, y1: cy + sy / 2 },
+      embers: { n: rate * 10, color: 0xffa040, size: 0.3, y0: 0.2, y1: 6 },
+      butterflies: { n: rate * 8, color: null, size: 0.5, y0: 1, y1: 6 },
+    }[kind];
+    if (!cfg) continue;
+    const pos = new Float32Array(cfg.n * 3), col = new Float32Array(cfg.n * 3);
+    const pal = [new THREE.Color(0xff78c3), new THREE.Color(0xffd646), new THREE.Color(0x7dc3ff)];
+    for (let i = 0; i < cfg.n; i++) {
+      pos[i * 3] = cx + rand(-sx / 2, sx / 2); pos[i * 3 + 1] = rand(cfg.y0, cfg.y1); pos[i * 3 + 2] = cz + rand(-sz / 2, sz / 2);
+      const c = cfg.color === null ? pal[i % 3] : new THREE.Color(cfg.color);
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    ctx.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: cfg.size, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false })));
+  }
+}
+
 function buildMap(ctx, world, opts = {}) {
   terrain(ctx, world);
   for (const pl of world.place) prop(ctx, world, pl[0], pl[1], pl[2], pl[3], pl[4], pl[5]);
   arches(ctx, world);
+  signposts(ctx, world);
+  if (opts.ambient !== false) ambient(ctx, world, opts.ambientNear);
   return plots(ctx, world, opts.owner);
 }
 
+// wild brainrots; ids that are not designed yet (missing from models.json) are skipped
 function wild(ctx, list) {
-  for (const [id, x, z, yaw, mut] of list) place(ctx, id, x, z, yaw, { fs: 13, mutation: mut, scale: ctx.models[id].meta.scale });
+  for (const [id, x, z, yaw, mut] of list) {
+    if (!ctx.models[id]) { console.log('preview: no model for ' + id + ' yet, skipped'); continue; }
+    place(ctx, id, x, z, yaw, { fs: 13, mutation: mut, scale: (ctx.models[id].meta || {}).scale || 1 });
+  }
 }
 
 function hud(ctx, opts) {
@@ -228,14 +317,28 @@ export async function buildWorldScene(mode, ctx, params) {
     ctx.camera.lookAt(5, 2, 70);
     hud(ctx, { tug: { name: 'Toastoad', rarity: 'Rare', p: 64 }, toast: '✨ A Gold Pharaoh Pigeon appeared in Desert of Drip!' });
   } else if (mode === 'overview') {
-    ctx.sun.position.set(-120, 260, 120); ctx.sun.target.position.set(0, 0, 150); ctx.scene.add(ctx.sun.target);
-    ctx.sun.shadow.camera.left = -330; ctx.sun.shadow.camera.right = 330; ctx.sun.shadow.camera.top = 420; ctx.sun.shadow.camera.bottom = -420;
-    ctx.sun.shadow.camera.far = 1000; ctx.sun.shadow.camera.updateProjectionMatrix();
-    ctx.scene.fog = new THREE.Fog(0xcfe6ff, 500, 1400);
-    buildMap(ctx, world);
+    ctx.sun.position.set(-160, 320, 200); ctx.sun.target.position.set(0, 0, 330); ctx.scene.add(ctx.sun.target);
+    ctx.sun.shadow.camera.left = -420; ctx.sun.shadow.camera.right = 420; ctx.sun.shadow.camera.top = 620; ctx.sun.shadow.camera.bottom = -620;
+    ctx.sun.shadow.camera.far = 1400; ctx.sun.shadow.camera.updateProjectionMatrix();
+    ctx.scene.fog = new THREE.Fog(0xcfe6ff, 700, 1900);
+    buildMap(ctx, world, { ambient: false });
     ctx.camera.fov = 50; ctx.camera.updateProjectionMatrix();
-    ctx.camera.position.set(230, 260, -260);
-    ctx.camera.lookAt(0, 0, 170);
+    ctx.camera.position.set(330, 380, -330);
+    ctx.camera.lookAt(0, 0, 300);
+  } else if (mode === 'frosty') {
+    const z0 = 560;
+    buildMap(ctx, world, { ambientNear: z0 + 80 });
+    ctx.scene.fog = new THREE.Fog(0xd6e6fa, 160, 600);
+    ctx.sun.intensity = 1.9; // white snow everywhere: a softer sun keeps the bloom pass from washing the image out
+    ctx.sun.target.position.set(0, 0, z0 + 70); ctx.scene.add(ctx.sun.target); ctx.sun.position.set(-60, 150, z0 - 30);
+    ctx.sun.shadow.camera.left = -130; ctx.sun.shadow.camera.right = 130; ctx.sun.shadow.camera.top = 130; ctx.sun.shadow.camera.bottom = -130;
+    ctx.sun.shadow.camera.updateProjectionMatrix();
+    wild(ctx, [['PancakePenguin', 8, z0 + 24, 0.3], ['YetiSpaghetti', -14, z0 + 32, 0.6], ['FrostieNarwhal', 22, z0 + 42, -0.7],
+      ['SnowglobeOwl', -4, z0 + 54, 0.2], ['PolarPizzaBear', -30, z0 + 48, 0.9], ['AuroraAxolotl', 30, z0 + 64, -0.4, 'Diamond'],
+      ['Popsiclezilla', -10, z0 + 76, 0.1]]);
+    ctx.camera.fov = 55; ctx.camera.updateProjectionMatrix();
+    ctx.camera.position.set(-2, 14, z0 - 6); ctx.camera.lookAt(2, 2, z0 + 45);
+    hud(ctx, { toast: '❄️ Welcome to Frosty Peaks!' });
   } else if (mode === 'desert' || mode === 'volcano') {
     buildMap(ctx, world);
     const z0 = mode === 'desert' ? 200 : 380;
@@ -250,4 +353,11 @@ export async function buildWorldScene(mode, ctx, params) {
     ctx.camera.position.set(-2, 14, z0 - 6); ctx.camera.lookAt(2, 2, z0 + 45);
     hud(ctx, {});
   }
+  // debug: &cam=x,y,z&look=x,y,z overrides the camera of any world scene (&hud=0 hides the HUD)
+  if (params && params.get('cam')) {
+    const c = params.get('cam').split(',').map(Number), l = (params.get('look') || '0,0,0').split(',').map(Number);
+    ctx.camera.position.set(...c); ctx.camera.lookAt(...l);
+    ctx.tags.length = 0;
+  }
+  if (params && params.get('hud') === '0') ctx.ui = '';
 }

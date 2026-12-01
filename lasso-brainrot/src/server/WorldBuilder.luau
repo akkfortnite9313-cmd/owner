@@ -1,5 +1,5 @@
 -- Builds the map: terrain, decoration (from WorldData, designed in tools/design_world.py),
--- ranch plots, zone arches, gates, lighting.
+-- ranch plots, zone arches, gates, signpost, ambient particle volumes, lighting.
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -16,8 +16,17 @@ local SLOT_ROWS = { 16, 7, -2, -11 }
 local MAX_SLOTS = 20
 local PLOT_TOP = 0.6 -- plot lawn is raised a little above the terrain
 
--- props that players bump into
-local SOLID = { fence = true, barn = true, rock = true, sandrock = true, darkrock = true, log = true, cactus = true, lamp = true, oak = true, pine = true, blossom = true, palm = true, deadtree = true }
+-- props that players bump into (by template name prefix): their big non-ellipsoid parts collide
+local SOLID = {
+	fence = true, barn = true, rock = true, sandrock = true, darkrock = true, icerock = true, log = true, cactus = true,
+	lamp = true, candylamp = true, oak = true, pine = true, snowpine = true, blossom = true, palm = true, deadtree = true,
+	igloo = true, well = true, windmill = true, scarecrow = true, haybale = true, wagon = true, bridge = true,
+	railfence = true, obsidian = true, icespike = true, snowman = true,
+}
+-- ellipsoid parts of these collide too (as boxes, so only for roundish lumps)
+local SOLID_ROUND = { rock = true, sandrock = true, darkrock = true, icerock = true, snowman = true }
+-- every part of these collides (thin poles, rails, bridge deck and ramps)
+local ALL_SOLID = { fence = true, barn = true, lamp = true, candylamp = true, bridge = true, well = true, railfence = true }
 
 local function hex(h: string): Color3
 	return Color3.fromHex(h)
@@ -124,7 +133,10 @@ local function buildTerrain()
 			warn("[World] cannot color terrain material " .. mat)
 		end
 	end
-	for _, op in WorldData.Terrain do
+	for i, op in WorldData.Terrain do
+		if i % 150 == 0 then
+			task.wait() -- the mountains are many small fills: don't stall the server
+		end
 		local kind = op[1]
 		if kind == "block" then
 			terrain:FillBlock(CFrame.new(op[2], op[3], op[4]), Vector3.new(op[5], op[6], op[7]), Enum.Material[op[8]])
@@ -167,13 +179,14 @@ local function buildTemplate(name: string, data: any): Model
 		inst.Transparency = p[16]
 		-- leaves/flowers don't block players, trunks/fences/rocks do
 		local big = inst.Size.X > 2.5 or inst.Size.Y > 2.5
-		inst.CanCollide = solid and (kind ~= "E" or prefix == "rock" or prefix == "sandrock" or prefix == "darkrock") and big
-		if prefix == "fence" or prefix == "barn" or prefix == "lamp" then
+		inst.CanCollide = solid and (kind ~= "E" or SOLID_ROUND[prefix] == true) and big
+		if ALL_SOLID[prefix] then
 			inst.CanCollide = true
 		end
 		inst.CanQuery = false
 		inst.CanTouch = false
-		inst.CastShadow = not isCloud and p[14] ~= "Neon"
+		-- fully transparent parts are collision helpers (e.g. inside the igloo dome)
+		inst.CastShadow = not isCloud and p[14] ~= "Neon" and p[16] < 0.99
 		if kind == "E" then
 			local mesh = Instance.new("SpecialMesh")
 			mesh.MeshType = Enum.MeshType.Sphere
@@ -206,6 +219,22 @@ local function buildTemplate(name: string, data: any): Model
 			e.LightEmission = 1
 			e.Size = NumberSequence.new(0.6, 0)
 			e.Color = ColorSequence.new(Color3.fromRGB(255, 200, 60), Color3.fromRGB(255, 60, 10))
+			e.Parent = neonPart
+		elseif fx == "geyser" and neonPart then
+			local l = Instance.new("PointLight")
+			l.Color = Color3.fromRGB(255, 110, 30)
+			l.Range = 16
+			l.Brightness = 2
+			l.Parent = neonPart
+			local e = Instance.new("ParticleEmitter")
+			e.Rate = 10
+			e.Lifetime = NumberRange.new(1.2, 2)
+			e.Speed = NumberRange.new(9, 14)
+			e.SpreadAngle = Vector2.new(14, 14)
+			e.Acceleration = Vector3.new(0, -14, 0)
+			e.LightEmission = 1
+			e.Size = NumberSequence.new(0.5, 0.1)
+			e.Color = ColorSequence.new(Color3.fromRGB(255, 220, 80), Color3.fromRGB(255, 70, 15))
 			e.Parent = neonPart
 		end
 	end
@@ -245,6 +274,198 @@ local function arch(parent: Instance, z: number, title: string, color: Color3)
 	end
 	for _, x in { -6, 6 } do
 		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.6, 0.12, 0.12), CFrame = CFrame.new(x, 16.1, z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(60, 50, 40) }, parent)
+	end
+end
+
+----------------------------------------------------------------------
+-- Signpost near the ranch exit: one arrow board per zone (pointing +Z) and one back to the ranches.
+-- Mirrored by hand in tools/preview/world.js.
+----------------------------------------------------------------------
+local function signpost(parent: Instance, origin: CFrame, entries: { { text: string, color: Color3, back: boolean? } })
+	local wood = Color3.fromRGB(122, 80, 48)
+	local function at(x: number, y: number, z: number, rx: number?, ry: number?, rz: number?): CFrame
+		return origin * CFrame.new(x, y, z) * CFrame.Angles(math.rad(rx or 0), math.rad(ry or 0), math.rad(rz or 0))
+	end
+	local top = 2.2 + #entries * 1.3
+	part({ Name = "SignpostPole", Shape = Enum.PartType.Cylinder, Size = Vector3.new(top + 0.6, 0.7, 0.7), CFrame = at(0, (top + 0.6) / 2, 0, 0, 0, 90), Color = wood, Material = Enum.Material.Wood }, parent)
+	part({ Size = Vector3.new(1, 0.5, 1), CFrame = at(0, top + 0.85, 0, 0, 45, 0), Color = Color3.fromRGB(90, 58, 34), Material = Enum.Material.Wood }, parent)
+	for i, entry in entries do
+		local y = top - 0.4 - (i - 1) * 1.3
+		local dir = entry.back and -1 or 1
+		local board = part({ Name = "SignBoard", Size = Vector3.new(0.3, 1.1, 5.6), CFrame = at(-0.55, y, dir * 2.1), Color = entry.color, Material = Enum.Material.WoodPlanks }, parent)
+		-- arrow tip: two wedges (sloped faces meet at the point)
+		local tipZ = dir * (2.1 + 2.8 + 0.4)
+		local wedgeProps = { Class = "WedgePart", Size = Vector3.new(0.3, 0.55, 0.8), Color = entry.color, Material = Enum.Material.WoodPlanks }
+		local upper = table.clone(wedgeProps)
+		upper.CFrame = entry.back and at(-0.55, y + 0.275, tipZ) or at(-0.55, y + 0.275, tipZ, 0, 180, 0)
+		part(upper, parent)
+		local lower = table.clone(wedgeProps)
+		lower.CFrame = entry.back and at(-0.55, y - 0.275, tipZ, 0, 0, 180) or at(-0.55, y - 0.275, tipZ, 180, 0, 0)
+		part(lower, parent)
+		for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do
+			textOn(board, face, entry.text, Color3.fromRGB(255, 248, 225), 50)
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- Ambient particles: big invisible, non-colliding, non-queryable parts covering each zone
+-- (butterflies in the meadow, embers in the volcano, falling snow in Frosty Peaks, the volcano plume).
+-- Rates are modest for phones; Roblox also scales particle counts down on low graphics quality.
+----------------------------------------------------------------------
+local function emitter(parent: Instance, props: { [string]: any }): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	for k, v in props do
+		local ok = pcall(function()
+			(e :: any)[k] = v
+		end)
+		if not ok then
+			warn("[World] ParticleEmitter." .. k .. " could not be set")
+		end
+	end
+	e.Parent = parent
+	return e
+end
+
+local function seq(points: { { number } }): NumberSequence
+	local kps = {}
+	for _, pt in points do
+		table.insert(kps, NumberSequenceKeypoint.new(pt[1], pt[2], pt[3] or 0))
+	end
+	return NumberSequence.new(kps)
+end
+
+local function flapSequence(): NumberSequence
+	-- squash back and forth over the lifetime (max 20 keypoints) so the sprite flutters like wings
+	local kps = {}
+	for i = 0, 19 do
+		table.insert(kps, NumberSequenceKeypoint.new(i / 19, (i % 2 == 0) and 1.4 or -0.4))
+	end
+	return NumberSequence.new(kps)
+end
+
+local function buildAmbientVolume(parent: Instance, a: { any })
+	local kind = a[1] :: string
+	local rate = a[8] :: number
+	local vol = part({
+		Name = "Ambient_" .. kind,
+		Size = Vector3.new(a[5], a[6], a[7]),
+		Position = Vector3.new(a[2], a[3], a[4]),
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+	}, parent)
+	local fade = seq({ { 0, 1 }, { 0.12, 0.1 }, { 0.82, 0.1 }, { 1, 1 } })
+	-- emit from anywhere inside the box (the default, set explicitly; guarded in case an enum is missing)
+	local volumeShape: { [string]: any } = {}
+	pcall(function()
+		volumeShape.Shape = Enum.ParticleEmitterShape.Box
+		volumeShape.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	end)
+	local function withShape(props: { [string]: any }): { [string]: any }
+		for k, v in volumeShape do
+			props[k] = v
+		end
+		return props
+	end
+
+	if kind == "snow" then
+		emitter(vol, withShape({
+			Rate = rate,
+			Lifetime = NumberRange.new(7, 9),
+			Speed = NumberRange.new(3, 4.5),
+			EmissionDirection = Enum.NormalId.Bottom,
+			SpreadAngle = Vector2.new(12, 12),
+			Acceleration = Vector3.new(0.5, -0.2, 0.25),
+			Size = seq({ { 0, 0.42, 0.14 }, { 1, 0.42, 0.14 } }),
+			Transparency = seq({ { 0, 1 }, { 0.06, 0.1 }, { 0.9, 0.15 }, { 1, 1 } }),
+			Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
+			LightEmission = 0.35,
+			LightInfluence = 0.4,
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-50, 50),
+		}))
+	elseif kind == "butterflies" then
+		local colors = { Color3.fromRGB(255, 120, 195), Color3.fromRGB(255, 214, 70), Color3.fromRGB(125, 195, 255) }
+		for _, c in colors do
+			emitter(vol, withShape({
+				Rate = rate / #colors,
+				Lifetime = NumberRange.new(5, 7),
+				Speed = NumberRange.new(1.2, 2.6),
+				EmissionDirection = Enum.NormalId.Top,
+				SpreadAngle = Vector2.new(180, 180),
+				Acceleration = Vector3.new(0, 0.12, 0),
+				Size = seq({ { 0, 0.6, 0.12 }, { 1, 0.6, 0.12 } }),
+				Squash = flapSequence(),
+				Transparency = fade,
+				Color = ColorSequence.new(c),
+				LightEmission = 0.25,
+				LightInfluence = 0.8,
+				Rotation = NumberRange.new(-25, 25),
+				RotSpeed = NumberRange.new(-35, 35),
+			}))
+		end
+	elseif kind == "embers" then
+		emitter(vol, withShape({
+			Rate = rate,
+			Lifetime = NumberRange.new(2.5, 4.5),
+			Speed = NumberRange.new(1.5, 4),
+			EmissionDirection = Enum.NormalId.Top,
+			SpreadAngle = Vector2.new(30, 30),
+			Acceleration = Vector3.new(0.6, 1.4, 0),
+			Size = seq({ { 0, 0.34, 0.1 }, { 1, 0 } }),
+			Transparency = seq({ { 0, 0.1 }, { 0.75, 0.3 }, { 1, 1 } }),
+			Color = ColorSequence.new(Color3.fromRGB(255, 220, 90), Color3.fromRGB(255, 70, 20)),
+			LightEmission = 1,
+			LightInfluence = 0,
+			RotSpeed = NumberRange.new(-90, 90),
+		}))
+	elseif kind == "plume" then
+		-- volcano crater: smoke column, fire glow and lava sparks
+		local smoke = Instance.new("Smoke")
+		smoke.Color = Color3.fromRGB(72, 64, 78)
+		smoke.Opacity = 0.22
+		smoke.RiseVelocity = 14
+		smoke.Size = 30
+		smoke.Parent = vol
+		local fire = Instance.new("Fire")
+		fire.Size = 24
+		fire.Heat = 18
+		fire.Color = Color3.fromRGB(255, 110, 30)
+		fire.SecondaryColor = Color3.fromRGB(255, 205, 70)
+		fire.Parent = vol
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 120, 40)
+		light.Range = 60
+		light.Brightness = 3
+		light.Shadows = false
+		light.Parent = vol
+		emitter(vol, {
+			Rate = 10 * rate,
+			Lifetime = NumberRange.new(2.5, 3.5),
+			Speed = NumberRange.new(18, 30),
+			EmissionDirection = Enum.NormalId.Top,
+			SpreadAngle = Vector2.new(24, 24),
+			Acceleration = Vector3.new(0, -16, 0),
+			Size = seq({ { 0, 1.3, 0.3 }, { 1, 0.3 } }),
+			Color = ColorSequence.new(Color3.fromRGB(255, 220, 90), Color3.fromRGB(255, 60, 15)),
+			LightEmission = 1,
+			LightInfluence = 0,
+		})
+	end
+end
+
+local function buildAmbient(map: Instance)
+	local folder = Instance.new("Folder")
+	folder.Name = "Ambient"
+	folder.Parent = map
+	for _, a in WorldData.Ambient or {} do
+		local ok, err = pcall(buildAmbientVolume, folder, a)
+		if not ok then
+			warn("[World] ambient " .. tostring(a[1]) .. " failed: " .. tostring(err))
+		end
 	end
 end
 
@@ -299,7 +520,7 @@ function WorldBuilder.Build()
 	arches.Parent = map
 	local w = Config.MapHalfWidth
 	local zones = {}
-	local archColors = { Color3.fromRGB(90, 170, 70), Color3.fromRGB(215, 150, 70), Color3.fromRGB(150, 60, 200) }
+	local archColors = { Color3.fromRGB(90, 170, 70), Color3.fromRGB(215, 150, 70), Color3.fromRGB(150, 60, 200), Color3.fromRGB(95, 175, 230) }
 	for _, z in Config.Zones do
 		local title = z.Name .. (z.Requirement > 1 and ("  -  Power " .. z.Requirement) or "")
 		arch(arches, z.ZMin, title, archColors[z.Id] or archColors[1])
@@ -337,6 +558,22 @@ function WorldBuilder.Build()
 		end
 		table.insert(zones, z)
 	end
+
+	-- signpost(s) near the ranch exit pointing to every zone
+	local signs = Instance.new("Folder")
+	signs.Name = "Signposts"
+	signs.Parent = map
+	for _, sp in WorldData.Signposts or {} do
+		local entries = {}
+		for _, z in Config.Zones do
+			table.insert(entries, { text = z.Name, color = archColors[z.Id] or archColors[1] })
+		end
+		table.insert(entries, { text = "Ranches", color = Color3.fromRGB(200, 70, 60), back = true })
+		signpost(signs, CFrame.new(sp[1], sp[2], sp[3]) * CFrame.Angles(0, math.rad(sp[4]), 0), entries)
+	end
+
+	-- ambient particles (butterflies, embers, snow, volcano plume)
+	buildAmbient(map)
 
 	-- invisible walls
 	local zMax = Config.Zones[#Config.Zones].ZMax

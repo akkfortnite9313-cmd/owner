@@ -31,8 +31,20 @@ for _, name in {
 	"Popup", -- S->C title, body
 	"Caught", -- S->C creatureId, mutation
 	"ClientReady", -- C->S
+	"Evolve", -- C->S slot
+	"Evolved", -- S->all plotIndex, slot, creatureId, mutation, ownerUserId
+	"Dodged", -- S->C uid
+	"ClaimIndex", -- C->S zoneId
 } do
 	local r = Instance.new("RemoteEvent")
+	r.Name = name
+	r.Parent = remotesFolder
+	Remotes[name] = r
+end
+for _, name in {
+	"GetIndex", -- C->S () -> { Found = {[id]=true}, Mega = {[id]=true}, Claimed = {[zoneId]=bool} }
+} do
+	local r = Instance.new("RemoteFunction")
 	r.Name = name
 	r.Parent = remotesFolder
 	Remotes[name] = r
@@ -55,9 +67,32 @@ function ctx.IsGolden(): boolean
 	return os.time() < goldenUntil
 end
 
+-- Sum of IncomeBonus of every claimed index zone (e.g. 0.2 = +20% income).
+local function indexBonusOf(data: any): number
+	local claimed = data and data.IndexClaimed
+	if type(claimed) ~= "table" then
+		return 0
+	end
+	local bonus = 0
+	for zoneId, reward in Config.IndexRewards do
+		if claimed[tostring(zoneId)] then
+			bonus += reward.IncomeBonus or 0
+		end
+	end
+	return math.floor(bonus * 1000 + 0.5) / 1000 -- 0.1 + 0.1 + 0.1 -> 0.3, not 0.30000000000000004
+end
+
+function ctx.IndexBonus(player: Player): number
+	local profile = DataService.Get(player)
+	return profile and indexBonusOf(profile.Data) or 0
+end
+
 function ctx.IncomeMult(player: Player): number
 	local profile = DataService.Get(player)
 	local m = profile and Config.RebirthMult(profile.Data.Rebirths) or 1
+	if profile then
+		m *= 1 + indexBonusOf(profile.Data)
+	end
 	if player:GetAttribute("DoubleCash") then
 		m *= 2
 	end
@@ -103,6 +138,7 @@ function ctx.Sync(player: Player)
 	player:SetAttribute("RanchCount", #d.Ranch)
 	player:SetAttribute("Income", Ranch.Income(player))
 	player:SetAttribute("LuckUntil", d.LuckUntil)
+	player:SetAttribute("IndexBonus", indexBonusOf(d))
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then
 		(ls:FindFirstChild("Cash") :: StringValue).Value = Util.Money(d.Cash);
@@ -111,6 +147,8 @@ function ctx.Sync(player: Player)
 end
 
 ctx.World = WorldBuilder.Build()
+-- the loading screen (ReplicatedFirst) waits for this
+workspace:SetAttribute("WorldReady", true)
 Ranch.Init(ctx)
 ctx.Ranch = Ranch
 Creatures.Init(ctx)
@@ -342,11 +380,113 @@ Remotes.Rebirth.OnServerEvent:Connect(function(player)
 	d.Power = Config.Upgrades.Power.Start
 	d.Range = Config.Upgrades.Range.Start
 	d.Slots = Config.Upgrades.Slots.Start
-	d.Ranch = {}
+	d.Ranch = {} -- Index, MegaIndex and IndexClaimed are kept forever
 	Ranch.Rebuild(player)
 	ctx.Sync(player)
 	ctx.NotifyAll(player.DisplayName .. " rebirthed! (Rebirth " .. d.Rebirths .. ")", "rare")
 	ctx.Notify(player, "Income is now x" .. Config.RebirthMult(d.Rebirths) .. " forever!", "good")
+	task.spawn(DataService.Save, player)
+end)
+
+----------------------------------------------------------------------
+-- Evolution
+----------------------------------------------------------------------
+Remotes.Evolve.OnServerEvent:Connect(function(player, slot)
+	if typeof(slot) ~= "number" then
+		return
+	end
+	Ranch.Evolve(player, slot)
+end)
+
+----------------------------------------------------------------------
+-- Collection index
+----------------------------------------------------------------------
+local function zoneById(zoneId: number)
+	for _, z in Config.Zones do
+		if z.Id == zoneId then
+			return z
+		end
+	end
+	return nil
+end
+
+-- creatures of a zone: total and how many this player has found
+local function zoneProgress(data: any, zoneId: number): (number, number)
+	local total, found = 0, 0
+	for _, def in Config.Creatures do
+		if def.Zone == zoneId then
+			total += 1
+			if data.Index[def.Id] then
+				found += 1
+			end
+		end
+	end
+	return found, total
+end
+
+Remotes.GetIndex.OnServerInvoke = function(player: Player)
+	local result = { Found = {}, Mega = {}, Claimed = {} }
+	local profile = DataService.Get(player)
+	local d = profile and profile.Data
+	-- Claimed is a dense array (zone 1..n -> true/false) so it survives remote serialization with number keys
+	local maxZone = 0
+	for zoneId in Config.IndexRewards do
+		if type(zoneId) == "number" and zoneId > maxZone then
+			maxZone = zoneId
+		end
+	end
+	for zoneId = 1, maxZone do
+		result.Claimed[zoneId] = d ~= nil and d.IndexClaimed[tostring(zoneId)] == true
+	end
+	if d then
+		for id, v in d.Index do
+			if v and type(id) == "string" then
+				result.Found[id] = true
+			end
+		end
+		for id, v in d.MegaIndex do
+			if v and type(id) == "string" then
+				result.Mega[id] = true
+			end
+		end
+	end
+	return result
+end
+
+Remotes.ClaimIndex.OnServerEvent:Connect(function(player, zoneId)
+	if typeof(zoneId) ~= "number" or zoneId ~= zoneId or zoneId % 1 ~= 0 then
+		return
+	end
+	local reward = Config.IndexRewards[zoneId]
+	local zone = zoneById(zoneId)
+	local profile = DataService.Get(player)
+	if not reward or not profile then
+		return
+	end
+	local d = profile.Data
+	local key = tostring(zoneId)
+	local zoneName = zone and zone.Name or ("Zone " .. key)
+	if d.IndexClaimed[key] then
+		ctx.Notify(player, zoneName .. " reward already claimed!", "info")
+		return
+	end
+	local found, total = zoneProgress(d, zoneId)
+	if total == 0 then
+		return
+	end
+	if found < total then
+		ctx.Notify(player, "Find every brainrot in " .. zoneName .. " first! (" .. found .. "/" .. total .. ")", "error")
+		return
+	end
+	d.IndexClaimed[key] = true
+	d.Cash += reward.Cash
+	ctx.Notify(
+		player,
+		zoneName .. " index complete! +" .. Util.Money(reward.Cash) .. " and +" .. math.floor((reward.IncomeBonus or 0) * 100 + 0.5) .. "% income forever!",
+		"rare"
+	)
+	Ranch.Rebuild(player) -- name tags show the new income
+	ctx.Sync(player)
 	task.spawn(DataService.Save, player)
 end)
 

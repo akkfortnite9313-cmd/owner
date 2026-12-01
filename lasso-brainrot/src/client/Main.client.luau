@@ -1,4 +1,5 @@
 -- Client: input, lasso targeting, tug-of-war minigame, gates, UI updates.
+-- Visual effects (blink, ranch idle, growth bars, fireworks, lasso throw...) live in Effects.luau.
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,6 +17,44 @@ local creaturesFolder = workspace:WaitForChild("Creatures")
 local map = workspace:WaitForChild("Map")
 
 local ui = Hud.Build()
+
+-- Calls an optional Hud function (Hud may not have every function yet); never throws.
+local function callUi(name: string, ...: any)
+	local f = ui[name]
+	if type(f) == "function" then
+		local ok, err = pcall(f, ...)
+		if not ok then
+			warn("[Client] ui." .. name .. " failed: " .. tostring(err))
+		end
+	end
+end
+
+-- Effects are optional: a broken effect must never break catching brainrots.
+local Effects: any = nil
+do
+	local ok, mod = pcall(function()
+		return require(script.Parent:WaitForChild("Effects", 10) :: ModuleScript)
+	end)
+	if ok and type(mod) == "table" then
+		Effects = mod
+		local initOk, err = pcall(mod.Init, ui, { CreaturesFolder = creaturesFolder, Map = map })
+		if not initOk then
+			warn("[Client] effects init failed: " .. tostring(err))
+		end
+	else
+		warn("[Client] effects unavailable: " .. tostring(mod))
+	end
+end
+
+local function fx(name: string, ...: any)
+	local f = Effects and Effects[name]
+	if type(f) == "function" then
+		local ok, err = pcall(f, ...)
+		if not ok then
+			warn("[Client] effect " .. name .. " failed: " .. tostring(err))
+		end
+	end
+end
 
 ----------------------------------------------------------------------
 -- Sounds (built-in Roblox sounds, no upload needed)
@@ -46,6 +85,11 @@ local function canCatchZone(model: Model): boolean
 	local zoneId = model:GetAttribute("Zone")
 	local zone = zoneId and Config.Zones[zoneId]
 	return zone == nil or (player:GetAttribute("Power") or 1) >= zone.Requirement
+end
+
+local function isCarrying(): boolean
+	local c = player:GetAttribute("Carrying")
+	return c ~= nil and c ~= ""
 end
 
 local function isMine(model: Model): boolean
@@ -107,8 +151,16 @@ end
 ----------------------------------------------------------------------
 -- Tug minigame
 ----------------------------------------------------------------------
+local THROW_COOLDOWN = 0.25 -- the server ignores throws faster than 0.2 s anyway
+local YANK_FLOOR = 3 -- a yank alone never drops progress below this (decay still can)
+
 local tug: any = nil
 local lastTap = 0
+local lastThrow = 0
+
+local function randRange(a: number, b: number): number
+	return a + math.random() * (b - a)
+end
 
 local function throwAt(model: Model?)
 	if tug or not model then
@@ -123,7 +175,16 @@ local function throwAt(model: Model?)
 		ui.Toast("Too far! Get closer (range " .. myRange() .. ").", "error")
 		return
 	end
+	local now = os.clock()
+	if now - lastThrow < THROW_COOLDOWN then
+		return
+	end
+	lastThrow = now
 	Remotes.ThrowLasso:FireServer(model:GetAttribute("Uid"))
+	-- local lasso-loop projectile (skipped when the server will refuse the throw anyway)
+	if not isCarrying() and canCatchZone(model) then
+		fx("Throw", model)
+	end
 end
 
 local function tap()
@@ -149,14 +210,30 @@ local function finishTug(success: boolean)
 end
 
 Remotes.TugStart.OnClientEvent:Connect(function(info)
+	if type(info) ~= "table" then
+		return
+	end
+	local now = os.clock()
 	tug = {
-		Progress = info.Start,
-		Gain = info.Gain,
-		Decay = info.Decay,
-		Timeout = info.Timeout,
-		T0 = os.clock(),
+		Progress = tonumber(info.Start) or Config.Tug.StartProgress,
+		Gain = tonumber(info.Gain) or 0,
+		Decay = tonumber(info.Decay) or 0,
+		Timeout = tonumber(info.Timeout) or Config.Tug.Timeout,
+		T0 = now,
 		Done = false,
+		NextYank = nil,
 	}
+	-- heavy brainrots yank the rope back at random intervals (simulated here, see SPEC "heavy")
+	if info.Behavior == "heavy" and type(info.YankEvery) == "table" and tonumber(info.YankAmount) then
+		local lo = tonumber(info.YankEvery[1]) or 2.5
+		local hi = math.max(tonumber(info.YankEvery[2]) or lo, lo)
+		if lo > 0 then
+			tug.YankMin = lo
+			tug.YankMax = hi
+			tug.YankAmount = tonumber(info.YankAmount)
+			tug.NextYank = now + randRange(lo, hi)
+		end
+	end
 	ui.ShowTug(info)
 	ui.UpdateTug(tug.Progress)
 end)
@@ -173,9 +250,17 @@ end)
 
 RunService.RenderStepped:Connect(function(dt)
 	if tug and not tug.Done then
+		local now = os.clock()
 		tug.Progress -= tug.Decay * dt
+		if tug.NextYank and now >= tug.NextYank then
+			local p = tug.Progress
+			tug.Progress = math.max(p - tug.YankAmount, math.min(p, YANK_FLOOR))
+			tug.NextYank = now + randRange(tug.YankMin, tug.YankMax)
+			callUi("Yank")
+			fx("Yank")
+		end
 		ui.UpdateTug(tug.Progress)
-		local elapsed = os.clock() - tug.T0
+		local elapsed = now - tug.T0
 		if tug.Progress >= 100 then
 			finishTug(true)
 		elseif (tug.Progress <= 0 and elapsed > 0.5) or elapsed > tug.Timeout then
@@ -250,14 +335,20 @@ end)
 
 for _, item in ui.StoreButtons do
 	item.Button.MouseButton1Click:Connect(function()
-		if item.Kind == "Pass" then
-			if player:GetAttribute(item.Key) then
-				ui.Toast("You already own this!", "info")
+		local ok, err = pcall(function()
+			if item.Kind == "Pass" then
+				if player:GetAttribute(item.Key) then
+					ui.Toast("You already own this!", "info")
+				else
+					MarketplaceService:PromptGamePassPurchase(player, item.Id)
+				end
 			else
-				MarketplaceService:PromptGamePassPurchase(player, item.Id)
+				MarketplaceService:PromptProductPurchase(player, item.Id)
 			end
-		else
-			MarketplaceService:PromptProductPurchase(player, item.Id)
+		end)
+		if not ok then
+			warn("[Client] purchase prompt failed: " .. tostring(err))
+			ui.Toast("The store is not available right now.", "error")
 		end
 	end)
 end
@@ -298,7 +389,7 @@ RunService.RenderStepped:Connect(function()
 		highlight.OutlineColor = ok and Color3.fromRGB(80, 255, 100) or Color3.fromRGB(255, 70, 70)
 		highlight.FillColor = highlight.OutlineColor
 	end
-	if player:GetAttribute("Carrying") and player:GetAttribute("Carrying") ~= "" then
+	if isCarrying() then
 		ui.SetAction("🤠 LASSO", Color3.fromRGB(140, 140, 140), "Bring it home first")
 	elseif target and inRange then
 		ui.SetAction("🤠 LASSO", Color3.fromRGB(255, 120, 40), "Tap LASSO, click it or press E")
@@ -337,6 +428,11 @@ end
 -- "YOUR RANCH" marker
 ----------------------------------------------------------------------
 local ranchMarker: BillboardGui? = nil
+
+local function ranchMarkerText(): string
+	return isCarrying() and "BRING IT HERE!" or "YOUR RANCH"
+end
+
 local function refreshMarker()
 	local idx = player:GetAttribute("PlotIndex")
 	if not idx then
@@ -347,8 +443,10 @@ local function refreshMarker()
 	if not base then
 		return
 	end
-	if not ranchMarker then
+	if not ranchMarker or not ranchMarker.Parent then
 		local g = Instance.new("BillboardGui")
+		g.Name = "RanchMarker"
+		g.ResetOnSpawn = false -- survive respawns (it lives directly in PlayerGui)
 		g.Size = UDim2.fromOffset(200, 50)
 		g.StudsOffset = Vector3.new(0, 14, 0)
 		g.AlwaysOnTop = true
@@ -360,7 +458,7 @@ local function refreshMarker()
 		l.TextScaled = true
 		l.TextColor3 = Color3.fromRGB(255, 230, 80)
 		l.TextStrokeTransparency = 0
-		l.Text = "YOUR RANCH"
+		l.Text = ranchMarkerText()
 		l.Parent = g
 		g.Parent = player:WaitForChild("PlayerGui")
 		ranchMarker = g
@@ -379,31 +477,59 @@ map:WaitForChild("Gates").ChildAdded:Connect(refreshGates)
 player:GetAttributeChangedSignal("Carrying"):Connect(function()
 	ui.SetCarry(player:GetAttribute("Carrying"))
 	if ranchMarker then
-		local carrying = (player:GetAttribute("Carrying") or "") ~= ""
 		local l = ranchMarker:FindFirstChildOfClass("TextLabel")
 		if l then
-			l.Text = carrying and "BRING IT HERE!" or "YOUR RANCH"
+			l.Text = ranchMarkerText()
 		end
 	end
 end)
-for _, attr in { "Cash", "Income", "Power", "Range", "Slots", "Rebirths", "RanchCount" } do
+for _, attr in { "Cash", "Income", "Power", "Range", "Slots", "Rebirths", "RanchCount", "IndexBonus" } do
 	player:GetAttributeChangedSignal(attr):Connect(ui.Refresh)
 end
 
+----------------------------------------------------------------------
+-- Remotes
+----------------------------------------------------------------------
 Remotes.Notify.OnClientEvent:Connect(function(text, kind)
 	ui.Toast(text, kind)
 end)
 Remotes.Popup.OnClientEvent:Connect(function(title, body)
 	ui.Popup(title, body)
 end)
-Remotes.Caught.OnClientEvent:Connect(function()
-	sndCatch:Play()
+Remotes.Caught.OnClientEvent:Connect(function(creatureId, mutation)
+	if Effects then
+		fx("Caught", creatureId, mutation)
+	else
+		sndCatch:Play()
+	end
 end)
 
--- banner: golden hour + luck boost timers
+-- remotes added in v3: connect if the server has them
+local function onRemote(name: string, handler: (...any) -> ())
+	task.spawn(function()
+		local r = Remotes:FindFirstChild(name) or Remotes:WaitForChild(name, 15)
+		if r and r:IsA("RemoteEvent") then
+			r.OnClientEvent:Connect(handler)
+		else
+			warn("[Client] remote " .. name .. " missing")
+		end
+	end)
+end
+onRemote("Evolved", function(plotIndex, slot, creatureId, mutation, ownerUserId)
+	fx("Evolved", plotIndex, slot, creatureId, mutation, ownerUserId)
+end)
+onRemote("Dodged", function(uid)
+	if Effects then
+		fx("Dodged", uid)
+	else
+		ui.Toast("It dodged! Wait until it's tired 💦", "error")
+	end
+end)
+
+-- banner: golden hour + luck boost timers (server clock, so a wrong phone clock can't skew it)
 task.spawn(function()
 	while true do
-		local now = os.time()
+		local now = workspace:GetServerTimeNow()
 		local parts = {}
 		local golden = workspace:GetAttribute("GoldenUntil") or 0
 		if golden > now then

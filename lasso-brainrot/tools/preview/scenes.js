@@ -4,9 +4,10 @@ import { buildParts, P } from './prims.js';
 export const RARITY = {
   Common: '#d2d2d2', Rare: '#50a0ff', Epic: '#b95fff', Legendary: '#ffbe28', Mythic: '#ff4678', Secret: '#ffffff',
 };
-const ORDER = ['Bonkus', 'PebblePete', 'SirQuackers', 'NoodleMoo', 'Toastoad', 'WobblePug', 'Cactoni', 'Sharkwich',
-  'LlamaDrama', 'BurritoBandito', 'Chonkadillo', 'PharaohPigeon', 'GummyGolem', 'DiscoDino', 'LavaLobster',
-  'CosmicCapybara', 'Bonkfather'];
+const ORDER = ['Bonkus', 'PebblePete', 'SirQuackers', 'Snailcopter', 'NoodleMoo', 'Toastoad', 'Breadcat', 'WobblePug',
+  'Cactoni', 'Sharkwich', 'BobbaTurtle', 'LlamaDrama', 'BurritoBandito', 'Camelamp', 'Chonkadillo', 'PharaohPigeon',
+  'GummyGolem', 'DiscoDino', 'LavaLobster', 'ToasterPhoenix', 'CosmicCapybara', 'Bonkfather',
+  'PancakePenguin', 'YetiSpaghetti', 'FrostieNarwhal', 'SnowglobeOwl', 'PolarPizzaBear', 'AuroraAxolotl', 'Popsiclezilla'];
 
 function money(n) {
   const u = ['', 'K', 'M', 'B'];
@@ -43,19 +44,29 @@ function groundPlane(ctx, color, size = 600, y = 0) {
 }
 
 // ---------------------------------------------------------------- lineup
-function lineup(ctx) {
-  ctx.scene.fog = new THREE.Fog(0xcfe9ff, 90, 260);
-  groundPlane(ctx, '#7ccf5e');
-  const rows = [ORDER.slice(0, 6), ORDER.slice(6, 12), ORDER.slice(12)];
+function lineup(ctx, params) {
+  // ?zone=1..4 shows one zone in two rows; ?stage=2 shows the Mega forms
+  const stage = params && params.get('stage') === '2' ? 2 : 1;
+  const zone = params && params.get('zone') ? Number(params.get('zone')) : 0;
+  const key = id => id + (stage === 2 ? '_Mega' : '');
+  let ids = ORDER.filter(id => ctx.models[key(id)] && (!zone || ctx.models[id].meta.zone === zone));
+  ctx.scene.fog = new THREE.Fog(0xcfe9ff, 90, 300);
+  groundPlane(ctx, zone === 2 ? '#efd59a' : zone === 3 ? '#4a4052' : zone === 4 ? '#eef5ff' : '#7ccf5e');
+  const perRow = zone ? Math.ceil(ids.length / 2) : 8;
+  const rows = [];
+  for (let i = 0; i < ids.length; i += perRow) rows.push(ids.slice(i, i + perRow));
+  const gap = stage === 2 ? 10.5 : 8.6;
   rows.forEach((row, ri) => {
     row.forEach((id, i) => {
-      const x = (i - (row.length - 1) / 2) * 8.2;
-      place(ctx, id, x, ri * 11, x * 0.02, { fs: 14, scale: ctx.models[id].meta.scale });
+      const x = (i - (row.length - 1) / 2) * gap;
+      place(ctx, key(id), x, ri * (gap + 3), x * 0.02, { fs: 14, scale: ctx.models[key(id)].meta.scale });
     });
   });
+  const depth = (rows.length - 1) * (gap + 3);
+  const width = perRow * gap;
   ctx.camera.fov = 42; ctx.camera.updateProjectionMatrix();
-  ctx.camera.position.set(0, 18, -30);
-  ctx.camera.lookAt(0, 2.5, 11);
+  ctx.camera.position.set(0, 10 + width * 0.25, -width * 0.62 - 6);
+  ctx.camera.lookAt(0, 2.5, depth * 0.45);
 }
 
 // one creature, close up
