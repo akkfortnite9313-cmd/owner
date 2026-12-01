@@ -1,5 +1,6 @@
 -- Builds the map: terrain, decoration (from WorldData, designed in tools/design_world.py),
--- ranch plots, zone arches, gates, signpost, ambient particle volumes, lighting.
+-- ranch plots (layout + per-variant decoration from WorldData.Plots / PlotProps), zone arches, gates,
+-- signpost, life markers (workspace.Map.Life), ambient particle volumes, lighting.
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -9,8 +10,6 @@ local WorldData = require(script.Parent.WorldData)
 local WorldBuilder = {}
 
 local PLOT_SIZE = 50
-local PLOT_X = { -90, -30, 30, 90 }
-local PLOT_ROWS = { -40, -110 }
 local SLOT_COLS = { -15, -7.5, 0, 7.5, 15 }
 local SLOT_ROWS = { 16, 7, -2, -11 }
 local MAX_SLOTS = 20
@@ -28,6 +27,10 @@ local SOLID_ROUND = { rock = true, sandrock = true, darkrock = true, icerock = t
 -- every part of these collides (thin poles, rails, bridge deck and ramps). Not candylamp: its hook and
 -- lantern hang over the path edge at head height, so only its (big) pole collides.
 local ALL_SOLID = { fence = true, barn = true, lamp = true, bridge = true, well = true, railfence = true }
+-- per-part flags from WorldData (bit values): always collides / never collides
+local FLAG_SOLID, FLAG_GHOST = 8, 4
+-- decorative parts smaller than this cast no shadow (cheaper on phones)
+local SHADOW_MIN = 1.5
 
 local function hex(h: string): Color3
 	return Color3.fromHex(h)
@@ -124,6 +127,26 @@ end
 ----------------------------------------------------------------------
 -- Terrain
 ----------------------------------------------------------------------
+-- stamps discs of radius r (top at topY, depth deep) every ~2 studs along a polyline { x1, z1, x2, z2, ... }
+-- (village lanes, the brook)
+local function stampPath(terrain: Terrain, r: number, topY: number, depth: number, mat: Enum.Material, pts: { number })
+	local y = topY - depth / 2
+	local fills = 0
+	for i = 1, #pts - 3, 2 do
+		local x1, z1, x2, z2 = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+		local len = math.sqrt((x2 - x1) ^ 2 + (z2 - z1) ^ 2)
+		local n = math.max(1, math.ceil(len / 2))
+		for k = (i == 1) and 0 or 1, n do
+			local t = k / n
+			terrain:FillCylinder(CFrame.new(x1 + (x2 - x1) * t, y, z1 + (z2 - z1) * t), depth, r, mat)
+			fills += 1
+			if fills % 200 == 0 then
+				task.wait()
+			end
+		end
+	end
+end
+
 local function buildTerrain()
 	local terrain = workspace.Terrain
 	for mat, color in WorldData.TerrainColors do
@@ -132,6 +155,20 @@ local function buildTerrain()
 		end)
 		if not ok then
 			warn("[World] cannot color terrain material " .. mat)
+		end
+	end
+	-- cartoony bright ponds / brook
+	local water = WorldData.Water
+	if water then
+		local ok = pcall(function()
+			terrain.WaterColor = hex(water.Color)
+			terrain.WaterTransparency = water.Transparency
+			terrain.WaterReflectance = water.Reflectance
+			terrain.WaterWaveSize = water.WaveSize
+			terrain.WaterWaveSpeed = water.WaveSpeed
+		end)
+		if not ok then
+			warn("[World] cannot set the terrain water look")
 		end
 	end
 	local failed, firstErr = 0, nil
@@ -144,10 +181,18 @@ local function buildTerrain()
 			local kind = op[1]
 			if kind == "block" then
 				terrain:FillBlock(CFrame.new(op[2], op[3], op[4]), Vector3.new(op[5], op[6], op[7]), Enum.Material[op[8]])
+			elseif kind == "rblock" then
+				terrain:FillBlock(
+					CFrame.new(op[2], op[3], op[4]) * CFrame.Angles(0, math.rad(op[8]), 0),
+					Vector3.new(op[5], op[6], op[7]),
+					Enum.Material[op[9]]
+				)
 			elseif kind == "ball" then
 				terrain:FillBall(Vector3.new(op[2], op[3], op[4]), op[5], Enum.Material[op[6]])
 			elseif kind == "cyl" then
 				terrain:FillCylinder(CFrame.new(op[2], op[3], op[4]), op[5], op[6], Enum.Material[op[7]])
+			elseif kind == "path" then
+				stampPath(terrain, op[2], op[3], op[4], Enum.Material[op[5]], op[6])
 			end
 		end)
 		if not ok then
@@ -195,10 +240,17 @@ local function buildTemplate(name: string, data: any): Model
 		if ALL_SOLID[prefix] then
 			inst.CanCollide = true
 		end
+		local flags = p[15] or 0
+		if bit32.band(flags, FLAG_SOLID) ~= 0 then
+			inst.CanCollide = true
+		elseif bit32.band(flags, FLAG_GHOST) ~= 0 then
+			inst.CanCollide = false
+		end
 		inst.CanQuery = false
 		inst.CanTouch = false
-		-- fully transparent parts are collision helpers (e.g. inside the igloo dome)
-		inst.CastShadow = not isCloud and p[14] ~= "Neon" and p[16] < 0.99
+		-- fully transparent parts are collision helpers (e.g. inside the igloo dome); small bits cast no shadow
+		local maxDim = math.max(inst.Size.X, inst.Size.Y, inst.Size.Z)
+		inst.CastShadow = not isCloud and p[14] ~= "Neon" and p[16] < 0.99 and maxDim >= SHADOW_MIN
 		if kind == "E" then
 			local mesh = Instance.new("SpecialMesh")
 			mesh.MeshType = Enum.MeshType.Sphere
@@ -232,6 +284,20 @@ local function buildTemplate(name: string, data: any): Model
 			e.Size = NumberSequence.new(0.6, 0)
 			e.Color = ColorSequence.new(Color3.fromRGB(255, 200, 60), Color3.fromRGB(255, 60, 10))
 			e.Parent = neonPart
+		elseif fx == "fountain" and neonPart then
+			-- village fountain: droplets spray up from the spout and fall back into the bowls
+			local e = Instance.new("ParticleEmitter")
+			e.Rate = 26
+			e.Lifetime = NumberRange.new(0.9, 1.2)
+			e.Speed = NumberRange.new(7, 9)
+			e.SpreadAngle = Vector2.new(16, 16)
+			e.Acceleration = Vector3.new(0, -22, 0)
+			e.LightEmission = 0.3
+			e.LightInfluence = 0.7
+			e.Size = NumberSequence.new(0.32, 0.12)
+			e.Transparency = NumberSequence.new(0.15, 0.6)
+			e.Color = ColorSequence.new(Color3.fromRGB(200, 240, 255), Color3.fromRGB(120, 205, 255))
+			e.Parent = neonPart
 		elseif fx == "geyser" and neonPart then
 			local l = Instance.new("PointLight")
 			l.Color = Color3.fromRGB(255, 110, 30)
@@ -248,6 +314,31 @@ local function buildTemplate(name: string, data: any): Model
 			e.Size = NumberSequence.new(0.5, 0.1)
 			e.Color = ColorSequence.new(Color3.fromRGB(255, 220, 80), Color3.fromRGB(255, 70, 15))
 			e.Parent = neonPart
+		elseif fx == "glow" and neonPart then
+			-- big crystal clusters, giant mushrooms, aurora ice: a soft light in the colour of the first Neon part
+			local l = Instance.new("PointLight")
+			l.Color = neonPart.Color
+			l.Range = 16
+			l.Brightness = 1.3
+			l.Shadows = false
+			l.Parent = neonPart
+		elseif fx == "steam" and neonPart then
+			-- volcano steam vent: soft white puffs rising from the glowing throat (the Neon part is unrotated)
+			local e = Instance.new("ParticleEmitter")
+			e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+			e.Rate = 5
+			e.Lifetime = NumberRange.new(2.2, 3.4)
+			e.Speed = NumberRange.new(3, 5)
+			e.SpreadAngle = Vector2.new(10, 10)
+			e.Acceleration = Vector3.new(0.6, 0.8, 0)
+			e.LightEmission = 0.1
+			e.LightInfluence = 0.8
+			e.Size = NumberSequence.new(1.2, 4.5)
+			e.Transparency = NumberSequence.new(0.35, 1)
+			e.Color = ColorSequence.new(Color3.fromRGB(245, 240, 255))
+			e.Rotation = NumberRange.new(0, 360)
+			e.RotSpeed = NumberRange.new(-25, 25)
+			e.Parent = neonPart
 		end
 	end
 	model.WorldPivot = CFrame.new()
@@ -255,7 +346,9 @@ local function buildTemplate(name: string, data: any): Model
 end
 
 local scaleWarned = false
-local function placeProp(template: Model, parent: Instance, cf: CFrame, scale: number)
+-- attrs: optional { Spin = deg/s, SpinAxis = "X"|"Y"|"Z" } or { Sway = deg } - the client animates such models
+-- around their pivot (the template origin: blade hub, wheel axle, vane pin, trunk base)
+local function placeProp(template: Model, parent: Instance, cf: CFrame, scale: number, attrs: { [string]: any }?)
 	local m = template:Clone()
 	if math.abs(scale - 1) > 0.01 then
 		local ok, err = pcall(m.ScaleTo, m, scale)
@@ -265,6 +358,11 @@ local function placeProp(template: Model, parent: Instance, cf: CFrame, scale: n
 		end
 	end
 	m:PivotTo(cf)
+	if attrs then
+		for k, v in attrs do
+			m:SetAttribute(k, v)
+		end
+	end
 	m.Parent = parent
 	return m
 end
@@ -529,6 +627,142 @@ local function buildAmbient(map: Instance)
 end
 
 ----------------------------------------------------------------------
+-- Ranch plot: 50x50 lawn + curb, 5x4 pads, owner sign at the front (local +Z), per-variant fence, barn and
+-- yard props in the 12-stud strip behind the lawn. Everything is placed through the plot's CFrame.
+----------------------------------------------------------------------
+local function buildPlot(parent: Instance, index: number, pd: { any }, templates: { [string]: Model })
+	local center = Vector3.new(pd[1], 0, pd[2])
+	local yaw = math.rad(pd[3])
+	local variant = pd[4]
+	local frame = CFrame.new(center) * CFrame.Angles(0, yaw, 0)
+	local function at(x: number, y: number, z: number): CFrame
+		return frame * CFrame.new(x, y, z)
+	end
+
+	local folder = Instance.new("Model")
+	folder.Name = "Plot" .. index
+	folder:SetAttribute("Yaw", yaw)
+	folder:SetAttribute("Variant", variant)
+
+	local base = part({
+		Name = "Base",
+		Size = Vector3.new(PLOT_SIZE, 1.2, PLOT_SIZE),
+		CFrame = frame,
+		Color = Color3.fromRGB(128, 214, 92),
+		Material = Enum.Material.Grass,
+	}, folder)
+	folder.PrimaryPart = base
+	-- stone curb
+	local stone = Color3.fromRGB(165, 165, 175)
+	for _, e in { { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } } do
+		local alongX = e[1] == 0
+		part({
+			Size = alongX and Vector3.new(PLOT_SIZE + 1, 1.5, 1) or Vector3.new(1, 1.5, PLOT_SIZE + 1),
+			CFrame = at(e[1] * (PLOT_SIZE / 2), 0.15, e[2] * (PLOT_SIZE / 2)),
+			Color = stone,
+			Material = Enum.Material.Cobblestone,
+		}, folder)
+	end
+	-- decoration: fence, barn, yard props (by variant)
+	for _, pl in (WorldData.PlotProps[variant] or {}) do
+		local t = templates[pl[1]]
+		if t then
+			placeProp(t, folder, at(pl[2], pl[3], pl[4]) * CFrame.Angles(0, math.rad(pl[5]), 0), pl[6], pl[7])
+		end
+	end
+
+	-- owner sign at the front edge, facing out of the gate (+Z); frame in the farm's colour
+	local wood = Color3.fromRGB(122, 80, 48)
+	local accent = WorldData.PlotColors[variant] and hex(WorldData.PlotColors[variant]) or Color3.fromRGB(110, 70, 40)
+	for _, sx in { -9, 9 } do
+		part({ Size = Vector3.new(0.8, 7, 0.8), CFrame = at(sx, 3.5 + PLOT_TOP, 26.2), Color = wood, Material = Enum.Material.Wood }, folder)
+	end
+	local sign = part({ Name = "Sign", Size = Vector3.new(19, 3.6, 0.5), CFrame = at(0, 6 + PLOT_TOP, 26.2), Color = Color3.fromRGB(240, 205, 140), Material = Enum.Material.WoodPlanks }, folder)
+	part({ Size = Vector3.new(19.8, 4.4, 0.3), CFrame = at(0, 6 + PLOT_TOP, 26.0), Color = accent, Material = Enum.Material.WoodPlanks }, folder)
+	textOn(sign, Enum.NormalId.Back, "Empty Ranch", Color3.fromRGB(255, 250, 235))
+	textOn(sign, Enum.NormalId.Front, "Empty Ranch", Color3.fromRGB(255, 250, 235))
+
+	-- slot podiums
+	local pads = {}
+	local padsFolder = Instance.new("Folder")
+	padsFolder.Name = "Pads"
+	padsFolder.Parent = folder
+	local n = 0
+	for _, sz in SLOT_ROWS do
+		for _, sx in SLOT_COLS do
+			n += 1
+			if n > MAX_SLOTS then
+				break
+			end
+			part({
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.7, 5.6, 5.6),
+				CFrame = at(sx, PLOT_TOP + 0.35, sz) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = Color3.fromRGB(235, 232, 225),
+				Material = Enum.Material.Marble,
+			}, padsFolder)
+			local pad = part({
+				Name = "Pad" .. n,
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.16, 4.8, 4.8),
+				CFrame = at(sx, PLOT_TOP + 0.74, sz) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = Color3.fromRGB(150, 150, 150),
+				Material = Enum.Material.SmoothPlastic,
+				CanCollide = false,
+			}, padsFolder)
+			pad:SetAttribute("Yaw", yaw)
+			table.insert(pads, pad)
+		end
+	end
+
+	local creatureFolder = Instance.new("Folder")
+	creatureFolder.Name = "Brainrots"
+	creatureFolder.Parent = folder
+	folder.Parent = parent
+
+	-- spawn: standing on the lane just outside the gate, looking out of it (toward the square and the arch)
+	local spawnPos = frame:PointToWorldSpace(Vector3.new(0, 4, 31))
+	return {
+		Index = index,
+		Center = center,
+		Size = PLOT_SIZE,
+		CFrame = frame,
+		Yaw = yaw,
+		Model = folder,
+		Base = base,
+		Sign = sign,
+		Pads = pads,
+		CreatureFolder = creatureFolder,
+		SpawnCFrame = CFrame.lookAt(spawnPos, spawnPos + frame.ZVector),
+		Owner = nil,
+	}
+end
+
+----------------------------------------------------------------------
+-- Life markers: invisible 1x1x1 parts with Kind / Radius / Count attributes (see WorldData.Life)
+----------------------------------------------------------------------
+local function buildLife(map: Instance)
+	local folder = Instance.new("Folder")
+	folder.Name = "Life"
+	folder.Parent = map
+	for i, lf in WorldData.Life or {} do
+		local m = part({
+			Name = lf[1] .. i,
+			Size = Vector3.new(1, 1, 1),
+			Position = Vector3.new(lf[2], lf[3], lf[4]),
+			Transparency = 1,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			CastShadow = false,
+		}, folder)
+		m:SetAttribute("Kind", lf[1])
+		m:SetAttribute("Radius", lf[5])
+		m:SetAttribute("Count", lf[6])
+	end
+end
+
+----------------------------------------------------------------------
 -- Build
 ----------------------------------------------------------------------
 function WorldBuilder.Build()
@@ -565,7 +799,7 @@ function WorldBuilder.Build()
 	for i, pl in WorldData.Place do
 		local t = templates[pl[1]]
 		if t then
-			local ok = pcall(placeProp, t, deco, CFrame.new(pl[2], pl[3], pl[4]) * CFrame.Angles(0, math.rad(pl[5]), 0), pl[6])
+			local ok = pcall(placeProp, t, deco, CFrame.new(pl[2], pl[3], pl[4]) * CFrame.Angles(0, math.rad(pl[5]), 0), pl[6], pl[7])
 			if not ok then
 				placeFailed += 1
 			end
@@ -578,10 +812,13 @@ function WorldBuilder.Build()
 		warn("[World] " .. placeFailed .. " decoration props failed to place")
 	end
 
+	-- spawn pad on the village square, facing +Z: a new player looks through the meadow arch
+	local ranch = WorldData.Ranch
+	local spawnAt = ranch.Spawn
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Anchored = true
 	spawn.Size = Vector3.new(10, 1, 10)
-	spawn.Position = Vector3.new(0, 0.5, -75)
+	spawn.CFrame = CFrame.new(spawnAt[1], spawnAt[2], spawnAt[3]) * CFrame.Angles(0, math.pi, 0)
 	spawn.Duration = 0
 	spawn.Transparency = 1
 	spawn.CanCollide = false
@@ -658,121 +895,54 @@ function WorldBuilder.Build()
 	-- ambient particles (butterflies, dust, embers, haze, snow, volcano plume)
 	buildAmbient(map)
 
-	-- invisible walls
+	-- invisible walls: zone sides at x = +-(MapHalfWidth + 1) from the meadow arch on; the wider ranch has its own
+	-- sides, a south wall and two shoulder walls along z = ZMax that close it where it is wider than the meadow
 	local zMax = Config.Zones[#Config.Zones].ZMax
-	local baseZMin = -150
+	local zoneZMin = ranch.ZMax
 	local walls = Instance.new("Folder")
 	walls.Name = "Walls"
 	walls.Parent = map
-	local totalLen = zMax - baseZMin
-	local midZ = (zMax + baseZMin) / 2
-	for _, x in { -w - 1, w + 1 } do
-		part({ Size = Vector3.new(2, 120, totalLen), Position = Vector3.new(x, 50, midZ), Transparency = 1, CastShadow = false }, walls)
+	local function wall(size: Vector3, pos: Vector3)
+		part({ Size = size, Position = pos, Transparency = 1, CastShadow = false, CanQuery = false, CanTouch = false }, walls)
 	end
-	for _, z in { baseZMin - 1, zMax + 1 } do
-		part({ Size = Vector3.new(w * 2 + 4, 120, 2), Position = Vector3.new(0, 50, z), Transparency = 1, CastShadow = false }, walls)
+	for _, x in { -w - 1, w + 1 } do
+		wall(Vector3.new(2, 120, zMax - zoneZMin + 2), Vector3.new(x, 50, (zMax + zoneZMin) / 2))
+	end
+	wall(Vector3.new(w * 2 + 4, 120, 2), Vector3.new(0, 50, zMax + 1))
+	local rx0, rx1, rz0, rz1 = ranch.XMin - 1, ranch.XMax + 1, ranch.ZMin - 1, ranch.ZMax
+	for _, x in { rx0, rx1 } do
+		wall(Vector3.new(2, 120, rz1 - rz0 + 2), Vector3.new(x, 50, (rz0 + rz1) / 2))
+	end
+	wall(Vector3.new(rx1 - rx0 + 2, 120, 2), Vector3.new((rx0 + rx1) / 2, 50, rz0))
+	for _, sd in { -1, 1 } do
+		local inner, outer = w + 1, ranch.XMax + 1
+		wall(Vector3.new(outer - inner + 2, 120, 2), Vector3.new(sd * (inner + outer) / 2, 50, rz1 + 1))
 	end
 
-	-- ranch plots
+	-- ranch plots: layout from WorldData.Plots, each built in its own frame (local +Z = gate / owner sign)
 	local plotsFolder = Instance.new("Folder")
 	plotsFolder.Name = "Plots"
 	plotsFolder.Parent = map
 	local plots = {}
-	local index = 0
-	local stone = Color3.fromRGB(165, 165, 175)
-	for _, rz in PLOT_ROWS do
-		for _, rx in PLOT_X do
-			index += 1
-			local center = Vector3.new(rx, 0, rz)
-			local folder = Instance.new("Model")
-			folder.Name = "Plot" .. index
-			folder.Parent = plotsFolder
-
-			local base = part({
-				Name = "Base",
-				Size = Vector3.new(PLOT_SIZE, 1.2, PLOT_SIZE),
-				Position = center,
-				Color = Color3.fromRGB(128, 214, 92),
-				Material = Enum.Material.Grass,
-			}, folder)
-			-- stone curb
-			for _, e in { { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } } do
-				local alongX = e[1] == 0
-				part({
-					Size = alongX and Vector3.new(PLOT_SIZE + 1, 1.5, 1) or Vector3.new(1, 1.5, PLOT_SIZE + 1),
-					Position = center + Vector3.new(e[1] * (PLOT_SIZE / 2), 0.15, e[2] * (PLOT_SIZE / 2)),
-					Color = stone,
-					Material = Enum.Material.Cobblestone,
-				}, folder)
+	for index, pd in WorldData.Plots do
+		local ok, res = pcall(buildPlot, plotsFolder, index, pd, templates)
+		if ok then
+			table.insert(plots, res)
+		else
+			-- the plot contract needs all 8: retry without decoration rather than lose a ranch
+			warn("[World] plot " .. index .. " decoration failed: " .. tostring(res))
+			local folder = plotsFolder:FindFirstChild("Plot" .. index)
+			if folder then
+				folder:Destroy()
 			end
-			-- decoration: fences + barn
-			for _, pl in WorldData.PlotProps do
-				local t = templates[pl[1]]
-				if t then
-					placeProp(t, folder, CFrame.new(center + Vector3.new(pl[2], pl[3], pl[4])) * CFrame.Angles(0, math.rad(pl[5]), 0), pl[6])
-				end
-			end
-
-			-- owner sign at the front edge, facing the path (+Z)
-			local wood = Color3.fromRGB(122, 80, 48)
-			for _, sx in { -9, 9 } do
-				part({ Size = Vector3.new(0.8, 7, 0.8), Position = center + Vector3.new(sx, 3.5 + PLOT_TOP, 26.2), Color = wood, Material = Enum.Material.Wood }, folder)
-			end
-			local sign = part({ Name = "Sign", Size = Vector3.new(19, 3.6, 0.5), Position = center + Vector3.new(0, 6 + PLOT_TOP, 26.2), Color = Color3.fromRGB(240, 205, 140), Material = Enum.Material.WoodPlanks }, folder)
-			part({ Size = Vector3.new(19.6, 4.2, 0.3), Position = center + Vector3.new(0, 6 + PLOT_TOP, 26.0), Color = Color3.fromRGB(110, 70, 40), Material = Enum.Material.Wood }, folder)
-			textOn(sign, Enum.NormalId.Back, "Empty Ranch", Color3.fromRGB(255, 250, 235))
-			textOn(sign, Enum.NormalId.Front, "Empty Ranch", Color3.fromRGB(255, 250, 235))
-
-			-- slot podiums
-			local pads = {}
-			local padsFolder = Instance.new("Folder")
-			padsFolder.Name = "Pads"
-			padsFolder.Parent = folder
-			local n = 0
-			for _, sz in SLOT_ROWS do
-				for _, sx in SLOT_COLS do
-					n += 1
-					if n > MAX_SLOTS then
-						break
-					end
-					local pos = center + Vector3.new(sx, PLOT_TOP, sz)
-					part({
-						Shape = Enum.PartType.Cylinder,
-						Size = Vector3.new(0.7, 5.6, 5.6),
-						CFrame = CFrame.new(pos + Vector3.new(0, 0.35, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-						Color = Color3.fromRGB(235, 232, 225),
-						Material = Enum.Material.Marble,
-					}, padsFolder)
-					local pad = part({
-						Name = "Pad" .. n,
-						Shape = Enum.PartType.Cylinder,
-						Size = Vector3.new(0.16, 4.8, 4.8),
-						CFrame = CFrame.new(pos + Vector3.new(0, 0.74, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-						Color = Color3.fromRGB(150, 150, 150),
-						Material = Enum.Material.SmoothPlastic,
-						CanCollide = false,
-					}, padsFolder)
-					table.insert(pads, pad)
-				end
-			end
-
-			local creatureFolder = Instance.new("Folder")
-			creatureFolder.Name = "Brainrots"
-			creatureFolder.Parent = folder
-
-			table.insert(plots, {
-				Index = index,
-				Center = center,
-				Size = PLOT_SIZE,
-				Model = folder,
-				Base = base,
-				Sign = sign,
-				Pads = pads,
-				CreatureFolder = creatureFolder,
-				SpawnCFrame = CFrame.lookAt(center + Vector3.new(0, 4, 20), center + Vector3.new(0, 4, 60)),
-				Owner = nil,
-			})
+			table.insert(plots, buildPlot(plotsFolder, index, pd, {}))
 		end
+	end
+
+	-- ambient life markers (the client spawns butterflies, ducks, chickens ... around them)
+	local okLife, errLife = pcall(buildLife, map)
+	if not okLife then
+		warn("[World] life markers failed: " .. tostring(errLife))
 	end
 
 	return {

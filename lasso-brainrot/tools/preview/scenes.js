@@ -138,7 +138,7 @@ function evo(ctx, params) {
   ctx.camera.lookAt(0, maxH * 0.62, 0);
 }
 
-const SCENES = { lineup, hero, evo };
+const SCENES = { lineup, hero, evo, critters: (ctx, params) => import('./critters.js').then((m) => m.critterScene(ctx, params)) };
 
 export async function buildScene(mode, ctx, params) {
   if (mode in SCENES) return SCENES[mode](ctx, params);

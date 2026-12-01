@@ -1,6 +1,8 @@
 // Preview of the map, built from tools/preview/world.json (same data as src/server/WorldData.luau)
-// plus the functional pieces from WorldBuilder.luau (plots, podiums, arches, gates) mirrored by hand.
+// plus the functional pieces from WorldBuilder.luau (arches, gates, signpost; plot lawns/pads/signs follow the
+// plot list in world.json the same way WorldBuilder builds them).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildParts, material, P } from './prims.js';
 import { place, tagHtml, RARITY } from './scenes.js';
 
@@ -26,8 +28,17 @@ const PREVIEW_TERRAIN = {
   Rock: { color: '#7c8597', env: 0.7 },
 };
 const terrainMats = {};
+let waterColor = '#3fbcff';
 function terrainMaterial(matName, tc) {
   if (matName === 'CrackedLava') return material(hex(tc[matName] || '#ff7a1a'), 'Neon', 0);
+  if (matName === 'Water') {
+    if (!terrainMats.Water) {
+      terrainMats.Water = new THREE.MeshStandardMaterial({ color: new THREE.Color(waterColor).convertSRGBToLinear(),
+        roughness: 0.3, metalness: 0.05, transparent: true, opacity: 0.9, envMapIntensity: 0.9 });
+      // rough enough that a brook seen at a grazing angle (overview) does not flare into a white streak in the bloom
+    }
+    return terrainMats.Water;
+  }
   if (terrainMats[matName]) return terrainMats[matName];
   const o = PREVIEW_TERRAIN[matName] || {};
   const rgb = o.color ? [1, 3, 5].map(i => parseInt(o.color.slice(i, i + 2), 16)) : hex(tc[matName] || '#888888');
@@ -86,17 +97,79 @@ function ballChain(ops, i) {
   return out;
 }
 
+// a flat terrain layer drawn over the floor: a copy of the material pushed toward the camera in depth, so stacked
+// layers (lanes under the square, water over the sand) keep their order without lifting them visibly
+function layerMaterial(mat, rank) {
+  const m = mat.clone();
+  m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4 * (rank + 1);
+  return m;
+}
+
+// lanes / brook: discs of radius r stamped along the polyline, merged into one flat mesh (like stampPath in game)
+// discs beyond the side walls lie under the outer hills: in game they carve the hillside, here the flat ribbon would
+// show through the hills from far away (layer polygon offset), so they are left out
+const insideWalls = (x, z) => Math.abs(x) <= (z < 10 ? 172 : 122) + 1;
+function pathMesh(r, pts, y, mat) {
+  const geos = [];
+  const disc = new THREE.CircleGeometry(r, 20); disc.rotateX(-Math.PI / 2);
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const [x1, z1, x2, z2] = [pts[i], pts[i + 1], pts[i + 2], pts[i + 3]];
+    const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / 1.5));
+    for (let k = i === 0 ? 0 : 1; k <= n; k++) {
+      const x = x1 + (x2 - x1) * k / n, z = z1 + (z2 - z1) * k / n;
+      if (!insideWalls(x, z)) continue;
+      const g = disc.clone(); g.translate(x, y, z); geos.push(g);
+    }
+  }
+  if (!geos.length) return new THREE.Group();
+  const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 function terrain(ctx, world) {
   const tc = world.terrainColors;
-  let nBlock = 0, chainSkip = 0;
+  if (world.water) waterColor = world.water.Color;
+  let nBlock = 0, nLayer = 0, chainSkip = 0;
+  // first op of the v4 village terrain (grass patches, lanes, square, water): flat layers from there on are ordered
+  // by polygon offset
+  const firstPath = world.layerStart ?? world.terrain.findIndex(o => o[0] === 'path');
+  // flat layers get a small fixed rank per material, in the order the game paints them (patches, then lanes / soil,
+  // cobbles, lava, sand banks, water). One rank per layer made the offset so large that far-away water drew over hills.
+  const ZRANK = { LeafyGrass: 1, Asphalt: 1, Salt: 1, Glacier: 1, Ground: 2, Mud: 2, Cobblestone: 3, CrackedLava: 3, Sand: 4, Water: 6 };
+  const nextLayer = (i, matName) => { nLayer++; return ZRANK[matName] ?? 2; };
   world.terrain.forEach((op, i) => {
-    // flat ground layers share y = 0 with the floor: lift them a hair so they don't z-fight
-    const flat = op[0] === 'block' || (op[0] === 'cyl' && Math.abs(op[2] + op[4] / 2) < 0.01);
-    const lift = flat ? 0.02 + (nBlock++) * 0.012 : 0;
-    let mesh;
-    const matName = op[op.length - 1];
+    const matName = op[0] === 'path' ? op[4] : op[op.length - 1];
     if (matName === 'Air') return;
-    const mat = terrainMaterial(matName, tc);
+    // v4 village layers: lanes, brook, farmyard dirt, ponds. Buried fills (pond / brook beds) are not drawn;
+    // water is drawn flush with the ground (the preview floor is one box, it cannot be carved)
+    const water = matName === 'Water';
+    if (op[0] === 'path') {
+      const [, r, top] = op;
+      if (top < -0.01 && !water) return;
+      if (!op[5].length) return;
+      ctx.scene.add(pathMesh(r, op[5], 0.03, layerMaterial(terrainMaterial(matName, tc), nextLayer(i, matName))));
+      return;
+    }
+    if (op[0] === 'rblock') {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(op[4], 0.1, op[6]), layerMaterial(terrainMaterial(matName, tc), nextLayer(i, matName)));
+      m.position.set(op[1], 0.0, op[3]); m.rotation.y = op[7] * D2R; m.receiveShadow = true; ctx.scene.add(m);
+      return;
+    }
+    if (op[0] === 'cyl' && (water || (op[2] + op[4] / 2 < -0.01 && op[2] + op[4] / 2 > -6 && op[5] < 30))) {
+      if (!water) return;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(op[5], op[5], 0.1, 48), layerMaterial(terrainMaterial(matName, tc), nextLayer(i, matName)));
+      m.position.set(op[1], 0.0, op[3]); m.receiveShadow = true; ctx.scene.add(m);
+      return;
+    }
+    // flat ground layers share y = 0 with the floor: lift them a hair so they don't z-fight (the v4 village layers,
+    // after the first path op, keep their order through polygon offset instead)
+    const flat = op[0] === 'block' || (op[0] === 'cyl' && Math.abs(op[2] + op[4] / 2) < 0.01);
+    const v4layer = flat && op[0] === 'cyl' && firstPath >= 0 && i >= firstPath;
+    const lift = v4layer ? 0.03 : flat ? 0.02 + (nBlock++) * 0.012 : 0;
+    let mesh;
+    let mat = terrainMaterial(matName, tc);
+    if (v4layer) mat = layerMaterial(mat, nextLayer(i, matName));
     if (op[0] === 'block') {
       mesh = new THREE.Mesh(new THREE.BoxGeometry(op[4], op[5], op[6]), mat);
       mesh.position.set(op[1], op[2] + lift, op[3]);
@@ -143,15 +216,26 @@ function prop(ctx, world, name, x, y, z, yaw, scale, parent) {
   const g = buildParts(visibleParts[name], scale);
   g.position.set(x, y, z);
   g.rotation.y = yaw * D2R;
-  const lit = t.fx.find(f => f === 'lamp' || f === 'lava' || f === 'geyser');
+  const lit = t.fx.find(f => f === 'lamp' || f === 'lava' || f === 'geyser' || f === 'glow');
+  // the game puts lights and emitters on the first Neon part
+  const neon = t.parts.find(p => p.m === 'Neon');
   if (lit) {
-    // the game puts the light on the first Neon part
-    const neon = t.parts.find(p => p.m === 'Neon');
     const warm = lit === 'lamp';
-    const l = new THREE.PointLight(warm ? 0xffd696 : 0xff7a20, 12, (warm ? 22 : 18) * scale, 2);
+    const col = lit === 'glow' && neon ? new THREE.Color(`rgb(${neon.c[0]},${neon.c[1]},${neon.c[2]})`) : (warm ? 0xffd696 : 0xff7a20);
+    const l = new THREE.PointLight(col, lit === 'glow' ? 9 : 12, (warm ? 22 : lit === 'glow' ? 16 : 18) * scale, 2);
     if (neon) l.position.set(neon.p[0] * scale, neon.p[1] * scale, neon.p[2] * scale);
     else l.position.set(0, 6.9 * scale, 0);
     g.add(l);
+  }
+  if (t.fx.includes('steam') && neon) {
+    // stand-in for the steam ParticleEmitter: a few soft puffs rising and widening
+    for (let k = 0; k < 5; k++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.6 + k * 0.7, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xf4f0ff, transparent: true, opacity: 0.22 - k * 0.035, depthWrite: false, roughness: 1 }));
+      puff.position.set(neon.p[0] * scale + k * 0.5, (neon.p[1] + 0.8 + k * 2.1) * scale, neon.p[2] * scale);
+      puff.scale.y = 0.8;
+      g.add(puff);
+    }
   }
   (parent || ctx.scene).add(g);
   return g;
@@ -180,35 +264,45 @@ function vcyl(ctx, h, d, pos, color, matName = 'SmoothPlastic', tr = 0) {
   m.position.set(...pos); m.castShadow = true; m.receiveShadow = true; ctx.scene.add(m); return m;
 }
 
+// ranch plots: the same list WorldBuilder reads (world.json "plots": x, z, yaw, variant), each built in its own
+// frame (local +Z = gate / owner sign) like buildPlot() in WorldBuilder.luau. Returns, per plot, the pad tops in
+// world space and the plot yaw (radians), so scenes can stand brainrots on them facing the gate.
 function plots(ctx, world, owner) {
   const SLOT_COLS = [-15, -7.5, 0, 7.5, 15], SLOT_ROWS = [16, 7, -2, -11];
   const out = [];
-  world.plots.forEach(([px, pz], i) => {
-    box(ctx, [50, 1.2, 50], [px, 0, pz], '#80d65c', 'Grass');
+  world.plots.forEach((pd, i) => {
+    const g = new THREE.Group();
+    g.position.set(pd.x, 0, pd.z); g.rotation.y = pd.yaw * D2R; ctx.scene.add(g);
+    const add = (m) => { g.add(m); return m; };
+    const lbox = (size, pos, color, matName, opts) => { const m = box(ctx, size, pos, color, matName, opts); ctx.scene.remove(m); return add(m); };
+    const lcyl = (h, d, pos, color, matName, tr) => { const m = vcyl(ctx, h, d, pos, color, matName, tr); ctx.scene.remove(m); return add(m); };
+    lbox([50, 1.2, 50], [0, 0, 0], '#80d65c', 'Grass');
     for (const [ex, ez] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
       const alongX = ex === 0;
-      box(ctx, alongX ? [51, 1.5, 1] : [1, 1.5, 51], [px + ex * 25, 0.15, pz + ez * 25], '#a5a5af', 'Cobblestone');
+      lbox(alongX ? [51, 1.5, 1] : [1, 1.5, 51], [ex * 25, 0.15, ez * 25], '#a5a5af', 'Cobblestone');
     }
-    for (const pl of world.plotProps) prop(ctx, world, pl[0], px + pl[1], pl[2], pz + pl[3], pl[4], pl[5]);
-    for (const sx of [-9, 9]) box(ctx, [0.8, 7, 0.8], [px + sx, 4.1, pz + 26.2], '#7a5030', 'Wood');
-    box(ctx, [19.6, 4.2, 0.3], [px, 6.6, pz + 26.0], '#6e4628', 'Wood');
+    for (const pl of world.plotProps[pd.variant] || []) prop(ctx, world, pl[0], pl[1], pl[2], pl[3], pl[4], pl[5], g);
+    for (const sx of [-9, 9]) lbox([0.8, 7, 0.8], [sx, 4.1, 26.2], '#7a5030', 'Wood');
+    lbox([19.8, 4.4, 0.3], [0, 6.6, 26.0], (world.plotColors || {})[pd.variant] || '#6e4628', 'WoodPlanks');
     const name = i === 0 ? (owner || 'Empty Ranch') : (i % 3 === 1 ? 'xX_Lasso_Xx\'s Ranch' : 'Empty Ranch');
     const sign = new THREE.Mesh(new THREE.BoxGeometry(19, 3.6, 0.5), [
       material(hex('#f0cd8c'), 'Wood', 0), material(hex('#f0cd8c'), 'Wood', 0), material(hex('#f0cd8c'), 'Wood', 0),
       material(hex('#f0cd8c'), 'Wood', 0),
       new THREE.MeshStandardMaterial({ map: textSprite(name, 760, 144, '#f0cd8c'), roughness: 0.8 }),
       new THREE.MeshStandardMaterial({ map: textSprite(name, 760, 144, '#f0cd8c'), roughness: 0.8 })]);
-    sign.position.set(px, 6.6, pz + 26.2); sign.castShadow = true; ctx.scene.add(sign);
+    sign.position.set(0, 6.6, 26.2); sign.castShadow = true; add(sign);
     const pads = [];
     let n = 0;
     for (const sz of SLOT_ROWS) for (const sx of SLOT_COLS) {
       n++;
-      vcyl(ctx, 0.7, 5.6, [px + sx, 0.6 + 0.35, pz + sz], '#ebe8e1', 'SmoothPlastic');
+      lcyl(0.7, 5.6, [sx, 0.6 + 0.35, sz], '#ebe8e1', 'SmoothPlastic');
       const unlocked = i === 0 ? n <= 12 : n <= 6;
-      vcyl(ctx, 0.16, 4.8, [px + sx, 0.6 + 0.74, pz + sz], unlocked ? '#6effaa' : '#96969e', unlocked ? 'Neon' : 'SmoothPlastic', unlocked ? 0.25 : 0);
-      pads.push([px + sx, 0.6 + 0.82, pz + sz]);
+      lcyl(0.16, 4.8, [sx, 0.6 + 0.74, sz], unlocked ? '#6effaa' : '#96969e', unlocked ? 'Neon' : 'SmoothPlastic', unlocked ? 0.25 : 0);
+      g.updateMatrixWorld(true);
+      const w = new THREE.Vector3(sx, 0.6 + 0.82, sz).applyMatrix4(g.matrixWorld);
+      pads.push([w.x, w.y, w.z]);
     }
-    out.push(pads);
+    out.push({ pads, yaw: pd.yaw * D2R, group: g });
   });
   return out;
 }
@@ -312,12 +406,18 @@ function ambient(ctx, world, onlyNear) {
   }
 }
 
+// ambient critters at the world.json "life" markers (tools/preview/critters.js, if it is there)
+let critterMod = null;
+
 function buildMap(ctx, world, opts = {}) {
   terrain(ctx, world);
   for (const pl of world.place) prop(ctx, world, pl[0], pl[1], pl[2], pl[3], pl[4], pl[5]);
   arches(ctx, world);
   signposts(ctx, world);
   if (opts.ambient !== false) ambient(ctx, world, opts.ambientNear);
+  if (critterMod && opts.critters !== false) {
+    try { critterMod.addCritters(ctx, world); } catch (e) { console.log('preview: critters skipped: ' + e.message); }
+  }
   return plots(ctx, world, opts.owner);
 }
 
@@ -380,27 +480,69 @@ function avatar(ctx, x, z, yaw, shirt = '#3b6fe0') {
 
 export async function buildWorldScene(mode, ctx, params) {
   const world = await (await fetch('./world.json')).json();
+  try { critterMod = await import('./critters.js'); } catch (e) { critterMod = null; }
   ctx.scene.fog = new THREE.Fog(0xcfe6ff, 160, 620);
   ctx.sun.shadow.camera.left = -160; ctx.sun.shadow.camera.right = 160;
   ctx.sun.shadow.camera.top = 160; ctx.sun.shadow.camera.bottom = -160;
   ctx.sun.shadow.camera.updateProjectionMatrix();
 
+  // plot-local point -> world (same frame as WorldBuilder: CFrame.new(x, 0, z) * CFrame.Angles(0, yaw, 0))
+  const plotPoint = (pd, lx, ly, lz) => new THREE.Vector3(lx, ly, lz).applyAxisAngle(new THREE.Vector3(0, 1, 0), pd.yaw * D2R)
+    .add(new THREE.Vector3(pd.x, 0, pd.z));
   if (mode === 'ranch') {
-    ctx.sun.position.set(-40, 140, 20); ctx.sun.target.position.set(-90, 0, -40); ctx.scene.add(ctx.sun.target);
-    const pads = buildMap(ctx, world, { owner: "Your Ranch" });
+    // your ranch (Plot1), seen from the lane outside its gate
+    const pd = world.plots[0];
+    const sunAt = plotPoint(pd, 0, 0, 0);
+    ctx.sun.position.set(sunAt.x + 40, 140, sunAt.z + 60); ctx.sun.target.position.copy(sunAt); ctx.scene.add(ctx.sun.target);
+    ctx.sun.shadow.camera.left = -110; ctx.sun.shadow.camera.right = 110; ctx.sun.shadow.camera.top = 110; ctx.sun.shadow.camera.bottom = -110;
+    ctx.sun.shadow.camera.updateProjectionMatrix();
+    const plotsOut = buildMap(ctx, world, { owner: "Your Ranch" });
     const mine = ['Bonkus', 'PebblePete', 'SirQuackers', 'NoodleMoo', 'Toastoad', 'WobblePug', 'Cactoni', 'Sharkwich', 'LlamaDrama', 'BurritoBandito', 'Chonkadillo', 'PharaohPigeon'];
     const muts = { 2: 'Gold', 9: 'Gold' };
     mine.forEach((id, k) => {
-      const [x, y, z] = pads[0][k];
+      const [x, y, z] = plotsOut[0].pads[k];
       const g = ctx.buildCreature(ctx.models, id, ctx.models[id].meta.scale);
-      g.position.set(x, y + g.userData.height / 2, z); g.rotation.y = Math.PI; ctx.scene.add(g);
+      // Ranch.luau: CFrame.Angles(0, plot.Yaw + math.pi, 0) -> the brainrot looks out of the gate
+      g.position.set(x, y + g.userData.height / 2, z); g.rotation.y = plotsOut[0].yaw + Math.PI; ctx.scene.add(g);
       ctx.tags.push({ obj: g, lift: g.userData.height / 2 + 0.4, html: tagHtml(ctx.models[id].meta, 12, muts[k]) });
     });
-    avatar(ctx, -88, -8, Math.PI * 0.85);
+    const me = plotPoint(pd, -3, 0, 33);
+    avatar(ctx, me.x, me.z, pd.yaw * D2R - 0.25);
     ctx.camera.fov = 50; ctx.camera.updateProjectionMatrix();
-    ctx.camera.position.set(-80, 30, 22);
-    ctx.camera.lookAt(-90, 0, -38);
+    const cam = plotPoint(pd, -16, 27, 60), look = plotPoint(pd, 0, 0, -8);
+    ctx.camera.position.copy(cam); ctx.camera.lookAt(look);
     hud(ctx, { cash: '$48.2K', income: '$612' });
+  } else if (mode === 'village' || mode === 'square' || mode === 'backcountry') {
+    // the ranch village: 'village' = from above the meadow looking over the square to the farms,
+    // 'square' = what a new player sees from the spawn pad, 'backcountry' = from the south-east over the farm loop
+    ctx.sun.position.set(-90, 180, 40); ctx.sun.target.position.set(0, 0, -110); ctx.scene.add(ctx.sun.target);
+    ctx.sun.shadow.camera.left = -200; ctx.sun.shadow.camera.right = 200; ctx.sun.shadow.camera.top = 200; ctx.sun.shadow.camera.bottom = -200;
+    ctx.sun.shadow.camera.far = 700; ctx.sun.shadow.camera.updateProjectionMatrix();
+    mood(ctx, { fog: [0xcfe6ff, 260, 900] });
+    const plotsOut = buildMap(ctx, world, { owner: 'Your Ranch' });
+    // a few brainrots on every farm so the village reads as lived in
+    const pool = ['Bonkus', 'PebblePete', 'SirQuackers', 'NoodleMoo', 'Toastoad', 'WobblePug', 'Breadcat', 'Snailcopter'];
+    plotsOut.forEach((po, pi) => {
+      for (let k = 0; k < (pi === 0 ? 8 : 3 + (pi % 3)); k++) {
+        const id = pool[(pi * 3 + k) % pool.length];
+        if (!ctx.models[id]) continue;
+        const [x, y, z] = po.pads[k];
+        const g = ctx.buildCreature(ctx.models, id, ctx.models[id].meta.scale);
+        g.position.set(x, y + g.userData.height / 2, z); g.rotation.y = po.yaw + Math.PI; ctx.scene.add(g);
+      }
+    });
+    if (mode === 'square') {
+      avatar(ctx, 2, -9, Math.PI * 0.95);
+      ctx.camera.fov = 60; ctx.camera.updateProjectionMatrix();
+      ctx.camera.position.set(0, 7.5, -22); ctx.camera.lookAt(0, 4, 20);
+      hud(ctx, {});
+    } else if (mode === 'backcountry') {
+      ctx.camera.fov = 55; ctx.camera.updateProjectionMatrix();
+      ctx.camera.position.set(150, 70, -265); ctx.camera.lookAt(10, 0, -170);
+    } else {
+      ctx.camera.fov = 55; ctx.camera.updateProjectionMatrix();
+      ctx.camera.position.set(0, 105, 62); ctx.camera.lookAt(0, 0, -95);
+    }
   } else if (mode === 'meadow') {
     ctx.sun.target.position.set(0, 0, 80); ctx.scene.add(ctx.sun.target);
     ctx.sun.position.set(-60, 140, 20);
@@ -422,8 +564,8 @@ export async function buildWorldScene(mode, ctx, params) {
     ctx.camera.lookAt(5, 2, 70);
     hud(ctx, { tug: { name: 'Toastoad', rarity: 'Rare', p: 64 }, toast: '✨ A Gold Pharaoh Pigeon appeared in Desert of Drip!' });
   } else if (mode === 'overview') {
-    ctx.sun.position.set(-160, 320, 200); ctx.sun.target.position.set(0, 0, 330); ctx.scene.add(ctx.sun.target);
-    ctx.sun.shadow.camera.left = -420; ctx.sun.shadow.camera.right = 420; ctx.sun.shadow.camera.top = 620; ctx.sun.shadow.camera.bottom = -620;
+    ctx.sun.position.set(-160, 320, 160); ctx.sun.target.position.set(0, 0, 250); ctx.scene.add(ctx.sun.target);
+    ctx.sun.shadow.camera.left = -420; ctx.sun.shadow.camera.right = 420; ctx.sun.shadow.camera.top = 680; ctx.sun.shadow.camera.bottom = -680;
     ctx.sun.shadow.camera.far = 1400; ctx.sun.shadow.camera.updateProjectionMatrix();
     // seen from high up the void around the map shows the lower sky: a clear blue there (instead of near-white haze)
     // frames the snowfields and mountains so they don't dissolve into the background
@@ -431,9 +573,11 @@ export async function buildWorldScene(mode, ctx, params) {
       hemiGround: 0x7d8f9f, exposure: 0.97 });
     buildMap(ctx, world, { ambient: false });
     softenWhites(ctx.scene, 0.5);
-    ctx.camera.fov = 50; ctx.camera.updateProjectionMatrix();
-    ctx.camera.position.set(330, 380, -330);
-    ctx.camera.lookAt(0, 0, 300);
+    // far camera: a larger near plane keeps the depth precision the flat terrain layers need (flower-field soil, oasis)
+    ctx.camera.fov = 50; ctx.camera.near = 4; ctx.camera.updateProjectionMatrix();
+    // the whole map, ranch village (z -240..10) to Frosty Peaks
+    ctx.camera.position.set(360, 420, -420);
+    ctx.camera.lookAt(-10, 0, 250);
   } else if (mode === 'frosty') {
     const z0 = 560;
     buildMap(ctx, world, { ambientNear: z0 + 80 });
