@@ -29,6 +29,8 @@ local SOLID_ROUND = { rock = true, sandrock = true, darkrock = true, icerock = t
 local ALL_SOLID = { fence = true, barn = true, bridge = true, well = true, railfence = true }
 -- per-part flags from WorldData (bit values): always collides / never collides
 local FLAG_SOLID, FLAG_GHOST = 8, 4
+-- paint flags (ranch upgrade templates, docs/SPEC_v4.md): the part gets attribute Paint = 1 (main colour) or 2 (trim)
+local FLAG_PAINT, FLAG_PAINT2 = 16, 32
 -- decorative parts smaller than this cast no shadow (cheaper on phones)
 local SHADOW_MIN = 1.5
 
@@ -249,6 +251,11 @@ local function buildTemplate(name: string, data: any): Model
 			inst.CanCollide = true
 		elseif bit32.band(flags, FLAG_GHOST) ~= 0 then
 			inst.CanCollide = false
+		end
+		if bit32.band(flags, FLAG_PAINT) ~= 0 then
+			inst:SetAttribute("Paint", 1)
+		elseif bit32.band(flags, FLAG_PAINT2) ~= 0 then
+			inst:SetAttribute("Paint", 2)
 		end
 		inst.CanQuery = false
 		inst.CanTouch = false
@@ -673,11 +680,14 @@ local function buildPlot(parent: Instance, index: number, pd: { any }, templates
 			Material = Enum.Material.Cobblestone,
 		}, folder)
 	end
-	-- decoration: fence, barn, yard props (by variant)
+	-- decoration: fence, barn, yard props (by variant). RanchPart tells RanchStyle which default pieces its upgraded
+	-- fence / barn replace while the plot has an owner (docs/SPEC_v4.md)
 	for _, pl in (WorldData.PlotProps[variant] or {}) do
 		local t = templates[pl[1]]
 		if t then
-			placeProp(t, folder, at(pl[2], pl[3], pl[4]) * CFrame.Angles(0, math.rad(pl[5]), 0), pl[6], pl[7])
+			local m = placeProp(t, folder, at(pl[2], pl[3], pl[4]) * CFrame.Angles(0, math.rad(pl[5]), 0), pl[6], pl[7])
+			local name = pl[1]
+			m:SetAttribute("RanchPart", if name:sub(1, 6) == "picket" then "Fence" elseif name:sub(1, 8) == "farmbarn" then "Barn" else "Yard")
 		end
 	end
 
@@ -699,6 +709,7 @@ local function buildPlot(parent: Instance, index: number, pd: { any }, templates
 
 	-- slot podiums
 	local pads = {}
+	local podiums = {}
 	local padsFolder = Instance.new("Folder")
 	padsFolder.Name = "Pads"
 	padsFolder.Parent = folder
@@ -709,13 +720,15 @@ local function buildPlot(parent: Instance, index: number, pd: { any }, templates
 			if n > MAX_SLOTS then
 				break
 			end
-			part({
+			local podium = part({
+				Name = "Podium" .. n,
 				Shape = Enum.PartType.Cylinder,
 				Size = Vector3.new(0.7, 5.6, 5.6),
 				CFrame = at(sx, PLOT_TOP + 0.35, sz) * CFrame.Angles(0, 0, math.rad(90)),
 				Color = Color3.fromRGB(235, 232, 225),
 				Material = Enum.Material.Marble,
 			}, padsFolder)
+			table.insert(podiums, podium)
 			local pad = part({
 				Name = "Pad" .. n,
 				Shape = Enum.PartType.Cylinder,
@@ -747,6 +760,10 @@ local function buildPlot(parent: Instance, index: number, pd: { any }, templates
 		Base = base,
 		Sign = sign,
 		Pads = pads,
+		Podiums = podiums, -- the marble base under each pad (RanchStyle restyles them, docs/SPEC_v4.md)
+		Variant = variant,
+		Accent = accent, -- the farm's own colour (paint "Classic")
+		Top = PLOT_TOP,
 		CreatureFolder = creatureFolder,
 		SpawnCFrame = CFrame.lookAt(spawnPos, spawnPos + frame.ZVector),
 		Owner = nil,
@@ -780,6 +797,15 @@ end
 ----------------------------------------------------------------------
 -- Build
 ----------------------------------------------------------------------
+-- shared with RanchStyle and AuctionWorld (docs/SPEC_v4.md): the same template format and prop placement
+WorldBuilder.BuildTemplate = buildTemplate
+WorldBuilder.PlaceProp = placeProp
+WorldBuilder.Part = part
+WorldBuilder.TextOn = textOn
+WorldBuilder.Hex = hex
+WorldBuilder.PlotSize = PLOT_SIZE
+WorldBuilder.PlotTop = PLOT_TOP
+
 function WorldBuilder.Build()
 	-- Cosmetic steps are guarded: a failure there only warns, so the functional pieces below
 	-- (plots, pads, signs, gates, walls) are always built.
@@ -810,6 +836,7 @@ function WorldBuilder.Build()
 			warn("[World] template " .. name .. " failed: " .. tostring(res))
 		end
 	end
+	WorldBuilder.Templates = templates -- every built world template, for RanchStyle / AuctionWorld to reuse
 	local placeFailed = 0
 	for i, pl in WorldData.Place do
 		local t = templates[pl[1]]

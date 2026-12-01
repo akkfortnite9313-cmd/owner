@@ -140,8 +140,15 @@ function evo(ctx, params) {
 
 const SCENES = { lineup, hero, evo, critters: (ctx, params) => import('./critters.js').then((m) => m.critterScene(ctx, params)) };
 
+// plug-in scene modules (docs/SPEC_v4.md): a mode whose name starts with a key below is built by that module's
+// buildScene(mode, ctx, params) export
+const PLUGINS = { ranchup: './ranchup.js', decor: './ranchup.js', auction: './auction.js', station: './auction.js' };
+
 export async function buildScene(mode, ctx, params) {
   if (mode in SCENES) return SCENES[mode](ctx, params);
+  for (const [prefix, file] of Object.entries(PLUGINS)) {
+    if (mode.startsWith(prefix)) return (await import(file)).buildScene(mode, ctx, params);
+  }
   const mod = await import('./world.js');
   return mod.buildWorldScene(mode, ctx, params);
 }

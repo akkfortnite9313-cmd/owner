@@ -265,6 +265,167 @@ Config.LuckBoostSeconds = 15 * 60
 Config.LuckBoostMult = 3
 
 ----------------------------------------------------------------------
+-- Ranch upgrades (RANCH menu). Bought with cash, kept forever (also through rebirths). See docs/SPEC_v4.md.
+-- Level 1 of every track is the free starting look.
+----------------------------------------------------------------------
+Config.RanchTrackOrder = { "Fence", "Barn", "Pads", "Garden" }
+Config.RanchTracks = {
+	Fence = {
+		Display = "Fence",
+		Icon = "🧱",
+		Desc = "A fancier fence makes your ranch earn more",
+		-- Bonus: extra ranch income (0.05 = +5%), adds to the comfort bonus
+		Levels = {
+			{ Name = "Picket Fence", Cost = 0, Bonus = 0 },
+			{ Name = "Flower Fence", Cost = 2500, Bonus = 0.05 },
+			{ Name = "Stone Wall", Cost = 60000, Bonus = 0.1 },
+			{ Name = "Iron & Gold Fence", Cost = 1500000, Bonus = 0.15 },
+			{ Name = "Crystal Fence", Cost = 40000000, Bonus = 0.25 },
+		},
+	},
+	Barn = {
+		Display = "Barn",
+		Icon = "🏠",
+		Desc = "A bigger barn earns more while you're offline",
+		-- OfflineRate: share of income earned while offline; OfflineHours: how long that keeps going
+		Levels = {
+			{ Name = "Little Barn", Cost = 0, OfflineRate = 0.5, OfflineHours = 8 },
+			{ Name = "Big Barn", Cost = 5000, OfflineRate = 0.6, OfflineHours = 10 },
+			{ Name = "Farmhouse", Cost = 120000, OfflineRate = 0.7, OfflineHours = 12 },
+			{ Name = "Manor", Cost = 3000000, OfflineRate = 0.85, OfflineHours = 16 },
+			{ Name = "Golden Castle", Cost = 80000000, OfflineRate = 1, OfflineHours = 24 },
+		},
+	},
+	Pads = {
+		Display = "Podiums",
+		Icon = "🏆",
+		Desc = "Shiny podiums make brainrots grow to Mega faster",
+		-- GrowMult: x the evolution time. Podium: the podium base look; Glow: the top of an unlocked slot
+		Levels = {
+			{ Name = "Marble", Cost = 0, GrowMult = 1, Podium = { Color = rgb(235, 232, 225), Material = "Marble" }, Glow = rgb(110, 255, 170) },
+			{ Name = "Wooden Stage", Cost = 3500, GrowMult = 0.9, Podium = { Color = rgb(176, 118, 68), Material = "WoodPlanks" }, Glow = rgb(255, 214, 110) },
+			{ Name = "Golden", Cost = 90000, GrowMult = 0.8, Podium = { Color = rgb(255, 196, 46), Material = "Metal" }, Glow = rgb(255, 240, 160) },
+			{ Name = "Diamond", Cost = 2500000, GrowMult = 0.7, Podium = { Color = rgb(150, 230, 255), Material = "Glass" }, Glow = rgb(120, 240, 255) },
+			{ Name = "Rainbow", Cost = 60000000, GrowMult = 0.6, Podium = { Color = rgb(250, 250, 255), Material = "Marble" }, Glow = rgb(255, 120, 220), Rainbow = true },
+		},
+	},
+	Garden = {
+		Display = "Garden",
+		Icon = "🌷",
+		Desc = "A prettier garden with more spots for decorations",
+		Levels = {
+			{ Name = "Lawn", Cost = 0, DecorSlots = 2 },
+			{ Name = "Flower Lawn", Cost = 1500, DecorSlots = 4 },
+			{ Name = "Stone Paths", Cost = 40000, DecorSlots = 6 },
+			{ Name = "Hedge Garden", Cost = 1000000, DecorSlots = 8 },
+			{ Name = "Royal Garden", Cost = 30000000, DecorSlots = 10 },
+		},
+	},
+}
+Config.DecorSlotsMax = 10
+
+-- Ranch level shown on the ranch sign: 1 + every upgrade level bought (1..17)
+function Config.RanchLevel(levels: { [string]: number }): number
+	local lv = 1
+	for _, track in Config.RanchTrackOrder do
+		lv += math.max(0, (tonumber(levels[track]) or 1) - 1)
+	end
+	return lv
+end
+
+-- Ranch paint: colours the barn walls, trims, fence and sign frame. Bought once, then switching back is free.
+-- "Classic" is each farm's own colour. Rainbow: the client cycles the colour.
+Config.Paints = {
+	{ Id = "Classic", Name = "Classic", Cost = 0 },
+	{ Id = "Cherry", Name = "Cherry", Cost = 1000, Main = rgb(232, 52, 64), Trim = rgb(255, 246, 236) },
+	{ Id = "Ocean", Name = "Ocean", Cost = 1000, Main = rgb(40, 130, 240), Trim = rgb(240, 250, 255) },
+	{ Id = "Sunflower", Name = "Sunflower", Cost = 1000, Main = rgb(255, 196, 40), Trim = rgb(122, 74, 34) },
+	{ Id = "Mint", Name = "Mint", Cost = 1000, Main = rgb(40, 200, 140), Trim = rgb(250, 255, 250) },
+	{ Id = "Bubblegum", Name = "Bubblegum", Cost = 5000, Main = rgb(255, 110, 190), Trim = rgb(255, 240, 250) },
+	{ Id = "Grape", Name = "Grape", Cost = 5000, Main = rgb(150, 80, 230), Trim = rgb(255, 215, 90) },
+	{ Id = "Chocolate", Name = "Chocolate", Cost = 5000, Main = rgb(120, 72, 42), Trim = rgb(255, 230, 200) },
+	{ Id = "Lime", Name = "Lime", Cost = 25000, Main = rgb(150, 230, 40), Trim = rgb(40, 92, 30) },
+	{ Id = "Snow", Name = "Snow", Cost = 25000, Main = rgb(240, 245, 250), Trim = rgb(90, 160, 230) },
+	{ Id = "Midnight", Name = "Midnight", Cost = 25000, Main = rgb(42, 46, 84), Trim = rgb(120, 220, 255) },
+	{ Id = "Gold", Name = "Royal Gold", Cost = 2500000, Main = rgb(255, 200, 50), Trim = rgb(255, 255, 255), Material = "Metal" },
+	{ Id = "Neon", Name = "Neon Night", Cost = 15000000, Main = rgb(26, 22, 42), Trim = rgb(0, 255, 220), TrimNeon = true },
+	{ Id = "Rainbow", Name = "Rainbow", Cost = 100000000, Main = rgb(255, 80, 80), Trim = rgb(255, 255, 255), Rainbow = true },
+}
+Config.PaintById = {}
+for _, p in Config.Paints do
+	Config.PaintById[p.Id] = p
+end
+
+-- Ranch decorations: bought once in the RANCH menu, placed in Garden spots (one of each item at a time).
+-- The Comfort of the placed ones adds income.
+Config.ComfortBonusPerPoint = 0.005 -- +0.5% income per comfort point
+Config.ComfortBonusMax = 0.5
+Config.Decor = {
+	{ Id = "FlowerBed", Name = "Flower Bed", Icon = "🌷", Cost = 800, Comfort = 1 },
+	{ Id = "Gnome", Name = "Garden Gnome", Icon = "🍄", Cost = 1500, Comfort = 1 },
+	{ Id = "Lantern", Name = "Lantern Post", Icon = "🏮", Cost = 3000, Comfort = 2 },
+	{ Id = "Bench", Name = "Picnic Bench", Icon = "🪑", Cost = 6000, Comfort = 2 },
+	{ Id = "Birdbath", Name = "Bird Bath", Icon = "🐦", Cost = 12000, Comfort = 3 },
+	{ Id = "Campfire", Name = "Campfire", Icon = "🔥", Cost = 30000, Comfort = 3 },
+	{ Id = "Fountain", Name = "Fountain", Icon = "⛲", Cost = 80000, Comfort = 4 },
+	{ Id = "HotTub", Name = "Hot Tub", Icon = "🛁", Cost = 200000, Comfort = 5 },
+	{ Id = "Arcade", Name = "Arcade Machine", Icon = "🕹️", Cost = 500000, Comfort = 5 },
+	{ Id = "DiscoBall", Name = "Disco Ball", Icon = "🪩", Cost = 1500000, Comfort = 6 },
+	{ Id = "Trophy", Name = "Golden Trophy", Icon = "🏆", Cost = 4000000, Comfort = 7 },
+	{ Id = "RainbowArch", Name = "Rainbow Arch", Icon = "🌈", Cost = 12000000, Comfort = 8 },
+	{ Id = "Statue", Name = "Brainrot Statue", Icon = "🗿", Cost = 30000000, Comfort = 10 }, -- a golden statue of your best brainrot
+	{ Id = "CrystalTree", Name = "Crystal Tree", Icon = "💎", Cost = 80000000, Comfort = 12 },
+	{ Id = "UFO", Name = "UFO", Icon = "🛸", Cost = 250000000, Comfort = 15 },
+}
+Config.DecorById = {}
+for i, d in Config.Decor do
+	d.Order = i
+	Config.DecorById[d.Id] = d
+end
+
+function Config.ComfortBonus(comfort: number): number
+	return math.min(math.max(comfort, 0) * Config.ComfortBonusPerPoint, Config.ComfortBonusMax)
+end
+
+----------------------------------------------------------------------
+-- Sky Auction: a floating island reached by balloon (or the TRAVEL menu). See docs/SPEC_v4.md.
+----------------------------------------------------------------------
+Config.Auction = {
+	LotSeconds = 30, -- a lot runs this long
+	SnipeSeconds = 10, -- a bid in the last seconds pushes the end back to this many seconds from now
+	BreakSeconds = 8, -- pause between lots
+	MinRaise = 0.1, -- a bid is at least 10% above the current one (and at least $10 more)
+	-- what a lot is worth, in seconds of its own income (base income x mutation x Mega, no player bonuses):
+	-- the house sells high, a player's own lot sells lower (so buying and reselling never pays)
+	HouseValue = { 250, 600 },
+	PlayerValue = { 70, 180 },
+	OpenFrac = 0.5, -- the opening bid is half the value (never below 1.5x the quick-sell price)
+	NpcMax = { 0.75, 1.1 }, -- each NPC bidder stops between 75% and 110% of the value
+	NpcCount = { 2, 4 }, -- NPC bidders interested in a lot
+	NpcDelay = { 1.5, 4.5 }, -- seconds an NPC thinks before raising
+	HouseFee = 0.1, -- a player's lot pays the seller the final bid minus 10%
+	RarityWeights = { Common = 26, Rare = 28, Epic = 24, Legendary = 14, Mythic = 6, Secret = 2 },
+	MegaChance = 0.15, -- house lots that are already Mega
+	MutationLuck = 3, -- house lots roll mutations with x3 luck (Config.RollMutation)
+	QueueMax = 3, -- player lots waiting for the stage
+	BidCooldown = 0.25, -- seconds between bids of one player
+	NpcNames = {
+		"Bidder Bob", "Lady Moneybags", "Skibidi Sam", "Grandma Gold",
+		"Sir Spendalot", "Rich Rizzler", "Captain Coin", "Duchess Drip",
+	},
+}
+
+-- the smallest bid allowed after `bid`
+function Config.AuctionMinNext(bid: number): number
+	return bid + math.max(10, math.ceil(bid * Config.Auction.MinRaise))
+end
+
+Config.Travel = {
+	Cooldown = 4, -- seconds between trips
+	FlySeconds = 1.6, -- the client's flight overlay; the server moves the character after 0.9 s
+}
+
+----------------------------------------------------------------------
 -- Monetization. Create these on create.roblox.com and paste the IDs.
 -- 0 = disabled (button hidden).
 ----------------------------------------------------------------------

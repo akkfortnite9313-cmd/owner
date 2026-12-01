@@ -718,3 +718,6 @@ export async function buildWorldScene(mode, ctx, params) {
   }
   if (params && params.get('hud') === '0') ctx.ui = '';
 }
+
+// shared with the plug-in scenes (ranchup.js, auction.js; docs/SPEC_v4.md)
+export { buildMap, prop, plots, terrain, mood, avatar, hud, box, vcyl, textSprite, softenWhites, D2R };
