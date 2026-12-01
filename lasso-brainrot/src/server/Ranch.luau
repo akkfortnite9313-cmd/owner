@@ -189,7 +189,9 @@ function Ranch.IsInOwnPlot(player: Player): boolean
 	if not plot or not hrp then
 		return false
 	end
-	local d = hrp.Position - plot.Center
+	-- plot-local space, so rotated plots (plot.CFrame carries the yaw) are tested correctly
+	local frame: CFrame = plot.CFrame or CFrame.new(plot.Center)
+	local d = frame:PointToObjectSpace(hrp.Position)
 	local half = plot.Size / 2
 	return math.abs(d.X) <= half and math.abs(d.Z) <= half and d.Y < 20
 end
@@ -347,8 +349,8 @@ local function buildEntry(player: Player, plot: any, slot: number, entry: any, d
 	end
 	local root = model.PrimaryPart :: BasePart
 	local pos = pad.Position + Vector3.new(0, root.Size.Y / 2 + 0.2, 0)
-	-- face +Z (towards the front of the ranch)
-	model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, math.pi, 0))
+	-- face the plot's local +Z (towards the front/entrance of the ranch; models face -Z when unrotated)
+	model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, (plot.Yaw or 0) + math.pi, 0))
 	local income = Ranch.EntryIncome(player, entry)
 	local tagOk, tagErr = pcall(Builder.AddTag, model, def, mut, income, stage)
 	if not tagOk then
