@@ -156,12 +156,14 @@ def body(m, mega=False):
     # iridescent neck: teal ring with a purple sheen ring under it
     m.E((1.75, 0.95, 1.65), (0, 3.0, -0.2), TEAL, paint=True)
     ering(m, BODY_C, BODY_R, 2.86 - BODY_C[1], PURP, th=0.24, grow=0.06, paint=True)
-    # tail fan: three dark feathers with black tips
-    for k in (-1, 0, 1):
-        f = Frame(m, (k * 0.22, 1.32, 1.72), (-24, k * 24, 0))
+    # rump / upper tail coverts smoothing the body into the fan
+    m.E((1.3, 0.6, 1.1), (0, 1.62, 1.6), G_BODY if not mega else GOLDP, (-28, 0, 0), paint=not mega)
+    # tail fan: five flat feathers with a dark terminal band (gold with lapis tips on the Mega)
+    for k in (-2, -1, 0, 1, 2):
+        f = Frame(m, (k * 0.12, 1.42 - abs(k) * 0.03, 1.55), (-34 + abs(k) * 3, k * 12, 0))
         col = GOLDP if mega else G_DARK
-        f.E((0.62, 0.22, 1.5), (0, 0, 0.62), col, paint=not mega)
-        f.E((0.6, 0.25, 0.4), (0, 0.0, 1.22), LAPIS if mega else BAR)
+        f.E((0.6, 0.13 + 0.01 * (2 - abs(k)), 1.45), (0, 0.01 * (2 - abs(k)), 0.62), col, paint=not mega)
+        f.E((0.6, 0.16 + 0.01 * (2 - abs(k)), 0.34), (0, 0.01 * (2 - abs(k)), 1.22), LAPIS if mega else BAR)
 
 
 def folded_wings(m):
@@ -192,13 +194,13 @@ def head(m, mega=False):
         z = Model.front(HEAD_C, HEAD_R, x, EYE_Y) + 0.13
         m.eye(x, EYE_Y, z, 0.74, iris="#ff8a1f", look=(0, -0.1), blink=G_HEAD)
         # kohl eyeliner: black upper rim peeking above the eye + a flick at the outer corner
-        m.E((0.8, 0.5, 0.42), (x + sd * 0.02, EYE_Y + 0.18, z + 0.05), BLACK)
-        zf = Model.front(HEAD_C, HEAD_R, sd * 0.86, EYE_Y + 0.16) - 0.0
-        m.B((0.36, 0.09, 0.1), (sd * 0.86, EYE_Y + 0.17, zf), BLACK, (0, sd * 35, sd * 22))
+        m.E((0.8, 0.3, 0.4), (x + sd * 0.02, EYE_Y + 0.26, z + 0.06), BLACK)
+        zf = Model.front(HEAD_C, HEAD_R, sd * 0.84, EYE_Y + 0.2) + 0.03
+        m.E((0.34, 0.1, 0.12), (sd * 0.84, EYE_Y + 0.2, zf), BLACK, (0, sd * 40, sd * 24))
         if mega:
             zf2 = Model.front(HEAD_C, HEAD_R, sd * 0.56, EYE_Y - 0.5) - 0.01
             m.B((0.08, 0.3, 0.08), (sd * 0.56, EYE_Y - 0.5, zf2), BLACK, (0, 0, sd * 10))
-        decal(m, "C", (0.05, 0.34, 0.34), HEAD_C, HEAD_R, fdir(HEAD_C, HEAD_R, sd * 0.64, 3.5), BLUSH, tr=0.2)
+        decal(m, "C", (0.05, 0.3, 0.3), HEAD_C, HEAD_R, fdir(HEAD_C, HEAD_R, sd * 0.8, 3.44), BLUSH, tr=0.2)
     # beak: white cere, dark upper and lower beak
     zb = Model.front(HEAD_C, HEAD_R, 0, 3.55)
     m.E((0.42, 0.24, 0.34), (0, 3.66, zb + 0.02), CERE)
@@ -261,10 +263,14 @@ def crook(m, x, z, top=3.5, bottom=0.6, hand=G_BODY):
     m.C(top - bottom, 0.15, (x, (top + bottom) / 2, z), GOLDP, axis="y")
     for i in range(3):
         m.C(0.22, 0.18, (x, bottom + 0.35 + i * 0.55, z), LAPIS, axis="y")
-    cx = x + sd * 0.24
-    for k in range(5):
-        a = math.radians(180 - k * 45)
-        m.E(0.17, (cx - sd * math.cos(a) * 0.24, top + math.sin(a) * 0.26, z), GOLDP if k % 2 == 0 else LAPIS)
+    cx, rr = x + sd * 0.26, 0.26
+    pts = [(cx + sd * math.cos(math.radians(a)) * rr, top + math.sin(math.radians(a)) * rr, z)
+           for a in (180, 130, 80, 30)]
+    pts.append((cx + sd * rr * 0.98, top - 0.08, z))
+    pts.append((cx + sd * rr * 0.8, top - 0.3, z))
+    for k in range(len(pts) - 1):
+        m.seg(pts[k], pts[k + 1], 0.16, GOLDP if k % 2 == 0 else LAPIS, kind="C")
+    m.E(0.16, pts[-1], GOLDP)
     m.E((0.42, 0.5, 0.46), (x - sd * 0.08, 2.0, z + 0.05), hand, paint=hand == G_BODY)  # wing-tip 'hand'
 
 
@@ -291,8 +297,8 @@ def sun_disc(m):
 
 def golden_wing(m, sd):
     """Big raised wing behind the shoulder: gold arm, lapis + turquoise covert rows, a fan of long gold feathers."""
-    f = Frame(m, (sd * 0.95, 2.6, 0.8), (0, -sd * 25, 0))
-    wx, wy = 0.95, 1.45                                   # wrist (in the frame, +X = outward for sd)
+    f = Frame(m, (sd * 1.0, 2.7, 0.75), (0, -sd * 14, 0))
+    wx, wy = 1.0, 1.6                                     # wrist (in the frame, +X = outward for sd)
     L = math.hypot(wx, wy)
     ang = math.degrees(math.atan2(wy, wx))
     px, py = wy / L, -wx / L                               # perpendicular, pointing outward/down
@@ -321,13 +327,27 @@ def scarab(m):
     m.E(0.18, (0, y + 0.52, z - 0.05), RUBY, m="Neon")
 
 
+HEAD_SCALE, NECK = 1.12, (0, 3.0, -0.3)
+
+
+def scale_from(m, i0, k, pivot):
+    """Uniformly scale every part added since index i0 about pivot (keeps rotations, so nothing detaches)."""
+    for p in m.parts[i0:]:
+        p["p"] = [pivot[i] + (p["p"][i] - pivot[i]) * k for i in range(3)]
+        p["s"] = [v * k for v in p["s"]]
+
+
 def build(stage=1):
     m = Model()
     mega = stage == 2
     body(m, mega)
     collar(m)
+    i0 = len(m.parts)
     head(m, mega)
     nemes(m, mega)
+    if mega:
+        sun_disc(m)
+    scale_from(m, i0, HEAD_SCALE, NECK)   # chibi proportions: a bigger head (and headdress) on the plump body
     legs(m, mega)
     if not mega:
         folded_wings(m)
@@ -342,7 +362,6 @@ def build(stage=1):
         m.E(WING_R, wc, GOLDP)
         decal(m, "E", (0.2, 0.08, 1.2), wc, WING_R, (sd, -0.15, 0.75), LAPIS, spin=90 - sd * 12, sink=0.03)
     crook(m, -1.66, -0.38, hand=GOLDP)
-    sun_disc(m)
     scarab(m)
     m.fx.append("sparkle")
     return m

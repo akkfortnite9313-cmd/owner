@@ -21,12 +21,20 @@ local player = Players.LocalPlayer
 ----------------------------------------------------------------------
 -- Tuning (visual only; game balance lives in Config)
 ----------------------------------------------------------------------
+-- phones/tablets (touch, no keyboard) get a lighter ranch idle budget
+local IS_TOUCH = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
 local SCAN_INTERVAL = 0.2 -- seconds between distance-culling scans
 local BLINK_DIST = 120
 local BLINK_TIME = 0.12
 local IDLE_DIST = 150
-local IDLE_FULL_RATE_DIST = 40 -- closer: animate every frame
+-- Every idle step moves a whole ~100-part welded model, and 8 ranches x 20 slots can all sit within
+-- IDLE_DIST of the ranch row, so only the nearest IDLE_MAX models animate (the rest rest on their pads).
+local IDLE_MAX = if IS_TOUCH then 14 else 30
+local IDLE_KEEP_BONUS = 8 -- studs of hysteresis so models at the cut-off don't flicker in and out
+local IDLE_FULL_RATE_DIST = 40 -- closer: animate every frame (30 Hz on touch devices)
 local IDLE_MID_DIST = 90 -- closer: ~20 Hz; further (up to IDLE_DIST): ~10 Hz
+local IDLE_NEAR_STEP = if IS_TOUCH then 1 / 30 else 0
 local IDLE_MID_STEP = 0.05
 local IDLE_FAR_STEP = 0.1
 local BAR_DIST = 80
@@ -116,7 +124,9 @@ type Rec = {
 	ReadyAt: number,
 	GrowTotal: number,
 	OwnerId: number,
-	Ready: boolean,
+	Ready: boolean, -- server flag (Evolve prompt enabled)
+	ReadyNow: boolean, -- Stage 1 and grown by server time (set every scan)
+	SortKey: number,
 	Bar: Bar?,
 	BarSec: number,
 	-- wild
@@ -132,6 +142,8 @@ local recOf: { [Instance]: Rec } = {}
 local wildByUid: { [string]: Rec } = {}
 local active: { Rec } = {}
 local activeN = 0
+local idleCand: { Rec } = {} -- reused every scan
+local watchedFolders: { [Instance]: boolean } = {}
 
 local barPool: { Bar } = {}
 local markerPool: { Marker } = {}
@@ -149,17 +161,22 @@ local function callUi(name: string, ...: any)
 	end
 end
 
--- wraps a per-frame/handler function: the first error disables it (no per-frame warn spam)
+-- wraps a per-frame function: a few errors are tolerated (warned once), then it switches itself off
+-- instead of spamming the log every frame
 local function guard(name: string, fn: (...any) -> ()): (...any) -> ()
-	local failed = false
+	local errors = 0
 	return function(...)
-		if failed then
+		if errors >= 5 then
 			return
 		end
 		local ok, err = pcall(fn, ...)
 		if not ok then
-			failed = true
-			warn("[Effects] " .. name .. " stopped: " .. tostring(err))
+			errors += 1
+			if errors == 1 then
+				warn("[Effects] " .. name .. " error: " .. tostring(err))
+			elseif errors >= 5 then
+				warn("[Effects] " .. name .. " stopped after repeated errors: " .. tostring(err))
+			end
 		end
 	end
 end
@@ -350,7 +367,7 @@ local function updateBar(rec: Rec, serverNow: number)
 		bar.Gui.Enabled = true
 	end
 	local remaining = rec.ReadyAt - serverNow
-	local ready = rec.Ready or remaining <= 0
+	local ready = rec.ReadyNow
 	local sec = if ready then -1 else math.ceil(remaining)
 	if sec == rec.BarSec then
 		return
@@ -359,7 +376,8 @@ local function updateBar(rec: Rec, serverNow: number)
 	if ready then
 		bar.Fill.Size = UDim2.fromScale(1, 1)
 		paintBar(bar, true)
-		bar.Text.Text = if rec.OwnerId == player.UserId then "✨ READY! " .. holdHint() else "✨ READY!"
+		-- the key hint only once the server has enabled the Evolve prompt (its check runs every ~2 s)
+		bar.Text.Text = if rec.OwnerId == player.UserId and rec.Ready then "✨ READY! " .. holdHint() else "✨ READY!"
 	else
 		local total = math.max(rec.GrowTotal, 1)
 		bar.Fill.Size = UDim2.fromScale(math.clamp(1 - remaining / total, 0.04, 1), 1)
@@ -533,6 +551,8 @@ local function register(model: Instance, ranch: boolean)
 		GrowTotal = 0,
 		OwnerId = 0,
 		Ready = false,
+		ReadyNow = false,
+		SortKey = math.huge,
 		Bar = nil,
 		BarSec = math.huge,
 		Uid = nil,
@@ -561,16 +581,28 @@ local function register(model: Instance, ranch: boolean)
 	)
 
 	if ranch then
-		rec.Stage = tonumber(model:GetAttribute("Stage")) or 1
-		rec.ReadyAt = tonumber(model:GetAttribute("ReadyAt")) or 0
-		rec.GrowTotal = tonumber(model:GetAttribute("GrowTotal")) or 0
-		rec.OwnerId = tonumber(model:GetAttribute("OwnerId")) or 0
-		rec.Ready = model:GetAttribute("Ready") == true
+		local function readRanch()
+			rec.Stage = tonumber(model:GetAttribute("Stage")) or 1
+			rec.ReadyAt = tonumber(model:GetAttribute("ReadyAt")) or 0
+			rec.GrowTotal = tonumber(model:GetAttribute("GrowTotal")) or 0
+			rec.OwnerId = tonumber(model:GetAttribute("OwnerId")) or 0
+			rec.Ready = model:GetAttribute("Ready") == true
+			rec.BarSec = math.huge -- redraw on the next scan
+		end
+		readRanch()
+		-- the server sets these before parenting today; listening keeps bars right if that ever changes
 		table.insert(
 			rec.Conns,
-			model:GetAttributeChangedSignal("Ready"):Connect(function()
-				rec.Ready = model:GetAttribute("Ready") == true
-				rec.BarSec = math.huge -- redraw on the next scan
+			model.AttributeChanged:Connect(function(name: string)
+				if
+					name == "Ready"
+					or name == "ReadyAt"
+					or name == "Stage"
+					or name == "GrowTotal"
+					or name == "OwnerId"
+				then
+					readRanch()
+				end
 			end)
 		)
 	else
@@ -623,27 +655,60 @@ local function unregister(model: Instance)
 end
 
 local function watchFolder(folder: Instance, ranch: boolean)
-	for _, c in folder:GetChildren() do
-		register(c, ranch)
+	if watchedFolders[folder] then
+		return
 	end
+	watchedFolders[folder] = true
 	folder.ChildAdded:Connect(function(c)
 		register(c, ranch)
 	end)
 	folder.ChildRemoved:Connect(unregister)
+	for _, c in folder:GetChildren() do
+		register(c, ranch)
+	end
+end
+
+-- Calls fn(child) once `parent` has a child with this name (now or whenever it replicates); no timeout,
+-- because the server builds the map over many frames.
+local function whenChild(parent: Instance, name: string, fn: (Instance) -> ())
+	local existing = parent:FindFirstChild(name)
+	if existing then
+		fn(existing)
+		return
+	end
+	local conn: RBXScriptConnection? = nil
+	conn = parent.ChildAdded:Connect(function(c)
+		if c.Name == name and conn then
+			conn:Disconnect()
+			conn = nil
+			fn(c)
+		end
+	end)
 end
 
 local function watchPlot(plot: Instance)
-	task.spawn(function()
-		local folder = plot:FindFirstChild("Brainrots") or plot:WaitForChild("Brainrots", 15)
-		if folder then
-			watchFolder(folder, true)
-		end
+	whenChild(plot, "Brainrots", function(folder)
+		watchFolder(folder, true)
 	end)
 end
 
 ----------------------------------------------------------------------
 -- Scan (5 Hz): distance culling, growth bars, markers, idle restore
 ----------------------------------------------------------------------
+local function byKey(a: Rec, b: Rec): boolean
+	return a.SortKey < b.SortKey
+end
+
+local function stopIdle(rec: Rec)
+	if rec.Idle then
+		rec.Idle = false
+		local root, origin = rec.Root, rec.Origin
+		if root and origin then
+			root.CFrame = origin -- back to the server pivot
+		end
+	end
+end
+
 local function scan()
 	local camPos = cameraPos()
 	if not camPos then
@@ -651,7 +716,7 @@ local function scan()
 	end
 	local serverNow = workspace:GetServerTimeNow()
 	local now = os.clock()
-	local n = 0
+	local nCand = 0
 	for i = 1, #recs do
 		local rec = recs[i]
 		local root = rec.Root
@@ -667,13 +732,15 @@ local function scan()
 		end
 		rec.CanBlink = blink
 
-		local idle = false
 		if rec.Ranch then
-			idle = d < IDLE_DIST and rec.Feet ~= nil
-			if not idle and rec.Idle and rec.Origin then
-				root.CFrame = rec.Origin -- far away: back to the server pivot
+			rec.ReadyNow = rec.Stage == 1 and (rec.Ready or serverNow >= rec.ReadyAt)
+			if d < IDLE_DIST and rec.Feet ~= nil then
+				nCand += 1
+				idleCand[nCand] = rec
+				rec.SortKey = if rec.Idle then d - IDLE_KEEP_BONUS else d
+			else
+				stopIdle(rec)
 			end
-			rec.Idle = idle
 			if d < BAR_DIST and rec.Stage == 1 and rec.GrowTotal > 0 then
 				updateBar(rec, serverNow)
 			elseif rec.Bar then
@@ -682,8 +749,29 @@ local function scan()
 		else
 			refreshMarker(rec)
 		end
+	end
 
-		if blink or idle then
+	-- ranch idle: only the nearest IDLE_MAX candidates animate
+	for i = nCand + 1, #idleCand do
+		idleCand[i] = nil
+	end
+	if nCand > IDLE_MAX then
+		table.sort(idleCand, byKey)
+	end
+	for i = 1, nCand do
+		local rec = idleCand[i]
+		if i <= IDLE_MAX then
+			rec.Idle = true
+		else
+			stopIdle(rec)
+		end
+	end
+
+	-- per-frame work list: models that blink or idle
+	local n = 0
+	for i = 1, #recs do
+		local rec = recs[i]
+		if rec.Root and (rec.CanBlink or rec.Idle) then
 			n += 1
 			active[n] = rec
 		end
@@ -716,7 +804,10 @@ local function frame(dt: number)
 		if rec.Idle then
 			rec.IdleAcc += dt
 			local d = rec.Dist
-			local step = if d < IDLE_FULL_RATE_DIST then 0 elseif d < IDLE_MID_DIST then IDLE_MID_STEP else IDLE_FAR_STEP
+			local step = if d < IDLE_FULL_RATE_DIST
+				then IDLE_NEAR_STEP
+				elseif d < IDLE_MID_DIST then IDLE_MID_STEP
+				else IDLE_FAR_STEP
 			if rec.IdleAcc >= step then
 				rec.IdleAcc = 0
 				local root = rec.Root
@@ -724,7 +815,7 @@ local function frame(dt: number)
 				if root and feet then
 					local t = now * rec.Speed + rec.Phase
 					local bob, roll, yaw
-					if rec.Ready and rec.Stage == 1 then
+					if rec.ReadyNow then
 						-- ready to evolve: excited little hops
 						bob = ABS(SIN(t * 5)) * rec.BobAmp * 2.2
 						roll = SIN(t * 5) * rec.SwayAmp * 1.4
@@ -963,13 +1054,17 @@ function Effects.Burst(pos: Vector3, color: Color3?, big: boolean?, positional: 
 	local col = color or GOLD
 	rig.Part.CFrame = CFrame.new(pos)
 	local amount = if big then 24 else 14
-	for _, e in rig.Confetti do
-		e:Emit(amount)
-	end
-	rig.Sparkle.Color = ColorSequence.new(WHITE, col)
-	rig.Sparkle:Emit(if big then 45 else 28)
 	local nAerial = if big then 3 else 2
-	rig.Launch:Emit(nAerial * 2)
+	rig.Sparkle.Color = ColorSequence.new(WHITE, col)
+	-- emit on the next frame, once the pooled rig's emitters have picked up its new position
+	-- (otherwise a reused rig can spray its first particles where the previous burst was)
+	RunService.Heartbeat:Once(function()
+		for _, e in rig.Confetti do
+			e:Emit(amount)
+		end
+		rig.Sparkle:Emit(if big then 45 else 28)
+		rig.Launch:Emit(nAerial * 2)
+	end)
 	if positional then
 		rig.Fanfare.TimePosition = 0
 		rig.Fanfare:Play()
@@ -1013,8 +1108,11 @@ local function puffAt(pos: Vector3)
 		p.Parent = fxFolder
 		puffPart, puffEmitter = p, e
 	end
-	(puffPart :: Part).CFrame = CFrame.new(pos);
-	(puffEmitter :: ParticleEmitter):Emit(14)
+	(puffPart :: Part).CFrame = CFrame.new(pos)
+	local e = puffEmitter :: ParticleEmitter
+	RunService.Heartbeat:Once(function()
+		e:Emit(14)
+	end)
 end
 
 ----------------------------------------------------------------------
@@ -1233,11 +1331,17 @@ function Effects.Throw(model: Model)
 	rr.Trail.Enabled = true
 	rr.Rope.Enabled = true
 	play(sndThrow, randRange(1.05, 1.25))
-	-- fresh connection per throw: an error in one flight never blocks the next throws
+	-- fresh connection per throw: an error in one flight hides the loop and never blocks the next throws
 	if throwConn then
 		throwConn:Disconnect()
 	end
-	throwConn = RunService.RenderStepped:Connect(guard("throw", stepThrow))
+	throwConn = RunService.RenderStepped:Connect(function()
+		local ok, err = pcall(stepThrow)
+		if not ok then
+			warn("[Effects] throw error: " .. tostring(err))
+			hideRing()
+		end
+	end)
 end
 
 ----------------------------------------------------------------------
@@ -1331,17 +1435,12 @@ function Effects.Init(hud: any, context: any)
 
 	-- wild brainrots
 	watchFolder(creaturesFolder :: Instance, false)
-	-- ranch brainrots: workspace.Map.Plots.PlotN.Brainrots
-	task.spawn(function()
-		local plots = (map :: Instance):FindFirstChild("Plots") or (map :: Instance):WaitForChild("Plots", 30)
-		if not plots then
-			warn("[Effects] Map.Plots not found; ranch effects disabled")
-			return
-		end
+	-- ranch brainrots: workspace.Map.Plots.PlotN.Brainrots (the server builds Plots last; no timeout)
+	whenChild(map :: Instance, "Plots", function(plots)
+		plots.ChildAdded:Connect(watchPlot)
 		for _, plot in plots:GetChildren() do
 			watchPlot(plot)
 		end
-		plots.ChildAdded:Connect(watchPlot)
 	end)
 
 	RunService.Heartbeat:Connect(guard("ambient", frame))

@@ -23,9 +23,11 @@ do
 	end
 end
 
-export type Profile = { Data: any, CanSave: boolean }
+-- Saving: a write for this profile is running. SaveAgain: someone asked for another save meanwhile.
+export type Profile = { Data: any, CanSave: boolean, Saving: boolean?, SaveAgain: boolean?, LastSaveOk: boolean? }
 local profiles: { [Player]: Profile } = {}
 local inFlight = 0 -- saves still running (BindToClose waits for these)
+local MAX_RECEIPTS = 50 -- remembered developer-product purchase ids (stops double grants)
 
 function DataService.Default()
 	return {
@@ -38,6 +40,7 @@ function DataService.Default()
 		Index = {}, -- [creatureId] = true (ever caught)
 		MegaIndex = {}, -- [creatureId] = true (ever evolved to Mega)
 		IndexClaimed = {}, -- [tostring(zoneId)] = true (string keys: DataStores reject mixed key tables)
+		Receipts = {}, -- [PurchaseId] = unix time it was granted (last MAX_RECEIPTS only)
 		TotalCaught = 0,
 		LastOnline = 0,
 		DailyDay = 0,
@@ -66,9 +69,31 @@ local function stringSet(t: any): { [string]: boolean }
 	return out
 end
 
+local function finite(n: any): boolean
+	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+end
+
+-- Keeps only the newest MAX_RECEIPTS purchase ids ({[purchaseId] = unix time}).
+function DataService.TrimReceipts(receipts: { [string]: number })
+	local list = {}
+	for id, t in receipts do
+		table.insert(list, { id, t })
+	end
+	if #list <= MAX_RECEIPTS then
+		return
+	end
+	table.sort(list, function(a, b)
+		return a[2] > b[2]
+	end)
+	for i = MAX_RECEIPTS + 1, #list do
+		receipts[list[i][1]] = nil
+	end
+end
+
 local function reconcile(data: any)
 	for k, v in DataService.Default() do
-		if data[k] == nil or type(data[k]) ~= type(v) then
+		-- wrong type, NaN or inf (a broken number would spread into every sum and could fail the save)
+		if data[k] == nil or type(data[k]) ~= type(v) or (type(v) == "number" and not finite(data[k])) then
 			data[k] = v
 		end
 	end
@@ -77,6 +102,15 @@ local function reconcile(data: any)
 	data.MegaIndex = stringSet(data.MegaIndex)
 	-- zone keys are always stored as strings ("1", "2", ...)
 	data.IndexClaimed = stringSet(data.IndexClaimed)
+
+	local receipts = {}
+	for id, t in data.Receipts do
+		if (type(id) == "string" or type(id) == "number") and finite(t) then
+			receipts[tostring(id)] = t
+		end
+	end
+	DataService.TrimReceipts(receipts)
+	data.Receipts = receipts
 
 	-- ranch entries: add Stage / ReadyAt to old saves, drop broken entries
 	local now = os.time()
@@ -89,8 +123,12 @@ local function reconcile(data: any)
 			if e.Stage ~= 1 and e.Stage ~= 2 then
 				e.Stage = 1
 			end
-			if type(e.ReadyAt) ~= "number" or e.ReadyAt ~= e.ReadyAt then
-				e.ReadyAt = now + DataService.GrowTime(e.Id)
+			local grow = DataService.GrowTime(e.Id)
+			if not finite(e.ReadyAt) then
+				e.ReadyAt = now + grow
+			else
+				-- never longer than a full grow from now (grow times were lowered, or a bad clock)
+				e.ReadyAt = math.min(math.floor(e.ReadyAt), now + grow)
 			end
 			data.Index[e.Id] = true
 			if e.Stage == 2 then
@@ -118,6 +156,9 @@ function DataService.Load(player: Player): Profile
 				break
 			end
 			warn(string.format("[Data] Load failed for %s (try %d): %s", player.Name, attempt, tostring(result)))
+			if attempt == 3 or not player.Parent then
+				break -- out of tries, or they already left (CanSave stays false)
+			end
 			task.wait(1.5)
 		end
 	end
@@ -138,30 +179,60 @@ function DataService.Get(player: Player): Profile?
 	return profiles[player]
 end
 
-function DataService.Save(player: Player, release: boolean?)
+-- One write (with retries) of the profile's current data. Returns true when it was stored.
+local function writeProfile(player: Player, profile: Profile): boolean
+	-- the userIds list (GDPR tagging) only takes real accounts; Studio test players have ids <= 0
+	local userIds = if player.UserId > 0 then { player.UserId } else nil
+	for attempt = 1, 3 do
+		profile.Data.LastOnline = os.time()
+		local ok, err = pcall(function()
+			(store :: DataStore):SetAsync(key(player), profile.Data, userIds)
+		end)
+		if ok then
+			return true
+		end
+		warn(string.format("[Data] Save failed for %s (try %d): %s", player.Name, attempt, tostring(err)))
+		if attempt < 3 then
+			task.wait(2)
+		end
+	end
+	return false
+end
+
+-- Saves the player's data (yields). release = they are leaving: forget the profile.
+-- Only one write per player runs at a time: a save asked for meanwhile makes the running one write
+-- again with the newest data (in order, and fewer writes to the same key). Returns true if stored.
+function DataService.Save(player: Player, release: boolean?): boolean
 	local profile = profiles[player]
 	if not profile then
-		return
+		return false
 	end
 	if release then
 		profiles[player] = nil
 	end
 	if not profile.CanSave or not store then
-		return
+		return false
 	end
-	profile.Data.LastOnline = os.time()
-	inFlight += 1
-	for attempt = 1, 3 do
-		local ok, err = pcall(function()
-			(store :: DataStore):SetAsync(key(player), profile.Data, { player.UserId })
-		end)
-		if ok then
-			break
+	if profile.Saving then
+		profile.SaveAgain = true
+		local t0 = os.clock()
+		while profile.Saving and os.clock() - t0 < 60 do
+			task.wait(0.1)
 		end
-		warn(string.format("[Data] Save failed for %s (try %d): %s", player.Name, attempt, tostring(err)))
-		task.wait(2)
+		return profile.LastSaveOk == true and not profile.Saving
 	end
+	profile.Saving = true
+	inFlight += 1
+	local ok = false
+	repeat
+		profile.SaveAgain = false
+		local done, result = pcall(writeProfile, player, profile)
+		ok = done and result == true
+	until not profile.SaveAgain
+	profile.LastSaveOk = ok
+	profile.Saving = false
 	inFlight -= 1
+	return ok
 end
 
 function DataService.Pending(): number

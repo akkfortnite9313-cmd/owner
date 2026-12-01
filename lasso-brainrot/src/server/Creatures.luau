@@ -16,8 +16,13 @@ local BEH = Config.Behaviors
 
 -- tuning that is not gameplay balance (balance lives in Config)
 local SCAN_INTERVAL = 0.1 -- seconds between player-proximity scans (flee + culling)
-local NEAR_DIST = 220 -- creatures with no living player this close animate at a low rate
+-- Every Root.CFrame write replicates to every client (StreamingEnabled is off), and each client then moves
+-- ~100 welded parts. So only creatures close to someone animate every frame.
+local FULL_DIST = 100 -- a living player this close: CFrame written every frame
+local NEAR_DIST = 220 -- a living player this close: CFrame written at MID_INTERVAL
+local MID_INTERVAL = 1 / 20 -- seconds between CFrame writes for mid-distance creatures
 local FAR_INTERVAL = 0.3 -- seconds between CFrame writes for far creatures
+local DEPOSIT_RETRY = 2 -- seconds before retrying a deposit that errored
 local BOUNDS_MARGIN = 8 -- studs kept between a creature and its zone edge
 local FLEE_CALM_MULT = 1.6 -- a fleeing creature calms down once the closest player is Radius * this away
 local FLEE_REGEN_TIME = 8 -- seconds of calm to refill a flee creature's full RunTime stamina
@@ -82,7 +87,7 @@ type Rec = {
 	YawOff: number,
 	Lean: number,
 	TugYaw: number,
-	Near: boolean,
+	Tier: number, -- 0 = a player within FULL_DIST, 1 = within NEAR_DIST, 2 = nobody near
 	FarAcc: number,
 	-- behaviors
 	Tired: boolean,
@@ -113,6 +118,7 @@ local tugs: { [Player]: Tug } = {}
 local carrying: { [Player]: Rec } = {}
 local fullWarned: { [Player]: number } = {}
 local lastThrow: { [Player]: number } = {}
+local depositRetryAt: { [Player]: number } = {}
 local badDefs: { [string]: boolean } = {} -- creature ids whose model failed to build
 
 -- reused every scan (no per-frame allocations of tables)
@@ -332,7 +338,7 @@ local function spawnOne(zone: any)
 		YawOff = 0,
 		Lean = 0,
 		TugYaw = yaw,
-		Near = true,
+		Tier = 0,
 		FarAcc = 0,
 		Tired = false,
 		TiredUntil = 0,
@@ -375,7 +381,7 @@ local function handAttachment(player: Player): Attachment?
 		return nil
 	end
 	local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("HumanoidRootPart")
-	if not hand then
+	if not hand or not hand:IsA("BasePart") then
 		return nil
 	end
 	local att = Instance.new("Attachment")
@@ -421,7 +427,9 @@ local function endTug(player: Player, success: boolean, reason: string?)
 		rec.State = "wander"
 		rec.PauseUntil = os.clock() + 0.5
 	end
-	ctx.Remotes.TugEnd:FireClient(player, success, reason or "")
+	if player.Parent then
+		ctx.Remotes.TugEnd:FireClient(player, success, reason or "")
+	end
 end
 
 local function attachTo(player: Player, rec: Rec)
@@ -691,6 +699,7 @@ local function onThrow(player: Player, uid: any)
 			return
 		end
 		if rec.Carrier and isSafe(rec.Carrier) then
+			ctx.Notify(player, "Too late, they're safe on their ranch!", "error")
 			return
 		end
 		-- steals are never dodged and always use the normal tug
@@ -703,6 +712,41 @@ local function onThrow(player: Player, uid: any)
 	else
 		ctx.Notify(player, "Someone is already lassoing that one!", "error")
 	end
+end
+
+-- Personal luck boost: re-roll a Normal brainrot's mutation on catch and swap in the new model.
+-- The new model is fully prepared before anything on rec changes, so an error leaves the old one intact.
+local function luckUpgrade(player: Player, rec: Rec)
+	if rec.Mut ~= "Normal" or (tonumber(player:GetAttribute("LuckUntil")) or 0) <= os.time() then
+		return
+	end
+	local m = Config.RollMutation(Config.LuckBoostMult)
+	if m == "Normal" then
+		return
+	end
+	local newModel = tryBuild(rec.Def, m)
+	if not newModel then
+		return
+	end
+	local ok, err = pcall(function()
+		Builder.AddTag(newModel, rec.Def, m, rec.Def.Income * Config.MutationMult(m), 1)
+		applyAttributes(newModel, rec)
+		newModel:PivotTo(rec.Root.CFrame)
+	end)
+	if not ok then
+		warn("[Creatures] luck mutation failed: " .. tostring(err))
+		newModel:Destroy()
+		return
+	end
+	local root = newModel.PrimaryPart :: BasePart
+	newModel.Parent = ctx.World.CreaturesFolder
+	rec.Model:Destroy()
+	rec.Mut = m
+	rec.Model = newModel
+	rec.Root = root
+	rec.HalfY = root.Size.Y / 2
+	rec.Weld = nil -- the old weld (if any) died with the old model
+	ctx.Notify(player, "LUCKY! It turned " .. m .. "!", "rare")
 end
 
 local function onTugResult(player: Player, success: any)
@@ -749,25 +793,10 @@ local function onTugResult(player: Player, success: any)
 		rec.Hop = nil
 		setFleeing(rec, false)
 		setTiredFlag(rec, false)
-		-- personal luck boost can upgrade a normal brainrot on catch
-		if rec.Mut == "Normal" and (player:GetAttribute("LuckUntil") or 0) > os.time() then
-			local m = Config.RollMutation(Config.LuckBoostMult)
-			if m ~= "Normal" then
-				local newModel = tryBuild(rec.Def, m)
-				if newModel then
-					rec.Mut = m
-					ctx.Notify(player, "LUCKY! It turned " .. m .. "!", "rare")
-					Builder.AddTag(newModel, rec.Def, m, rec.Def.Income * Config.MutationMult(m), 1)
-					applyAttributes(newModel, rec)
-					local root = newModel.PrimaryPart :: BasePart
-					newModel:PivotTo(rec.Root.CFrame)
-					newModel.Parent = ctx.World.CreaturesFolder
-					rec.Model:Destroy()
-					rec.Model = newModel
-					rec.Root = root
-					rec.HalfY = root.Size.Y / 2
-				end
-			end
+		-- personal luck boost can upgrade a normal brainrot on catch (never blocks the catch itself)
+		local okLuck, luckErr = pcall(luckUpgrade, player, rec)
+		if not okLuck then
+			warn("[Creatures] luck upgrade error: " .. tostring(luckErr))
 		end
 		rec.State = "carried"
 		if attachTo(player, rec) then
@@ -799,6 +828,7 @@ function Creatures.CleanupPlayer(player: Player)
 	Creatures.DropCarried(player)
 	fullWarned[player] = nil
 	lastThrow[player] = nil
+	depositRetryAt[player] = nil
 end
 
 function Creatures.IsCarrying(player: Player): boolean
@@ -823,6 +853,7 @@ local function scan(now: number)
 	local radius2 = fc.Radius * fc.Radius
 	local calm = fc.Radius * FLEE_CALM_MULT
 	local calm2 = calm * calm
+	local full2 = FULL_DIST * FULL_DIST
 	local near2 = NEAR_DIST * NEAR_DIST
 	for _, rec in wild do
 		if rec.State == "carried" then
@@ -838,7 +869,7 @@ local function scan(now: number)
 				best, bx, bz = d2, dx, dz
 			end
 		end
-		rec.Near = best < near2
+		rec.Tier = if best < full2 then 0 elseif best < near2 then 1 else 2
 		if rec.Behavior == "flee" and rec.State == "wander" and not rec.Tired then
 			if best < (rec.Fleeing and calm2 or radius2) then
 				-- run directly away from the closest player
@@ -996,10 +1027,12 @@ local function wanderStep(rawDt: number)
 		rec.Lean += (lean - rec.Lean) * k
 		rec.YawOff += (yawOffTarget - rec.YawOff) * k
 
-		local write = rec.Near
+		-- a struggling (tugged) brainrot always animates at full rate for its thrower
+		local tier = if state == "tug" then 0 else rec.Tier
+		local write = tier == 0
 		if not write then
 			rec.FarAcc += dt
-			if rec.FarAcc >= FAR_INTERVAL then
+			if rec.FarAcc >= (if tier == 1 then MID_INTERVAL else FAR_INTERVAL) then
 				rec.FarAcc = 0
 				write = true
 			end
@@ -1012,45 +1045,88 @@ local function wanderStep(rawDt: number)
 	end
 end
 
+-- Ranch.Deposit inserts the entry first and rebuilds the ranch after. If it errors part-way we must not
+-- keep the brainrot "carried", or the next tick would deposit it a second time.
+local function safeDeposit(player: Player, rec: Rec): boolean?
+	local profile = ctx.Data.Get(player)
+	local ranch = profile and profile.Data and profile.Data.Ranch
+	local before = type(ranch) == "table" and #ranch or 0
+	local ok, result = pcall(ctx.Ranch.Deposit, player, rec.Def.Id, rec.Mut)
+	if ok then
+		return result == true
+	end
+	warn("[Creatures] deposit error: " .. tostring(result))
+	if type(ranch) == "table" and #ranch > before then
+		return true -- the entry made it into the save data; only the rebuild failed
+	end
+	return nil -- nothing changed: retry a bit later
+end
+
+local function finishDeposit(player: Player, rec: Rec)
+	-- bookkeeping first, so a failing notification can never cause a double deposit
+	if rec.TugBy then
+		endTug(rec.TugBy, false, "They made it home!")
+	end
+	clearCarry(player)
+	wild[rec.Uid] = nil
+	rec.Model:Destroy()
+	local ok, err = pcall(function()
+		local name = Builder.DisplayName(rec.Def, rec.Mut)
+		local income = rec.Def.Income * Config.MutationMult(rec.Mut) * ctx.IncomeMult(player)
+		ctx.Notify(player, name .. " joined your ranch! +" .. Util.Money(income) .. "/s", "good")
+		ctx.Remotes.Caught:FireClient(player, rec.Def.Id, rec.Mut)
+		ctx.Sync(player)
+	end)
+	if not ok then
+		warn("[Creatures] deposit feedback error: " .. tostring(err))
+	end
+end
+
 local function checkLoop()
+	local now = os.clock()
 	-- tug timeouts / rope snapping
 	for player, tug in tugs do
 		local hrp = hrpOf(player)
 		local rec = tug.Rec
-		local tooLong = os.clock() - tug.Start > Config.Tug.Timeout + 2
+		local tooLong = now - tug.Start > Config.Tug.Timeout + 2
 		local gone = wild[rec.Uid] == nil
 		local far = hrp == nil or (rec.Root.Position - hrp.Position).Magnitude > tug.Range * Config.Tug.BreakDistanceMult
 		if gone then
 			endTug(player, false, "It's gone!")
 		elseif tooLong then
 			endTug(player, false, "Too slow, it broke free!")
-		elseif far then
+		elseif far or tug.Att0.Parent == nil then
+			-- (Att0 loses its parent when the thrower's character is replaced)
 			endTug(player, false, "The rope snapped! Too far.")
 		elseif tug.IsSteal and rec.Carrier and isSafe(rec.Carrier) then
 			endTug(player, false, "They made it home!")
 		end
 	end
+	-- carriers whose character died or was replaced without a Died event (LoadCharacter, falling apart):
+	-- the weld no longer holds the brainrot to their current HumanoidRootPart
+	for player, rec in carrying do
+		local hrp = hrpOf(player)
+		local weld = rec.Weld
+		if not hrp or not weld or weld.Part0 ~= hrp or rec.Root.Parent == nil then
+			Creatures.DropCarried(player)
+		end
+	end
 	-- deposits
 	for player, rec in carrying do
-		if ctx.Ranch.IsInOwnPlot(player) then
-			if ctx.Ranch.Deposit(player, rec.Def.Id, rec.Mut) then
-				local name = Builder.DisplayName(rec.Def, rec.Mut)
-				local income = rec.Def.Income * Config.MutationMult(rec.Mut) * ctx.IncomeMult(player)
-				if rec.TugBy then
-					endTug(rec.TugBy, false, "They made it home!")
-				end
-				clearCarry(player)
-				wild[rec.Uid] = nil
-				rec.Model:Destroy()
-				ctx.Notify(player, name .. " joined your ranch! +" .. Util.Money(income) .. "/s", "good")
-				ctx.Remotes.Caught:FireClient(player, rec.Def.Id, rec.Mut)
-				ctx.Sync(player)
-			else
-				local last = fullWarned[player] or 0
-				if os.clock() - last > 4 then
-					fullWarned[player] = os.clock()
-					ctx.Notify(player, "Ranch full! Sell a brainrot (hold F) or buy more slots.", "error")
-				end
+		if now < (depositRetryAt[player] or 0) or not ctx.Ranch.IsInOwnPlot(player) then
+			continue
+		end
+		local deposited = safeDeposit(player, rec)
+		if deposited == true then
+			depositRetryAt[player] = nil
+			finishDeposit(player, rec)
+		elseif deposited == nil then
+			depositRetryAt[player] = now + DEPOSIT_RETRY
+		else
+			local last = fullWarned[player] or 0
+			if now - last > 4 then
+				fullWarned[player] = now
+				ctx.Notify(player, "Ranch full! Sell a brainrot (hold F) or buy more slots.", "error")
 			end
 		end
 	end
@@ -1106,6 +1182,16 @@ function Creatures.Init(context: any)
 	Players.PlayerRemoving:Connect(function(player)
 		Creatures.CleanupPlayer(player)
 	end)
+	-- a character can be replaced without dying (LoadCharacter): drop the carry and end the tug with it
+	local function watchCharacter(player: Player)
+		player.CharacterRemoving:Connect(function()
+			Creatures.CleanupPlayer(player)
+		end)
+	end
+	Players.PlayerAdded:Connect(watchCharacter)
+	for _, p in Players:GetPlayers() do
+		watchCharacter(p)
+	end
 end
 
 return Creatures

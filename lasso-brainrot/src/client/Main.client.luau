@@ -81,30 +81,67 @@ local function myRange(): number
 	return Config.RangeStuds(player:GetAttribute("Range") or 1)
 end
 
-local function canCatchZone(model: Model): boolean
-	local zoneId = model:GetAttribute("Zone")
-	local zone = zoneId and Config.Zones[zoneId]
-	return zone == nil or (player:GetAttribute("Power") or 1) >= zone.Requirement
-end
-
 local function isCarrying(): boolean
 	local c = player:GetAttribute("Carrying")
 	return c ~= nil and c ~= ""
 end
 
-local function isMine(model: Model): boolean
-	-- carried brainrots are welded above the carrier's head
-	local char = player.Character
+-- A carried brainrot is welded above its carrier's head: the server parents that WeldConstraint to the
+-- Root (the model's own welds live on the body parts). FindFirstChildOfClass allocates nothing, so
+-- this is safe to call per frame.
+local function carryWeldOf(model: Model): WeldConstraint?
 	local root = model.PrimaryPart
-	if not char or not root then
-		return false
+	local w = root and root:FindFirstChildOfClass("WeldConstraint")
+	return w
+end
+
+local function isMine(model: Model): boolean
+	local char = player.Character
+	local w = carryWeldOf(model)
+	local p0 = w and w.Part0
+	return char ~= nil and p0 ~= nil and p0:IsDescendantOf(char)
+end
+
+local function zoneRequirement(model: Model): number
+	-- stealing from a carrier ignores the zone's Power requirement (same as the server)
+	if carryWeldOf(model) then
+		return 0
 	end
-	for _, c in root:GetChildren() do
-		if c:IsA("WeldConstraint") and c.Part0 and c.Part0:IsDescendantOf(char) then
-			return true
-		end
+	local zoneId = model:GetAttribute("Zone")
+	local zone = type(zoneId) == "number" and Config.Zones[zoneId] or nil
+	return zone and zone.Requirement or 0
+end
+
+local function canCatchZone(model: Model): boolean
+	return (player:GetAttribute("Power") or 1) >= zoneRequirement(model)
+end
+
+-- Wild brainrot list, refreshed only when the folder changes (no per-frame GetChildren allocation).
+local wildList: { Instance } = {}
+local wildDirty = true
+creaturesFolder.ChildAdded:Connect(function()
+	wildDirty = true
+end)
+creaturesFolder.ChildRemoved:Connect(function()
+	wildDirty = true
+end)
+local function wildModels(): { Instance }
+	if wildDirty then
+		wildDirty = false
+		wildList = creaturesFolder:GetChildren()
 	end
-	return false
+	return wildList
+end
+
+-- Toasts for repeated button presses ("too far", "nothing in range") at most this often.
+local lastHintToast = -math.huge
+local function hintToast(text: string, kind: string)
+	local now = os.clock()
+	if now - lastHintToast < 1.2 then
+		return
+	end
+	lastHintToast = now
+	ui.Toast(text, kind)
 end
 
 local rayParams = RaycastParams.new()
@@ -130,18 +167,24 @@ local function creatureAtScreen(pos: Vector2, fromViewport: boolean): Model?
 	return nil
 end
 
--- Closest brainrot in range (used by the LASSO button and E key)
+-- Closest brainrot (used by the LASSO button and E key); skips your own carried one
 local function nearestCreature(): (Model?, number)
 	local root = hrp()
 	if not root then
 		return nil, math.huge
 	end
+	local myPos = root.Position
+	local carrying = isCarrying()
 	local best, bestDist = nil, math.huge
-	for _, model in creaturesFolder:GetChildren() do
-		if model:IsA("Model") and model.PrimaryPart and not isMine(model) then
-			local d = (model.PrimaryPart.Position - root.Position).Magnitude
-			if d < bestDist then
-				best, bestDist = model, d
+	for _, inst in wildModels() do
+		if inst:IsA("Model") then
+			local model = inst :: Model
+			local pp = model.PrimaryPart
+			if pp and not (carrying and isMine(model)) then
+				local d = (pp.Position - myPos).Magnitude
+				if d < bestDist then
+					best, bestDist = model, d
+				end
 			end
 		end
 	end
@@ -153,6 +196,7 @@ end
 ----------------------------------------------------------------------
 local THROW_COOLDOWN = 0.25 -- the server ignores throws faster than 0.2 s anyway
 local YANK_FLOOR = 3 -- a yank alone never drops progress below this (decay still can)
+local TUG_END_WAIT = 5 -- safety net: forget a finished tug if TugEnd never arrives
 
 local tug: any = nil
 local lastTap = 0
@@ -172,7 +216,7 @@ local function throwAt(model: Model?)
 	end
 	local dist = (model.PrimaryPart.Position - root.Position).Magnitude
 	if dist > myRange() + 4 then
-		ui.Toast("Too far! Get closer (range " .. myRange() .. ").", "error")
+		hintToast("Too far! Get closer (range " .. myRange() .. ").", "error")
 		return
 	end
 	local now = os.clock()
@@ -206,6 +250,7 @@ local function finishTug(success: boolean)
 		return
 	end
 	tug.Done = true
+	tug.DoneAt = os.clock()
 	Remotes.TugResult:FireServer(success)
 end
 
@@ -221,6 +266,7 @@ Remotes.TugStart.OnClientEvent:Connect(function(info)
 		Timeout = tonumber(info.Timeout) or Config.Tug.Timeout,
 		T0 = now,
 		Done = false,
+		DoneAt = 0,
 		NextYank = nil,
 	}
 	-- heavy brainrots yank the rope back at random intervals (simulated here, see SPEC "heavy")
@@ -249,6 +295,11 @@ Remotes.TugEnd.OnClientEvent:Connect(function(success, reason)
 end)
 
 RunService.RenderStepped:Connect(function(dt)
+	if tug and tug.Done and os.clock() - tug.DoneAt > TUG_END_WAIT then
+		-- the server always answers TugResult with TugEnd; never stay stuck in PULL mode if it didn't
+		tug = nil
+		ui.HideTug()
+	end
 	if tug and not tug.Done then
 		local now = os.clock()
 		tug.Progress -= tug.Decay * dt
@@ -280,7 +331,7 @@ local function primaryAction()
 		if model and dist <= myRange() + 4 then
 			throwAt(model)
 		else
-			ui.Toast("No brainrot in range. Walk closer!", "info")
+			hintToast("No brainrot in range. Walk closer!", "info")
 		end
 	end
 end
@@ -364,37 +415,61 @@ highlight.Parent = workspace
 
 local mouseIsPrimary = UserInputService.MouseEnabled and not UserInputService.TouchEnabled
 
+local COLOR_PULL = Color3.fromRGB(60, 200, 90)
+local COLOR_CARRY = Color3.fromRGB(140, 140, 140)
+local COLOR_READY = Color3.fromRGB(255, 120, 40)
+local COLOR_IDLE = Color3.fromRGB(180, 110, 70)
+local COLOR_OK = Color3.fromRGB(80, 255, 100)
+local COLOR_BAD = Color3.fromRGB(255, 70, 70)
+
+local function withinRange(model: Model, root: BasePart?): boolean
+	local pp = model.PrimaryPart
+	return root ~= nil and pp ~= nil and (pp.Position - root.Position).Magnitude <= myRange() + 4
+end
+
 RunService.RenderStepped:Connect(function()
 	if tug then
 		highlight.Adornee = nil
-		ui.SetAction("💪 PULL!", Color3.fromRGB(60, 200, 90), "")
+		-- 4th argument: pulse the button (C2 Hud.SetAction)
+		ui.SetAction("💪 PULL!", COLOR_PULL, "", true)
 		return
 	end
-	local target: Model? = nil
+	local root = hrp()
+	-- mouse hover wins when it is in range; otherwise the nearest brainrot in range (what LASSO/E throws at)
+	local hover: Model? = nil
 	if mouseIsPrimary then
-		target = creatureAtScreen(UserInputService:GetMouseLocation(), true)
+		hover = creatureAtScreen(UserInputService:GetMouseLocation(), true)
 	end
-	local nearest, dist = nearestCreature()
+	local target: Model? = nil
 	local inRange = false
-	if not target and nearest and dist <= myRange() + 4 then
-		target = nearest
-	end
-	if target and target.PrimaryPart then
-		local root = hrp()
-		inRange = root ~= nil and (target.PrimaryPart.Position - root.Position).Magnitude <= myRange() + 4
+	if hover and withinRange(hover, root) then
+		target, inRange = hover, true
+	else
+		local nearest, dist = nearestCreature()
+		if nearest and dist <= myRange() + 4 then
+			target, inRange = nearest, true
+		else
+			target = hover -- out of range: shown red
+		end
 	end
 	highlight.Adornee = target
+	local catchable = false
 	if target then
-		local ok = inRange and canCatchZone(target)
-		highlight.OutlineColor = ok and Color3.fromRGB(80, 255, 100) or Color3.fromRGB(255, 70, 70)
-		highlight.FillColor = highlight.OutlineColor
+		catchable = inRange and canCatchZone(target)
+		local c = if catchable then COLOR_OK else COLOR_BAD
+		highlight.OutlineColor = c
+		highlight.FillColor = c
 	end
 	if isCarrying() then
-		ui.SetAction("🤠 LASSO", Color3.fromRGB(140, 140, 140), "Bring it home first")
+		ui.SetAction("🤠 LASSO", COLOR_CARRY, "Bring it home first", false)
 	elseif target and inRange then
-		ui.SetAction("🤠 LASSO", Color3.fromRGB(255, 120, 40), "Tap LASSO, click it or press E")
+		if catchable then
+			ui.SetAction("🤠 LASSO", COLOR_READY, "Tap LASSO, click it or press E", true)
+		else
+			ui.SetAction("🤠 LASSO", COLOR_CARRY, "Need Lasso Power " .. zoneRequirement(target), false)
+		end
 	else
-		ui.SetAction("🤠 LASSO", Color3.fromRGB(180, 110, 70), "Walk up to a brainrot")
+		ui.SetAction("🤠 LASSO", COLOR_IDLE, "Walk up to a brainrot", false)
 	end
 end)
 
@@ -473,7 +548,22 @@ player:GetAttributeChangedSignal("Power"):Connect(refreshGates)
 player:GetAttributeChangedSignal("PlotIndex"):Connect(function()
 	task.spawn(refreshMarker)
 end)
-map:WaitForChild("Gates").ChildAdded:Connect(refreshGates)
+-- The gates are built after the map folder appears: never block the rest of this script on them.
+task.spawn(function()
+	local gates = map:FindFirstChild("Gates") or map:WaitForChild("Gates")
+	local pending = false
+	gates.ChildAdded:Connect(function()
+		-- a gate's attribute and labels can arrive just after the part itself
+		if not pending then
+			pending = true
+			task.delay(0.3, function()
+				pending = false
+				refreshGates()
+			end)
+		end
+	end)
+	refreshGates()
+end)
 player:GetAttributeChangedSignal("Carrying"):Connect(function()
 	ui.SetCarry(player:GetAttribute("Carrying"))
 	if ranchMarker then

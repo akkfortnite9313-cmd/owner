@@ -27,7 +27,7 @@ PLOT = 50
 
 TERRAIN_COLORS = {
     "Grass": "#6fc94c", "LeafyGrass": "#5fb847", "Ground": "#b48a5a", "Sand": "#efd59a", "Sandstone": "#d9a46b",
-    "Basalt": "#3b3343", "CrackedLava": "#ff7a1a", "Rock": "#8a93a4", "Mud": "#7a5a3a", "Water": "#4aa8ff",
+    "Basalt": "#3b3343", "CrackedLava": "#ff7a1a", "Rock": "#8a93a4", "Mud": "#7a5a3a",
     "Slate": "#5d6470", "Cobblestone": "#9a9aa4", "Snow": "#dfe9f5", "Glacier": "#9ccbee", "Ice": "#7fbfee",
 }
 
@@ -1160,9 +1160,11 @@ for p in place:
 # ---------------------------------------------------------------- ambient particle volumes (rates are per volume)
 ambient.append(["butterflies", 0, 4, (ZONES[0][0] + ZONES[0][1]) / 2, 236, 5, ZONES[0][1] - ZONES[0][0] - 4, 9])
 ambient.append(["butterflies", 0, 4, -66, 236, 5, 150, 5])
+ambient.append(["dust", 0, 3, (ZONES[1][0] + ZONES[1][1]) / 2, 236, 4, ZONES[1][1] - ZONES[1][0] - 4, 8])
 ambient.append(["embers", 0, 1, (ZONES[2][0] + ZONES[2][1]) / 2, 236, 2, ZONES[2][1] - ZONES[2][0] - 4, 22])
 ambient.append(["embers", 0, 0.6, RIVER_Z, 232, 1, 16, 16])
-ambient.append(["snow", 0, 34, (Z4[0] + Z4[1]) / 2 + 2, 300, 2, Z4[1] - Z4[0] - 4, 110])
+ambient.append(["haze", 0, 0.6, RIVER_Z, 232, 1, 14, 6])
+ambient.append(["snow", 0, 34, (Z4[0] + Z4[1]) / 2 + 2, 300, 2, Z4[1] - Z4[0] - 4, 90])
 ambient.append(["plume", VX, V_TOP + 6, VZ, 10, 4, 10, 1])
 
 

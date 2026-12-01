@@ -1,11 +1,12 @@
 """NoodleMoo - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a chubby white cow with black patches, a pink snout with nostrils, long-lashed eyes,
-a forelock, curved horns, pink-lined ears, cloven hooves, a red collar with a golden bell, a
-tufted tail - and noodles dangling from her mouth mid-slurp.
-Mega: Ramen Moo - she wears a giant ramen bowl as armour: broth with noodles, a naruto swirl,
-soft-boiled eggs and green onions, nori sheets rising behind her like a cape, noodles spilling
-over the rim, crossed chopsticks, steam, a hachimaki headband and a glowing golden bell.
+Stage 1: a chubby white cow with black patches, a pink snout, long-lashed eyes, curved horns,
+pink-lined ears, cloven hooves, a red collar with a golden bell and a tufted tail. She wears an
+instant-noodle cup as a hat (noodles spilling over, foil lid peeled back, chopsticks stuck in) and
+slurps wavy noodles.
+Mega: Ramen Moo - she bathes in a royal red-lacquer ramen bowl with a gold lip and foot ring, front
+hooves folded over the rim. Broth with noodles, a naruto swirl, soft-boiled eggs and green onions,
+nori sheets behind her, golden chopsticks, steam, a hachimaki headband, gold horn tips and a glowing bell.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -91,7 +92,7 @@ def star(m, pos, s, color, normal=(0, 0, -1), mat="Neon"):
 
 # ------------------------------------------------------------------ design
 W, SP, PK, PK2 = "#f7f7f7", "#2a2a30", "#ffb3c7", "#e88aa6"
-HOOF, HORN, NOODLE = "#4a3426", "#f3e6c4", "#ffd35c"
+HOOF, HORN, NOODLE = "#4a3426", "#f3e6c4", "#ffd966"
 BODY_C, BODY_R = (0, 2.3, 0.45), (2.9, 2.4, 4.0)
 HEAD_C, HEAD_R = (0, 3.75, -1.85), (2.5, 2.2, 2.2)
 SN_C, SN_R = (0, 3.1, -2.8), (1.95, 1.15, 1.0)
@@ -116,19 +117,37 @@ def smile_on(m, c, r, x, y, w, color=MOUTH):
         decal(m, "B", (w / 4.0, 0.07, w * 0.1), c, r, d, color, spin=-t * 30, sink=-0.01)
 
 
+def slurp_noodles(m):
+    """Three long wavy noodles dangling from the smile (mid-slurp)."""
+    for x0, pts in ((-0.2, ((-0.27, 2.42), (-0.2, 2.06))),
+                    (0.02, ((0.08, 2.38), (-0.02, 1.98), (0.06, 1.7))),
+                    (0.22, ((0.3, 2.44), (0.24, 2.12)))):
+        p = (x0, 2.78, Model.front(SN_C, SN_R, x0, 2.78) + 0.03)
+        for j, (xx, yy) in enumerate(pts):
+            q = (xx, yy, p[2] - 0.05)
+            m.seg(p, q, 0.1, NOODLE)
+            m.E(0.1, q, NOODLE)
+            p = q
+
+
 def cow(m, mega):
     m.E(BODY_R, BODY_C, W, paint=True)
     # patches (unpainted, so a Gold or Rainbow cow keeps her spots)
     side_patch(m, 1, 2.55, -0.35, (1.2, 1.3, 1.6))
-    side_patch(m, 1, 2.05, 1.45, (1.0, 1.0, 1.3))
-    side_patch(m, -1, 2.4, 0.65, (1.2, 1.5, 1.9))
+    if not mega:
+        side_patch(m, 1, 2.05, 1.45, (1.0, 1.0, 1.3))
+    else:
+        side_patch(m, 1, 2.75, 1.35, (0.9, 0.9, 1.1))
+    side_patch(m, -1, 2.55, 0.65, (1.2, 1.4, 1.9))
     side_patch(m, -1, 2.95, -0.75, (0.8, 0.8, 0.9))
     top_patch(m, 0.35, 1.25, (1.4, 0.9, 1.4))
-    # legs with cloven hooves (two toes each)
-    for (x, z) in LEGS:
-        m.E((0.8, 1.6, 0.8), (x, 1.05, z), W, paint=True)
-        for k in (-1, 1):
-            m.E((0.42, 0.42, 0.84), (x + k * 0.2, 0.21, z - 0.04), HOOF)
+    if not mega:
+        # legs with cloven hooves (two toes each)
+        for (x, z) in LEGS:
+            m.E((0.8, 1.6, 0.8), (x, 1.05, z), W, paint=True)
+            for k in (-1, 1):
+                m.E((0.42, 0.42, 0.84), (x + k * 0.2, 0.21, z - 0.04), HOOF)
+        m.E((0.5, 0.62, 0.62), (1.1, 1.3, -0.8), SP)          # patch on one front leg
     # head, face patch, snout, nostrils, smile
     m.E(HEAD_R, HEAD_C, W, paint=True)
     m.E((1.25, 1.05, 1.2), (0.75, 4.25, -2.05), SP)
@@ -154,16 +173,42 @@ def cow(m, mega):
         m.seg((sd * 0.88, 4.95, -1.72), (sd * 0.82, 5.22, -1.66), 0.2, tip_col, kind="E")
     # forelock tuft
     m.tuft(0, 4.72, -2.2, W, n=3, size=0.28, spread=0.2, up=(0, 0.55, -0.8))
-    # noodles dangling from the mouth (mid-slurp)
-    for (x0, pts) in ((-0.2, ((0.07, -0.3, -0.08), (-0.08, -0.32, 0.04))),
-                      (0.03, ((-0.07, -0.34, -0.1), (0.08, -0.34, 0.0), (-0.06, -0.3, 0.08))),
-                      (0.24, ((0.07, -0.26, -0.06),))):
-        p = (x0, 2.8, Model.front(SN_C, SN_R, x0, 2.8) - 0.02)
-        for (dx, dy, dz) in pts:
-            q = (p[0] + dx, p[1] + dy, p[2] + dz)
-            m.seg(p, q, 0.12, NOODLE)
-            m.E(0.12, q, NOODLE)
-            p = q
+    slurp_noodles(m)
+
+
+def noodle_cup(m):
+    """Stage-1 signature: an instant-noodle cup worn as a hat, noodles spilling over, chopsticks stuck in."""
+    tilt = math.radians(-14)                       # leans toward her left ear
+    u = (math.sin(-tilt), math.cos(tilt), 0.0)     # cup axis
+    side = (math.cos(tilt), math.sin(tilt), 0.0)
+    T = (0.08, 4.72, -1.45)
+
+    def P(x, y, z):
+        return [T[0] + side[0] * x + u[0] * y, T[1] + side[1] * x + u[1] * y, T[2] + z]
+
+    def cyl(h, d, y, col, mat="SmoothPlastic"):
+        m.add("C", (h, d, d), P(0, y, 0), col, euler(u, (0, 0, 1)), m=mat)
+
+    cyl(0.42, 0.74, 0.16, "#fff3dc")                 # cup body
+    cyl(0.3, 0.84, 0.5, "#e63946")                   # red top band
+    cyl(0.1, 0.62, 0.22, "#ffcf3f")                  # yellow label stripe
+    cyl(0.07, 0.9, 0.66, WHITE)                      # rim
+    m.add("E", (0.78, 0.3, 0.78), P(0, 0.7, 0), NOODLE, euler(side, u))   # noodle mound
+    # noodles spilling over the rim
+    for sx, sz in ((0.42, -0.12), (-0.38, -0.18)):
+        a = P(sx * 0.9, 0.72, sz)
+        b = P(sx * 1.12, 0.48, sz - 0.05)
+        c = P(sx * 1.05, 0.26, sz - 0.02)
+        m.seg(a, b, 0.11, NOODLE, kind="E")
+        m.seg(b, c, 0.11, NOODLE, kind="E")
+    # peeled-back foil lid
+    lid_c = P(0.0, 0.92, 0.5)
+    m.add("C", (0.05, 0.8, 0.8), lid_c, "#ffdf7a", euler((0, 0.45, 1), (1, 0, 0)))
+    m.add("C", (0.06, 0.34, 0.34), [lid_c[0], lid_c[1] - 0.03, lid_c[2] - 0.06], "#e63946",
+          euler((0, 0.45, 1), (1, 0, 0)))
+    # chopsticks
+    for a, b in ((P(0.1, 0.6, -0.05), P(0.62, 1.45, 0.12)), (P(-0.05, 0.6, 0.05), P(0.45, 1.5, 0.32))):
+        m.seg(a, b, 0.09, "#d9a066")
 
 
 def collar_bell(m, mega):
@@ -180,7 +225,7 @@ def collar_bell(m, mega):
 
 def tail(m, mega):
     if mega:
-        pts = [(0, 2.8, 1.95), (0.15, 3.3, 2.45), (0.25, 3.75, 2.55)]
+        pts = [(0, 2.85, 2.25), (0.2, 3.4, 2.7), (0.32, 3.95, 2.75)]
     else:
         pts = [(0, 2.95, 2.1), (0.1, 2.55, 2.75), (0.16, 1.95, 2.95)]
     for a, b in zip(pts, pts[1:]):
@@ -192,66 +237,69 @@ def tail(m, mega):
     m.E(0.24, (e[0] - 0.1, e[1] + dy * 1.3, e[2] - 0.04), SP)
 
 
-# ------------------------------------------------------------------ Mega: ramen bowl armour
-BOWL_Y0, BOWL_TOP, BOWL_D, BOWL_Z = 1.85, 2.55, 4.6, 0.45
+# ------------------------------------------------------------------ Mega: Ramen Moo bathing in a royal ramen bowl
+BOWL_Z, BOWL_D, RIM_Y = 0.45, 4.9, 2.3
+LACQ, LACQ2 = "#d62828", "#8e1010"
 
 
 def ramen_bowl(m):
-    red, red2 = "#d62828", "#a51818"
-    m.C(BOWL_TOP - BOWL_Y0, BOWL_D, (0, (BOWL_Y0 + BOWL_TOP) / 2, BOWL_Z), red, axis="y")
-    m.E((BOWL_D, 1.4, BOWL_D), (0, BOWL_Y0, BOWL_Z), red)
-    m.C(0.12, BOWL_D + 0.12, (0, BOWL_TOP - 0.04, BOWL_Z), GOLD, axis="y")           # golden lip
-    m.C(0.12, BOWL_D + 0.04, (0, 2.18, BOWL_Z), WHITE, axis="y")                     # white band
-    for i in range(8):                                                                # band pattern
-        a = math.radians(i * 45 + 22)
-        m.E((0.22, 0.22, 0.12), (math.cos(a) * (BOWL_D / 2 + 0.03), 2.18, BOWL_Z + math.sin(a) * (BOWL_D / 2 + 0.03)),
-            red2, (0, -math.degrees(a) + 90, 0))
-    m.C(0.05, BOWL_D - 0.25, (0, BOWL_TOP + 0.01, BOWL_Z), "#f2b54d", axis="y")      # broth
+    R = BOWL_D / 2
+    m.C(0.42, 2.5, (0, 0.21, BOWL_Z), GOLD, axis="y")                                 # golden foot ring
+    m.E((BOWL_D, 2.0, BOWL_D), (0, RIM_Y - 1.0, BOWL_Z), LACQ)                          # rounded bottom
+    m.C(1.0, BOWL_D, (0, RIM_Y - 0.5, BOWL_Z), LACQ, axis="y")                          # straight upper wall
+    m.C(0.16, BOWL_D + 0.16, (0, RIM_Y, BOWL_Z), GOLD, axis="y")                       # golden lip
+    m.C(0.22, BOWL_D + 0.04, (0, RIM_Y - 0.48, BOWL_Z), WHITE, axis="y")               # white band
+    m.C(0.05, BOWL_D - 0.1, (0, RIM_Y + 0.06, BOWL_Z), "#f0b04a", axis="y")            # broth
+    # gold diamond pattern on the white band
+    for i in range(10):
+        a = math.radians(i * 36 + 18)
+        n = (math.cos(a), 0, math.sin(a))
+        pos = (n[0] * (R + 0.03), RIM_Y - 0.48, BOWL_Z + n[2] * (R + 0.03))
+        m.add("B", (0.07, 0.2, 0.2), pos, GOLD, (45, -math.degrees(a), 0))
+    # soft dark bands just under the lip
+    m.C(0.08, BOWL_D + 0.02, (0, RIM_Y - 0.14, BOWL_Z), LACQ2, axis="y")
+
+
+def front_hooves(m):
+    """Front legs folded over the front rim of the bowl, like resting her arms on a bathtub."""
+    for sd in (-1, 1):
+        a, b = (sd * 0.95, 2.45, -0.95), (sd * 1.15, 2.6, -2.1)
+        m.seg(a, b, 0.62, W, kind="E", paint=True)
+        for k in (-1, 1):
+            m.E((0.3, 0.3, 0.5), (sd * 1.15 + k * 0.15, 2.58, -2.32), HOOF, (25, 0, 0))
 
 
 def toppings(m):
-    y = BOWL_TOP + 0.04
-    # noodles swirling on the broth
-    for (pts) in (((1.55, -1.3), (1.85, -0.6), (1.6, 0.1), (1.9, 0.8)),
-                  ((-1.6, 0.6), (-1.9, 1.3), (-1.55, 1.95)),
-                  ((-0.9, 2.3), (-0.2, 2.62), (0.6, 2.45))):
+    y = RIM_Y + 0.09
+    # noodles swirling on the broth beside her
+    for pts in (((-1.75, -0.9), (-2.0, -0.2), (-1.7, 0.5), (-2.0, 1.2), (-1.6, 1.85)),
+                ((1.8, 1.2), (1.55, 1.9), (0.9, 2.3))):
         for a, b in zip(pts, pts[1:]):
-            m.seg((a[0], y, a[1]), (b[0], y, b[1]), 0.13, NOODLE, kind="E")
-    # naruto swirl
-    m.C(0.12, 0.72, (1.4, y + 0.02, 1.7), WHITE, axis="y")
-    m.C(0.13, 0.4, (1.4, y + 0.03, 1.7), "#ff6fa0", axis="y")
-    m.C(0.14, 0.16, (1.4, y + 0.04, 1.7), WHITE, axis="y")
-    # soft-boiled egg halves
-    for (x, z, yaw) in ((-1.55, -0.85, 20), (0.95, -1.25, -30)):
-        m.E((0.75, 0.45, 0.95), (x, y, z), "#fffaf0", (0, yaw, 0))
-        m.E((0.4, 0.14, 0.5), (x, y + 0.2, z), "#ffa51f", (0, yaw, 0))
+            m.seg((a[0], y, a[1]), (b[0], y, b[1]), 0.15, NOODLE, kind="E")
+    # naruto fishcake
+    m.C(0.12, 0.74, (1.75, y + 0.03, 0.35), WHITE, axis="y")
+    m.C(0.13, 0.42, (1.75, y + 0.04, 0.35), "#ff6fa0", axis="y")
+    m.C(0.14, 0.16, (1.75, y + 0.05, 0.35), WHITE, axis="y")
+    # soft-boiled egg halves at the front corners
+    for (x, z, yaw) in ((-1.5, -1.35, 25), (1.55, -1.25, -30)):
+        m.E((0.72, 0.42, 0.92), (x, y, z), "#fffaf0", (0, yaw, 0))
+        m.E((0.4, 0.14, 0.5), (x, y + 0.19, z), "#ffa51f", (0, yaw, 0))
     # green onion rings
-    for (x, z) in ((1.15, 0.65), (-1.2, 1.75), (1.75, 1.15), (-1.85, -0.2)):
-        m.C(0.08, 0.2, (x, y + 0.02, z), "#6ad04a", axis="y")
-    # nori sheets rising behind like a cape
+    for (x, z) in ((1.95, -0.45), (-1.25, 2.3), (1.3, 1.65), (-2.05, -1.25), (0.3, -1.85)):
+        m.C(0.08, 0.22, (x, y + 0.02, z), "#6ad04a", axis="y")
+    # nori sheets standing up behind her like a backrest
     for sd in (-1, 1):
-        m.B((0.85, 1.05, 0.06), (sd * 0.55, 2.95, 2.4), "#1e3b2a", (-14, sd * 14, 0))
-    # crossed chopsticks behind
-    for (a, b) in (((-1.3, 2.4, 1.8), (-0.2, 5.0, 2.55)), ((-0.5, 2.4, 2.1), (-1.75, 4.9, 2.6))):
-        m.seg(a, b, 0.12, "#c1121f")
+        m.B((0.95, 1.25, 0.06), (sd * 0.75, 2.85, 2.55), "#1e3b2a", (-12, -sd * 18, sd * 6))
+    # golden chopsticks stuck in the bowl at the back
+    for (a, b) in (((1.25, 2.3, 1.7), (2.0, 4.6, 2.55)), ((1.55, 2.3, 1.45), (2.45, 4.45, 2.1))):
+        m.seg(a, b, 0.13, GOLD)
         d = [b[i] - a[i] for i in range(3)]
         L = math.sqrt(sum(v * v for v in d))
-        tip = [b[i] - d[i] / L * 0.2 for i in range(3)]
-        m.seg(tip, b, 0.13, GOLD)
-    # noodles spilling over the back rim and draping down the side of the bowl (noodle cape)
-    R = BOWL_D / 2 + 0.07
-    for (th0, wig) in ((68, 5), (92, -5), (116, 5)):
-        ys = (2.62, 2.3, 2.0, 1.72, 1.42)
-        pts = []
-        for j, yy in enumerate(ys):
-            th = math.radians(th0 + (wig if j % 2 else -wig) * 0.6)
-            rr = R if yy >= BOWL_Y0 else (BOWL_D / 2) * math.sqrt(max(0.0, 1 - ((BOWL_Y0 - yy) / 0.7) ** 2)) + 0.07
-            pts.append((math.cos(th) * rr, yy, BOWL_Z + math.sin(th) * rr))
-        for a, b in zip(pts, pts[1:]):
-            m.seg(a, b, 0.15, NOODLE)
+        tip = [b[i] - d[i] / L * 0.35 for i in range(3)]
+        m.seg(tip, b, 0.15, LACQ)
     # steam curling up from the broth
-    for (p, s) in (((-1.55, 3.0, 0.2), 0.55), ((-1.78, 3.38, 0.08), 0.44), ((-1.6, 3.72, -0.02), 0.34)):
-        m.E((s, s * 0.8, s), p, WHITE, tr=0.5)
+    for (p, s) in (((-1.78, 2.58, 1.95), 0.55), ((-1.92, 2.95, 2.08), 0.46), ((-1.8, 3.27, 2.2), 0.36)):
+        m.E((s, s * 0.8, s), p, WHITE, tr=0.45)
 
 
 def headband(m):
@@ -274,8 +322,10 @@ def build(stage=1):
     collar_bell(m, mega)
     tail(m, mega)
     if not mega:
+        noodle_cup(m)
         return m
     ramen_bowl(m)
+    front_hooves(m)
     toppings(m)
     headband(m)
     m.fx.append("sparkle")

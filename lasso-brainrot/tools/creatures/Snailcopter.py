@@ -1,9 +1,10 @@
 """Snailcopter - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a chubby mint snail whose spiral pastel shell carries a little helicopter rotor (and a
+Stage 1: a chubby sky-blue snail whose spiral pastel shell carries a little helicopter rotor (and a
 tiny tail rotor on the tip of its tail), with big eyes on wobbly eye stalks and a happy grin.
-Mega: Jet Snailcopter - the shell became a chrome jet engine: twin neon thrusters, swept wings
-with navigation lights, a four-blade turbo rotor, pilot goggles and a flying red scarf.
+Mega: Jet Snailcopter - an indigo, hot-pink and gold "night jet" shell with a glowing racing stripe,
+twin jet pods with neon thrusters, swept wings with navigation lights, a coaxial twin turbo rotor,
+gold pilot goggles and a flying pink scarf.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -88,7 +89,7 @@ def star(m, pos, s, color, normal=(0, 0, -1), mat="Neon"):
             m.add("W", (0.1, h, w / 2), c, color, euler(xa, dirv), m=mat)
 
 # ------------------------------------------------------------------ design
-BODY, BELLY, SPOT = "#86e6b4", "#c2f7dc", "#5fcf98"
+BODY, BELLY, SPOT = "#7fd0ff", "#c9ecff", "#58b4ee"
 PINK, LAV, BUTTER = "#ff9ccc", "#a98bff", "#ffe08a"
 FOOT_C, FOOT_R = (0, 0.55, 0.5), (2.3, 1.1, 5.0)
 HEAD_C, HEAD_R = (0, 1.6, -1.45), (2.2, 2.6, 2.0)
@@ -131,7 +132,7 @@ def face(m, mega):
     for sd in (-1, 1):
         decal(m, "C", (0.06, 0.52, 0.52), HEAD_C, HEAD_R, fdir(HEAD_C, HEAD_R, sd * 0.8, 1.95), BLUSH, tr=0.2)
         for fx, fy in ((0.66, 2.16), (0.9, 2.2), (0.78, 2.08)):
-            decal(m, "E", (0.08, 0.05, 0.08), HEAD_C, HEAD_R, fdir(HEAD_C, HEAD_R, sd * fx, fy), "#3f9a6e",
+            decal(m, "E", (0.08, 0.05, 0.08), HEAD_C, HEAD_R, fdir(HEAD_C, HEAD_R, sd * fx, fy), "#3d8fc4",
                   sink=-0.03)
 
 
@@ -141,7 +142,7 @@ WHORLS = [((0.3, 2.55, 0.95), (1.75, 2.6, 2.6)), ((0.56, 2.82, 1.18), (1.42, 1.8
 
 def shell(m, base, w1, w2, w3, apex, mat="SmoothPlastic", dots=True):
     """Shell with eccentric whorls on both sides (each smaller one shifted up and back = spiral)."""
-    m.E(SHELL_R, SHELL_C, base, m=mat)
+    m.E(SHELL_R, SHELL_C, base, m=mat, paint=True)
     cols = (w1, w2, w3, apex)
     for sd in (-1, 1):
         for (c, r), col in zip(WHORLS, cols):
@@ -166,20 +167,25 @@ def shell(m, base, w1, w2, w3, apex, mat="SmoothPlastic", dots=True):
 def rotor(m, mega):
     hub_y = 4.62
     m.C(0.14, 0.58, (0, 4.05, 0.95), GOLD, axis="y")
-    m.C(0.58, 0.18, (0, 4.32, 0.95), "#aab3c5", axis="y")
+    m.C(0.58 if not mega else 1.0, 0.18, (0, 4.32 if not mega else 4.53, 0.95), "#aab3c5", axis="y")
     m.E((0.46, 0.32, 0.46), (0, hub_y, 0.95), "#ffd23f")
-    m.E(0.22, (0, hub_y + 0.16, 0.95), "#ff7a8a")
-    yaws = (25, 115) if not mega else (25, 70, 115, 160)
-    L = 4.2 if not mega else 4.0
-    for yaw in yaws:
-        a = math.radians(yaw)
-        m.B((L, 0.07, 0.36), (0, hub_y, 0.95), "#f4f6fb", (0, yaw, 0))
-        for sd in (-1, 1):
-            p = (sd * math.cos(a) * (L / 2 - 0.25), hub_y + 0.005, 0.95 - sd * math.sin(a) * (L / 2 - 0.25))
-            if mega:
-                m.B((0.5, 0.09, 0.4), p, "#3dfcff", (0, yaw, 0), m="Neon")
-            else:
-                m.B((0.5, 0.09, 0.4), p, "#ff7a8a", (0, yaw, 0))
+    levels = [(hub_y, 0)] if not mega else [(hub_y, 0), (hub_y + 0.42, 45)]
+    if mega:
+        m.E((0.4, 0.28, 0.4), (0, hub_y + 0.42, 0.95), "#ffd23f")
+        m.E((0.26, 0.26, 0.26), (0, hub_y + 0.6, 0.95), "#3dfcff", m="Neon")
+    else:
+        m.E(0.22, (0, hub_y + 0.16, 0.95), "#ff7a8a")
+    L = 4.2 if not mega else 4.1
+    for (yy, off) in levels:
+        for yaw in (25 + off, 115 + off):
+            a = math.radians(yaw)
+            m.B((L, 0.07, 0.36), (0, yy, 0.95), "#f4f6fb", (0, yaw, 0))
+            for sd in (-1, 1):
+                p = (sd * math.cos(a) * (L / 2 - 0.25), yy + 0.005, 0.95 - sd * math.sin(a) * (L / 2 - 0.25))
+                if mega:
+                    m.B((0.5, 0.09, 0.4), p, "#3dfcff" if off == 0 else "#ff7ac8", (0, yaw, 0), m="Neon")
+                else:
+                    m.B((0.5, 0.09, 0.4), p, "#ff7a8a", (0, yaw, 0))
 
 
 def tail_rotor(m):
@@ -194,21 +200,20 @@ def tail_rotor(m):
 def goggles(m):
     # pilot goggles pushed up on the forehead: leather strap around the head, two glass lenses
     k = math.sqrt(1 - ((2.35 - HEAD_C[1]) / (HEAD_R[1] / 2)) ** 2)
-    m.E((HEAD_R[0] * k + 0.1, 0.24, HEAD_R[2] * k + 0.1), (0, 2.35, HEAD_C[2]), "#7a4a22", (8, 0, 0))
+    m.E((HEAD_R[0] * k + 0.1, 0.24, HEAD_R[2] * k + 0.1), (0, 2.35, HEAD_C[2]), "#6a3fb8", (8, 0, 0))
     for sd in (-1, 1):
         p, n = surf(HEAD_C, HEAD_R, fdir(HEAD_C, HEAD_R, sd * 0.42, 2.42))
-        m.add("C", (0.22, 0.62, 0.62), [p[i] + n[i] * 0.06 for i in range(3)], "#c9a14a", euler(n, (0, 1, 0)),
-              m="Metal")
+        m.add("C", (0.22, 0.62, 0.62), [p[i] + n[i] * 0.06 for i in range(3)], "#ffc61a", euler(n, (0, 1, 0)))
         m.add("C", (0.12, 0.48, 0.48), [p[i] + n[i] * 0.15 for i in range(3)], "#7fe9ff", euler(n, (0, 1, 0)),
               m="Glass")
         m.add("E", (0.14, 0.05, 0.08), [p[i] + n[i] * 0.22 + (0.08, 0.1, 0)[i] for i in range(3)], WHITE,
               euler(n, (0, 1, 0)), m="Neon")
     pc = fdir(HEAD_C, HEAD_R, 0, 2.45)
-    decal(m, "B", (0.3, 0.12, 0.12), HEAD_C, HEAD_R, pc, "#c9a14a", sink=-0.04)
+    decal(m, "B", (0.3, 0.12, 0.12), HEAD_C, HEAD_R, pc, "#ffc61a", sink=-0.04)
 
 
 def scarf(m):
-    red, red2 = "#e8283c", "#b5142b"
+    red, red2 = "#ff4fa3", "#d6307f"
     k = math.sqrt(1 - ((1.05 - HEAD_C[1]) / (HEAD_R[1] / 2)) ** 2)
     m.E((HEAD_R[0] * k + 0.25, 0.42, HEAD_R[2] * k + 0.25), (0, 1.05, HEAD_C[2] + 0.05), red, m="Fabric")
     # knot and two tails flying back along the side
@@ -218,22 +223,28 @@ def scarf(m):
 
 
 def jets(m):
-    chrome, dark = "#d9e1ef", "#2a3040"
+    pod, dark = "#f4f6fb", "#3a3f55"
     for sd in (-1, 1):
         x, y, z0, z1 = sd * 1.35, 1.95, 0.35, 2.35
         zc = (z0 + z1) / 2
-        m.C(z1 - z0, 0.78, (x, y, zc), chrome, axis="z", m="Metal")
-        m.C(0.18, 0.86, (x, y, z0 - 0.02), "#ff7a8a", axis="z")                 # intake lip
+        m.C(z1 - z0, 0.78, (x, y, zc), pod, axis="z")
+        m.C(0.18, 0.86, (x, y, z0 - 0.02), GOLD, axis="z")                       # intake lip
         m.C(0.08, 0.6, (x, y, z0 - 0.1), dark, axis="z")                        # intake
-        m.C(0.3, 0.66, (x, y, z1 + 0.1), "#596277", axis="z", m="Metal")         # nozzle
+        m.C(0.3, 0.66, (x, y, z1 + 0.1), "#4b2bc4", axis="z")                    # nozzle
         m.E((0.56, 0.56, 1.1), (x, y, z1 + 0.62), "#3dfcff", m="Neon", tr=0.15)  # thruster glow
         m.E((0.3, 0.3, 0.7), (x, y, z1 + 0.42), WHITE, m="Neon")
-        m.seg((sd * 0.75, 2.2, zc), (x, y, zc), 0.26, chrome, m="Metal")         # pylon
-        m.C(0.12, 0.82, (x, y, zc + 0.35), "#ff7a8a", axis="z")                  # pod stripe
-        m.add("W", (0.08, 0.42, 0.42), (sd * 2.5, 2.42, 1.62), "#ffb3d6", (0, 0, 0))  # wing fin
-        # swept wing with a navigation light
-        m.add("B", (1.25, 0.1, 0.62), (sd * 1.95, 2.25, 1.15), "#ffb3d6", (0, sd * 28, -sd * 8))
-        m.E(0.2, (sd * 2.55, 2.17, 1.48), "#ff3d5a" if sd < 0 else "#3dff7a", m="Neon")
+        m.seg((sd * 0.75, 2.2, zc), (x, y, zc), 0.26, pod)                       # pylon
+        m.C(0.12, 0.82, (x, y, zc + 0.35), "#ff7ac8", axis="z")                  # pod stripe
+        # swept-back wing from the pod, pink tip, fin and navigation light at the tip
+        root, tip = (x + sd * 0.3, y + 0.12, zc - 0.2), (sd * 2.6, y + 0.28, zc + 0.55)
+        d = [tip[i] - root[i] for i in range(3)]
+        L = math.sqrt(sum(v * v for v in d))
+        mid = [(root[i] + tip[i]) / 2 for i in range(3)]
+        m.add("B", (L, 0.1, 0.62), mid, pod, euler(d, (0, 1, 0)))
+        tp = [root[i] + d[i] * 0.86 for i in range(3)]
+        m.add("B", (L * 0.3, 0.12, 0.64), tp, "#ff7ac8", euler(d, (0, 1, 0)))
+        m.add("W", (0.08, 0.42, 0.46), (tip[0], tip[1] + 0.25, tip[2] + 0.05), "#ff7ac8", (0, 0, 0))
+        m.E(0.22, (tip[0] + sd * 0.04, tip[1], tip[2] - 0.2), "#ff3d5a" if sd < 0 else "#3dff7a", m="Neon")
 
 
 def build(stage=1):
@@ -249,7 +260,7 @@ def build(stage=1):
         return m
 
     # ---------------------------------------------------------------- Mega: Jet Snailcopter
-    shell(m, "#d9e1ef", PINK, "#3dfcff", LAV, "#ff7a8a", dots=False)
+    shell(m, "#4b2bc4", "#ff5fb8", "#6d48ec", "#ffc61a", "#3dfcff", dots=False)
     m.E((0.16, SHELL_R[1] + 0.06, SHELL_R[2] + 0.06), SHELL_C, "#3dfcff", m="Neon")   # racing stripe
     rotor(m, True)
     jets(m)

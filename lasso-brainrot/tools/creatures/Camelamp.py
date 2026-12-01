@@ -1,12 +1,14 @@
 """Camelamp - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
 Stage 1: a tan chibi camel whose hump is a golden genie lamp (lid with knob, spout pointing back, loop
-handle, ruby and sapphire gems) puffing a curly lavender smoke wisp, sitting on a purple saddle cloth with
-teal diamonds and tassels; big heavy-lidded lashy eyes, droopy split lips, a red fez with a black tassel,
-knobbly legs with padded two-toed feet and a tufted tail.
-Mega: Genie Camel - kneeling on a hovering magic carpet (gold border, medallion, curled front edge, gold
-tassels, magic sparkles underneath), a teal turban with a ruby brooch and a feather plume, gold hoop
-earrings and anklets, a bigger lamp and a glowing genie smoke swirl.
+handle, ruby and sapphire gems) puffing a curly lavender smoke wisp, sitting on a plush purple saddle cloth
+that hugs the back (gold inset line, teal diamond medallions, teal tassels on the hem); a smooth arched neck
+with a pale throat, big heavy-lidded lashy eyes, droopy split lips with a little smile, a red fez with a
+black tassel, knobbly legs with padded two-toed feet and a tufted tail.
+Mega: Genie Camel - kneeling on a magic carpet (gold border, medallion, curled front edge, gold tassels)
+that floats on a little genie cloud, a teal turban with a ruby brooch and a feather plume, gold hoop
+earrings, a jewelled gold collar, gold anklets, a bigger lamp, a glowing genie smoke swirl and a
+magenta/gold saddle cloth with glowing ruby medallions.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -149,9 +151,8 @@ def body(m, mega=False):
     m.E(BODY_R, BODY_C, TAN, paint=True)
     m.E((1.8, 1.0, 2.5), (0, 1.75, 0.45), CREAM, paint=True)                               # belly
     # neck arching forward and up, shaggy throat fur
-    m.E((1.4, 1.3, 1.3), (0, 2.85, -0.72), TAN, paint=True)
-    m.seg((0, 2.95, -0.85), (0, 4.4, -1.5), 1.02, TAN, kind="E", paint=True)
-    m.E((0.6, 0.7, 0.4), (0, 3.45, -1.5), TAN2, (25, 0, 0), paint=True)                     # shaggy throat fur
+    m.seg((0, 2.55, -0.55), (0, 4.45, -1.55), 1.12, TAN, kind="E", paint=True)
+    m.seg((0, 2.7, -0.95), (0, 4.0, -1.75), 0.62, CREAM, kind="E", paint=True)               # pale throat
     # tail with a dark tuft
     m.seg((0, 2.6, 2.0), (0.08, 1.85, 2.3), 0.2, TAN, kind="E", paint=True)
     m.E((0.3, 0.45, 0.3), (0.1, 1.68, 2.34), DARK, paint=True)
@@ -176,12 +177,10 @@ def head(m, mega=False):
     for sd in (-1, 1):
         m.E((0.66, 0.46, 0.54), (sd * 0.3, 4.08, -2.9), CREAM, (0, 0, sd * 10), paint=True)
     m.E((0.76, 0.3, 0.5), (0, 3.83, -2.76), TAN2, (12, 0, 0), paint=True)
-    m.B((0.05, 0.22, 0.08), (0, 4.12, -3.17), DARK)
     for sd in (-1, 1):                                                                       # nostril slits
         decal(m, "E", (0.26, 0.06, 0.08), MUZ_C, MUZ_R, fdir(MUZ_C, MUZ_R, sd * 0.27, 4.58), DARK, spin=-sd * 50,
               sink=-0.01)
-    if mega:  # confident smile on the lower lip
-        m.smile(0, 3.95, -3.02, 0.44, color=DARK)
+    m.smile(0, 3.97, -3.03, 0.44, color=DARK)
     # big sleepy eyes with heavy lids and long lashes
     for sd in (-1, 1):
         x, y = sd * 0.56, 5.02
@@ -221,8 +220,9 @@ def lamp(m, mega=False):
     sp = [(x, y + 0.05, z + 0.85 * k), (x, y + 0.3, z + 1.45 * k), (x, y + 0.62, z + 1.85 * k)]
     m.seg(sp[0], sp[1], 0.46 * k, GOLDC, kind="E", m="Metal")
     m.seg(sp[1], sp[2], 0.3 * k, GOLDC, kind="E", m="Metal")
-    tip = (x, y + 0.7, z + 1.95 * k)
-    m.add("C", (0.1, 0.32 * k, 0.32 * k), tip, GOLD2, euler((0, 0.55, 0.83), (0, 0.83, -0.55)), m="Metal")
+    ax = _norm([sp[2][i] - sp[1][i] for i in range(3)])
+    tip = tuple(sp[2][i] + ax[i] * 0.1 for i in range(3))
+    m.add("C", (0.1, 0.32 * k, 0.32 * k), tip, GOLD2, euler(ax, (1, 0, 0) if abs(ax[0]) < 0.9 else (0, 1, 0)), m="Metal")
     # loop handle at the front
     hp = [(x, y + 0.25, z - 0.85 * k), (x, y + 0.38, z - 1.2 * k), (x, y + 0.05, z - 1.38 * k), (x, y - 0.2, z - 1.1 * k)]
     tube(m, hp, 0.16, GOLDC, m="Metal")
@@ -233,19 +233,34 @@ def lamp(m, mega=False):
     return tip
 
 
+def _inside(p, c, r):
+    return sum(((p[i] - c[i]) / (r[i] / 2)) ** 2 for i in range(3)) < 1.0
+
+
 def saddle(m, mega=False):
-    yt = BODY_C[1] + BODY_R[1] / 2 - 0.08
-    m.E((1.5, 0.24, 2.0), (0, yt, 0.45), CLOTH, m="Fabric")
+    """Plush saddle cloth under the lamp: nested ellipsoid layers that hug the back (purple with a gold inset
+    line), diamond medallions on the flanks and tassels hanging from the hem."""
+    base, line, tas = (CLOTH, GOLDC, CLOTH2) if not mega else ("#8a1fb8", GOLDC, GOLDC)
+    yc, zc = 2.45, 0.45
+    layers = (((2.44, 1.8, 2.5), base), ((2.5, 1.84, 2.0), line), ((2.56, 1.88, 1.7), base))
+    for r, col in layers:
+        m.E(r, (0, yc, zc), col, m="Fabric")
     for sd in (-1, 1):
-        m.E((0.2, 1.1, 1.9), (sd * 0.98, yt - 0.48, 0.45), CLOTH, (0, 0, sd * 30), m="Fabric")
-        m.E((0.22, 0.14, 1.92), (sd * 1.22, yt - 0.94, 0.45), GOLDC, (0, 0, sd * 30), m="Fabric")
-        n = (sd * math.cos(math.radians(30)), math.sin(math.radians(30)), 0)
-        upf = (-sd * math.sin(math.radians(30)), math.cos(math.radians(30)), 0)
-        diag = _norm([upf[0], upf[1], 1.0])
-        m.add("B", (0.06, 0.46, 0.46), (sd * 1.04 + n[0] * 0.06, yt - 0.5 + n[1] * 0.06, 0.45),
-              CLOTH2 if not mega else GOLDC, euler(n, diag), m="Fabric")
-        for kz in (-0.45, 0.45, 1.35):
-            m.E((0.2, 0.28, 0.2), (sd * 1.28, yt - 1.07, kz), CLOTH2 if not mega else GOLDC)
+        decal(m, "B", (0.46, 0.06, 0.46), (0, yc, zc), layers[2][0], (sd, 0.05, 0), CLOTH2 if not mega else RUBY,
+              spin=45, sink=-0.01, m="Neon" if mega else "Fabric")
+    r0 = layers[0][0]
+    for sd in (-1, 1):
+        for dz in (-0.8, 0.0, 0.8):
+            z, y, x = zc + dz, yc, 0.0
+            while y > 1.4:
+                k = 1 - ((y - yc) / (r0[1] / 2)) ** 2 - (dz / (r0[2] / 2)) ** 2
+                if k <= 0:
+                    break
+                x = r0[0] / 2 * math.sqrt(k)
+                if _inside((x, y, z), BODY_C, BODY_R):
+                    break
+                y -= 0.03
+            m.E((0.2, 0.34, 0.2), (sd * (x + 0.02), y - 0.12, z), tas, m="Metal" if mega else "Fabric")
 
 
 def smoke(m, tip, mega=False):
@@ -287,9 +302,10 @@ def carpet(m):
     for sx in (-1, 1):
         for zz in (-1.95, 2.6):
             m.E((0.24, 0.34, 0.24), (sx * 1.78, y - 0.12, zz), GOLDC, m="Metal")
-    # magic sparkles under the carpet
-    for p, s in (((-1.0, 0.3, -0.6), 0.22), ((0.9, 0.22, 0.8), 0.18), ((0.1, 0.36, 2.1), 0.2), ((-0.5, 0.14, 1.2), 0.14)):
-        m.E(s, p, "#e4c8ff", m="Neon", tr=0.2)
+    # a little genie cloud under the carpet holds it up (and keeps the model standing on the ground)
+    for p, d in (((0, 0.26, 0.35), (1.7, 0.52, 2.2)), ((-0.62, 0.42, -0.3), (0.95, 0.62, 0.95)),
+                 ((0.6, 0.42, 1.0), (0.95, 0.62, 0.95)), ((0.1, 0.45, 1.75), (0.8, 0.5, 0.8))):
+        m.E(d, p, "#e9d8ff", tr=0.25)
 
 
 def folded_legs(m):
@@ -319,6 +335,10 @@ def build(stage=1):
     for sd in (-1, 1):                                                                       # gold hoop earrings
         m.add("C", (0.06, 0.34, 0.34), (sd * 0.99, 4.93, -1.5), GOLDC, (0, 90 - sd * 45, 0), m="Metal")
     smoke(m, tip, mega=True)
+    # jewelled gold collar around the neck
+    m.E((1.3, 0.24, 1.3), (0, 3.12, -0.85), GOLDC, (-28, 0, 0), m="Metal")
+    for p, col in (((0, 2.83, -1.41), RUBY), ((-0.4, 2.9, -1.28), SAPPH), ((0.4, 2.9, -1.28), SAPPH)):
+        m.E((0.24, 0.26, 0.16), p, col, (-28, 0, 0), m="Neon")
     # sit the camel down onto the carpet (lower everything built so far), then add carpet + folded legs
     for p in m.parts:
         p["p"][1] -= 0.62

@@ -25,8 +25,9 @@ local SOLID = {
 }
 -- ellipsoid parts of these collide too (as boxes, so only for roundish lumps)
 local SOLID_ROUND = { rock = true, sandrock = true, darkrock = true, icerock = true, snowman = true }
--- every part of these collides (thin poles, rails, bridge deck and ramps)
-local ALL_SOLID = { fence = true, barn = true, lamp = true, candylamp = true, bridge = true, well = true, railfence = true }
+-- every part of these collides (thin poles, rails, bridge deck and ramps). Not candylamp: its hook and
+-- lantern hang over the path edge at head height, so only its (big) pole collides.
+local ALL_SOLID = { fence = true, barn = true, lamp = true, bridge = true, well = true, railfence = true }
 
 local function hex(h: string): Color3
 	return Color3.fromHex(h)
@@ -133,18 +134,29 @@ local function buildTerrain()
 			warn("[World] cannot color terrain material " .. mat)
 		end
 	end
+	local failed, firstErr = 0, nil
 	for i, op in WorldData.Terrain do
 		if i % 150 == 0 then
 			task.wait() -- the mountains are many small fills: don't stall the server
 		end
-		local kind = op[1]
-		if kind == "block" then
-			terrain:FillBlock(CFrame.new(op[2], op[3], op[4]), Vector3.new(op[5], op[6], op[7]), Enum.Material[op[8]])
-		elseif kind == "ball" then
-			terrain:FillBall(Vector3.new(op[2], op[3], op[4]), op[5], Enum.Material[op[6]])
-		elseif kind == "cyl" then
-			terrain:FillCylinder(CFrame.new(op[2], op[3], op[4]), op[5], op[6], Enum.Material[op[7]])
+		-- one bad op must not stop the rest of the map (plots, gates) from being built
+		local ok, err = pcall(function()
+			local kind = op[1]
+			if kind == "block" then
+				terrain:FillBlock(CFrame.new(op[2], op[3], op[4]), Vector3.new(op[5], op[6], op[7]), Enum.Material[op[8]])
+			elseif kind == "ball" then
+				terrain:FillBall(Vector3.new(op[2], op[3], op[4]), op[5], Enum.Material[op[6]])
+			elseif kind == "cyl" then
+				terrain:FillCylinder(CFrame.new(op[2], op[3], op[4]), op[5], op[6], Enum.Material[op[7]])
+			end
+		end)
+		if not ok then
+			failed += 1
+			firstErr = firstErr or err
 		end
+	end
+	if failed > 0 then
+		warn("[World] " .. failed .. " terrain ops failed, first: " .. tostring(firstErr))
 	end
 end
 
@@ -242,10 +254,15 @@ local function buildTemplate(name: string, data: any): Model
 	return model
 end
 
+local scaleWarned = false
 local function placeProp(template: Model, parent: Instance, cf: CFrame, scale: number)
 	local m = template:Clone()
 	if math.abs(scale - 1) > 0.01 then
-		m:ScaleTo(scale)
+		local ok, err = pcall(m.ScaleTo, m, scale)
+		if not ok and not scaleWarned then
+			scaleWarned = true
+			warn("[World] Model:ScaleTo failed, props stay unscaled: " .. tostring(err))
+		end
 	end
 	m:PivotTo(cf)
 	m.Parent = parent
@@ -310,9 +327,13 @@ end
 
 ----------------------------------------------------------------------
 -- Ambient particles: big invisible, non-colliding, non-queryable parts covering each zone
--- (butterflies in the meadow, embers in the volcano, falling snow in Frosty Peaks, the volcano plume).
+-- (butterflies in the meadow, sand dust in the desert, embers + lava haze in the volcano zone,
+-- falling snow in Frosty Peaks, the volcano plume).
 -- Rates are modest for phones; Roblox also scales particle counts down on low graphics quality.
 ----------------------------------------------------------------------
+-- built-in particle texture that ships with every Roblox client (the default Smoke puff)
+local SOFT_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+
 local function emitter(parent: Instance, props: { [string]: any }): ParticleEmitter
 	local e = Instance.new("ParticleEmitter")
 	for k, v in props do
@@ -373,19 +394,57 @@ local function buildAmbientVolume(parent: Instance, a: { any })
 
 	if kind == "snow" then
 		emitter(vol, withShape({
+			-- the soft round puff that ships with the client reads as a flake (the default sparkle is a star)
+			Texture = SOFT_TEXTURE,
 			Rate = rate,
 			Lifetime = NumberRange.new(7, 9),
 			Speed = NumberRange.new(3, 4.5),
 			EmissionDirection = Enum.NormalId.Bottom,
 			SpreadAngle = Vector2.new(12, 12),
 			Acceleration = Vector3.new(0.5, -0.2, 0.25),
-			Size = seq({ { 0, 0.42, 0.14 }, { 1, 0.42, 0.14 } }),
-			Transparency = seq({ { 0, 1 }, { 0.06, 0.1 }, { 0.9, 0.15 }, { 1, 1 } }),
+			Size = seq({ { 0, 0.5, 0.15 }, { 1, 0.5, 0.15 } }),
+			Transparency = seq({ { 0, 1 }, { 0.06, 0.05 }, { 0.9, 0.1 }, { 1, 1 } }),
 			Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
 			LightEmission = 0.35,
 			LightInfluence = 0.4,
 			Rotation = NumberRange.new(0, 360),
 			RotSpeed = NumberRange.new(-50, 50),
+		}))
+	elseif kind == "dust" then
+		-- desert: sand motes drifting across the dunes
+		emitter(vol, withShape({
+			Texture = SOFT_TEXTURE,
+			Rate = rate,
+			Lifetime = NumberRange.new(5, 8),
+			Speed = NumberRange.new(2, 4),
+			EmissionDirection = Enum.NormalId.Right,
+			SpreadAngle = Vector2.new(25, 10),
+			Acceleration = Vector3.new(0.4, 0.15, 0),
+			Size = seq({ { 0, 0.35, 0.15 }, { 1, 0.9, 0.3 } }),
+			Transparency = seq({ { 0, 1 }, { 0.2, 0.55 }, { 0.8, 0.65 }, { 1, 1 } }),
+			Color = ColorSequence.new(Color3.fromRGB(240, 214, 160)),
+			LightEmission = 0,
+			LightInfluence = 1,
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-20, 20),
+		}))
+	elseif kind == "haze" then
+		-- faint warm puffs rising off the lava river: a cheap stand-in for heat shimmer
+		emitter(vol, withShape({
+			Texture = SOFT_TEXTURE,
+			Rate = rate,
+			Lifetime = NumberRange.new(2.5, 4),
+			Speed = NumberRange.new(1, 2),
+			EmissionDirection = Enum.NormalId.Top,
+			SpreadAngle = Vector2.new(15, 15),
+			Acceleration = Vector3.new(0, 0.8, 0),
+			Size = seq({ { 0, 2.5, 0.5 }, { 1, 7 } }),
+			Transparency = seq({ { 0, 1 }, { 0.25, 0.9 }, { 1, 1 } }),
+			Color = ColorSequence.new(Color3.fromRGB(255, 160, 90)),
+			LightEmission = 0.25,
+			LightInfluence = 0.3,
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-15, 15),
 		}))
 	elseif kind == "butterflies" then
 		local colors = { Color3.fromRGB(255, 120, 195), Color3.fromRGB(255, 214, 70), Color3.fromRGB(125, 195, 255) }
@@ -473,7 +532,12 @@ end
 -- Build
 ----------------------------------------------------------------------
 function WorldBuilder.Build()
-	setupLighting()
+	-- Cosmetic steps are guarded: a failure there only warns, so the functional pieces below
+	-- (plots, pads, signs, gates, walls) are always built.
+	local okLight, errLight = pcall(setupLighting)
+	if not okLight then
+		warn("[World] lighting setup failed: " .. tostring(errLight))
+	end
 	buildTerrain()
 
 	local map = Instance.new("Folder")
@@ -490,16 +554,28 @@ function WorldBuilder.Build()
 	deco.Parent = map
 	local templates: { [string]: Model } = {}
 	for name, data in WorldData.Templates do
-		templates[name] = buildTemplate(name, data)
+		local ok, res = pcall(buildTemplate, name, data)
+		if ok then
+			templates[name] = res
+		else
+			warn("[World] template " .. name .. " failed: " .. tostring(res))
+		end
 	end
+	local placeFailed = 0
 	for i, pl in WorldData.Place do
 		local t = templates[pl[1]]
 		if t then
-			placeProp(t, deco, CFrame.new(pl[2], pl[3], pl[4]) * CFrame.Angles(0, math.rad(pl[5]), 0), pl[6])
+			local ok = pcall(placeProp, t, deco, CFrame.new(pl[2], pl[3], pl[4]) * CFrame.Angles(0, math.rad(pl[5]), 0), pl[6])
+			if not ok then
+				placeFailed += 1
+			end
 		end
 		if i % 60 == 0 then
 			task.wait() -- don't freeze the server while building
 		end
+	end
+	if placeFailed > 0 then
+		warn("[World] " .. placeFailed .. " decoration props failed to place")
 	end
 
 	local spawn = Instance.new("SpawnLocation")
@@ -523,7 +599,11 @@ function WorldBuilder.Build()
 	local archColors = { Color3.fromRGB(90, 170, 70), Color3.fromRGB(215, 150, 70), Color3.fromRGB(150, 60, 200), Color3.fromRGB(95, 175, 230) }
 	for _, z in Config.Zones do
 		local title = z.Name .. (z.Requirement > 1 and ("  -  Power " .. z.Requirement) or "")
-		arch(arches, z.ZMin, title, archColors[z.Id] or archColors[1])
+		-- decorative: a failure here must never skip the gate below
+		local okArch, errArch = pcall(arch, arches, z.ZMin, title, archColors[z.Id] or archColors[1])
+		if not okArch then
+			warn("[World] arch for zone " .. tostring(z.Id) .. " failed: " .. tostring(errArch))
+		end
 		if z.Requirement > 1 then
 			local gate = part({
 				Name = "Gate" .. z.Id,
@@ -569,10 +649,13 @@ function WorldBuilder.Build()
 			table.insert(entries, { text = z.Name, color = archColors[z.Id] or archColors[1] })
 		end
 		table.insert(entries, { text = "Ranches", color = Color3.fromRGB(200, 70, 60), back = true })
-		signpost(signs, CFrame.new(sp[1], sp[2], sp[3]) * CFrame.Angles(0, math.rad(sp[4]), 0), entries)
+		local ok, err = pcall(signpost, signs, CFrame.new(sp[1], sp[2], sp[3]) * CFrame.Angles(0, math.rad(sp[4]), 0), entries)
+		if not ok then
+			warn("[World] signpost failed: " .. tostring(err))
+		end
 	end
 
-	-- ambient particles (butterflies, embers, snow, volcano plume)
+	-- ambient particles (butterflies, dust, embers, haze, snow, volcano plume)
 	buildAmbient(map)
 
 	-- invisible walls

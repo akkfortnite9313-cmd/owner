@@ -5,15 +5,90 @@ import { buildParts, material, P } from './prims.js';
 import { place, tagHtml, RARITY } from './scenes.js';
 
 const D2R = Math.PI / 180;
+// NOTE: THREE.Color(h) already linearises '#rrggbb' and prims.material() linearises again, so colours given through
+// hex() come out darker and more saturated than the raw value. The world scenes are tuned around that: it stands in
+// for Roblox's textured terrain/part materials, which also read darker than their flat colour.
 const hex = (h) => { const c = new THREE.Color(h); return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]; };
 
 const ZONE_NAMES = ['Meme Meadow', 'Desert of Drip  -  Power 10', 'Neon Volcano  -  Power 25', 'Frosty Peaks  -  Power 45'];
 const ZONE_COLS = ['#5aaa46', '#d79646', '#963cc8', '#5fafe6'];
 const SIGN_NAMES = ['Meme Meadow', 'Desert of Drip', 'Neon Volcano', 'Frosty Peaks'];
 
+// Terrain look in the preview. Roblox terrain materials carry their own texture and shading, so the flat colours
+// read much brighter here: white snow under the sun + the room environment map went past the bloom threshold and
+// washed the whole frame out. The preview therefore draws snowy ground a touch darker/bluer and with less
+// environment light (the game data is unchanged).
+// color: the colour as displayed (sRGB, used as is); without one the game colour goes through hex() like before.
+const PREVIEW_TERRAIN = {
+  Snow: { color: '#cad9ee', env: 0.5 },
+  Glacier: { color: '#7fb0de', env: 0.6, rough: 0.5 },
+  Ice: { color: '#6aa6dc', env: 0.6, rough: 0.3 },
+  Rock: { color: '#7c8597', env: 0.7 },
+};
+const terrainMats = {};
+function terrainMaterial(matName, tc) {
+  if (matName === 'CrackedLava') return material(hex(tc[matName] || '#ff7a1a'), 'Neon', 0);
+  if (terrainMats[matName]) return terrainMats[matName];
+  const o = PREVIEW_TERRAIN[matName] || {};
+  const rgb = o.color ? [1, 3, 5].map(i => parseInt(o.color.slice(i, i + 2), 16)) : hex(tc[matName] || '#888888');
+  const color = new THREE.Color(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255).convertSRGBToLinear();
+  const m = new THREE.MeshStandardMaterial({ color, roughness: o.rough || 0.95, metalness: 0, envMapIntensity: o.env ?? 1 });
+  terrainMats[matName] = m;
+  return m;
+}
+
+// Snow-white props (drifts, caps, snowmen, igloo) are the brightest things in a winter frame: draw them with less
+// environment light so they keep their shape instead of blooming. Copies, because prims caches materials per colour
+// and the creatures share that cache.
+const softened = new Map();
+function softenWhites(group, env) {
+  group.traverse((o) => {
+    const mat = o.material;
+    if (!o.isMesh || !mat || Array.isArray(mat) || mat.map || !mat.color) return;
+    if (mat.emissive && mat.emissive.r + mat.emissive.g + mat.emissive.b > 0) return; // neon glows on purpose
+    const c = mat.color;
+    if (c.r + c.g + c.b < 2.2) return; // linear: only near-white
+    let m = softened.get(mat);
+    if (!m) { m = mat.clone(); m.envMapIntensity = env; m.color.multiplyScalar(0.86); softened.set(mat, m); }
+    o.material = m;
+  });
+}
+
+// Scene mood: sky gradient, hemisphere fill, sun, fog and exposure. The sky mesh and the hemisphere light are made in
+// index.html; the exposure is set through scene.onBeforeRender (it runs before the composer's OutputPass reads it).
+function mood(ctx, o) {
+  for (const c of ctx.scene.children) {
+    if (c.isHemisphereLight) {
+      if (o.hemi !== undefined) c.intensity = o.hemi;
+      if (o.hemiSky) c.color.set(o.hemiSky);
+      if (o.hemiGround) c.groundColor.set(o.hemiGround);
+    } else if (c.isMesh && c.material && c.material.uniforms && c.material.uniforms.top) {
+      if (o.skyTop) c.material.uniforms.top.value.set(o.skyTop);
+      if (o.skyBot) c.material.uniforms.bot.value.set(o.skyBot);
+    }
+  }
+  if (o.sun !== undefined) ctx.sun.intensity = o.sun;
+  if (o.sunColor) ctx.sun.color.set(o.sunColor);
+  if (o.fog) ctx.scene.fog = new THREE.Fog(o.fog[0], o.fog[1], o.fog[2]);
+  if (o.exposure !== undefined) ctx.scene.onBeforeRender = (renderer) => { renderer.toneMappingExposure = o.exposure; };
+}
+
+// consecutive small balls of one material that overlap their neighbour, starting at index i
+function ballChain(ops, i) {
+  const out = [ops[i]];
+  const small = (o) => o && o[0] === 'ball' && o[4] <= 8;
+  if (!small(ops[i])) return out;
+  for (let j = i + 1; small(ops[j]) && ops[j][5] === ops[i][5]; j++) {
+    const a = ops[j - 1], b = ops[j];
+    if (Math.hypot(a[1] - b[1], a[2] - b[2], a[3] - b[3]) > 1.5 * Math.max(a[4], b[4])) break;
+    out.push(b);
+  }
+  return out;
+}
+
 function terrain(ctx, world) {
   const tc = world.terrainColors;
-  let nBlock = 0;
+  let nBlock = 0, chainSkip = 0;
   world.terrain.forEach((op, i) => {
     // flat ground layers share y = 0 with the floor: lift them a hair so they don't z-fight
     const flat = op[0] === 'block' || (op[0] === 'cyl' && Math.abs(op[2] + op[4] / 2) < 0.01);
@@ -21,13 +96,27 @@ function terrain(ctx, world) {
     let mesh;
     const matName = op[op.length - 1];
     if (matName === 'Air') return;
-    const color = hex(tc[matName] || '#888888');
-    const look = matName === 'CrackedLava' ? 'Neon' : (matName === 'Ice' || matName === 'Glacier') ? 'Ice' : 'Grass';
-    const mat = material(color, look, 0);
+    const mat = terrainMaterial(matName, tc);
     if (op[0] === 'block') {
       mesh = new THREE.Mesh(new THREE.BoxGeometry(op[4], op[5], op[6]), mat);
       mesh.position.set(op[1], op[2] + lift, op[3]);
     } else if (op[0] === 'ball') {
+      if (chainSkip > 0) { chainSkip--; return; } // part of a ridge/lava chain drawn as one tube below
+      const chain = ballChain(world.terrain, i);
+      if (chain.length >= 3) {
+        // a run of small overlapping balls (rock ridges, lava streams): Roblox terrain merges them into one
+        // continuous ridge, so draw a tube through their centres instead of a string of beads
+        const pts = chain.map(o => new THREE.Vector3(o[1], o[2], o[3]));
+        const rAvg = chain.reduce((a, o) => a + o[4], 0) / chain.length;
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), chain.length * 3, rAvg * 0.9, 12), mat);
+        tube.castShadow = true; tube.receiveShadow = true; ctx.scene.add(tube);
+        for (const end of [chain[0], chain[chain.length - 1]]) {
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(rAvg * 0.9, 16, 12), mat);
+          cap.position.set(end[1], end[2], end[3]); ctx.scene.add(cap);
+        }
+        chainSkip = chain.length - 1;
+        return;
+      }
       mesh = new THREE.Mesh(new THREE.SphereGeometry(op[4], 40, 24), mat);
       mesh.position.set(op[1], op[2], op[3]);
     } else {
@@ -173,7 +262,20 @@ function signposts(ctx, world) {
   }
 }
 
-// a cheap stand-in for the in-game particle volumes (snow, embers, butterflies, volcano plume)
+// round soft sprite for the particle points (plain points are squares)
+let dotTex = null;
+function softDot() {
+  if (dotTex) return dotTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  dotTex = new THREE.CanvasTexture(c); dotTex.colorSpace = THREE.SRGBColorSpace;
+  return dotTex;
+}
+
+// a cheap stand-in for the in-game particle volumes (snow, dust, embers, haze, butterflies, volcano plume)
 function ambient(ctx, world, onlyNear) {
   const rand = (a, b) => a + Math.random() * (b - a);
   for (const [kind, cx, cy, cz, sx, sy, sz, rate] of world.ambient || []) {
@@ -188,9 +290,11 @@ function ambient(ctx, world, onlyNear) {
       continue;
     }
     const cfg = {
-      snow: { n: rate * 30, color: 0xffffff, size: 0.3, y0: 0, y1: cy + sy / 2 },
-      embers: { n: rate * 10, color: 0xffa040, size: 0.3, y0: 0.2, y1: 6 },
-      butterflies: { n: rate * 8, color: null, size: 0.5, y0: 1, y1: 6 },
+      snow: { n: rate * 30, color: 0xffffff, size: 0.45, y0: 0, y1: cy + sy / 2, opacity: 0.9 },
+      embers: { n: rate * 10, color: 0xffa040, size: 0.35, y0: 0.2, y1: 6, opacity: 0.95 },
+      butterflies: { n: rate * 8, color: null, size: 0.55, y0: 1, y1: 6, opacity: 0.95 },
+      dust: { n: rate * 25, color: 0xf0d6a0, size: 0.8, y0: 0.5, y1: 6, opacity: 0.45 },
+      haze: { n: rate * 6, color: 0xffa060, size: 4, y0: 0.5, y1: 8, opacity: 0.12 },
     }[kind];
     if (!cfg) continue;
     const pos = new Float32Array(cfg.n * 3), col = new Float32Array(cfg.n * 3);
@@ -203,7 +307,8 @@ function ambient(ctx, world, onlyNear) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    ctx.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: cfg.size, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false })));
+    ctx.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: cfg.size, map: softDot(), vertexColors: true,
+      transparent: true, opacity: cfg.opacity, depthWrite: false })));
   }
 }
 
@@ -320,16 +425,22 @@ export async function buildWorldScene(mode, ctx, params) {
     ctx.sun.position.set(-160, 320, 200); ctx.sun.target.position.set(0, 0, 330); ctx.scene.add(ctx.sun.target);
     ctx.sun.shadow.camera.left = -420; ctx.sun.shadow.camera.right = 420; ctx.sun.shadow.camera.top = 620; ctx.sun.shadow.camera.bottom = -620;
     ctx.sun.shadow.camera.far = 1400; ctx.sun.shadow.camera.updateProjectionMatrix();
-    ctx.scene.fog = new THREE.Fog(0xcfe6ff, 700, 1900);
+    // seen from high up the void around the map shows the lower sky: a clear blue there (instead of near-white haze)
+    // frames the snowfields and mountains so they don't dissolve into the background
+    mood(ctx, { fog: [0xa9c8ec, 800, 2200], skyTop: 0x3f86e0, skyBot: 0x9cc2ea, hemi: 0.45, hemiSky: 0xd6e8ff,
+      hemiGround: 0x7d8f9f, exposure: 0.97 });
     buildMap(ctx, world, { ambient: false });
+    softenWhites(ctx.scene, 0.5);
     ctx.camera.fov = 50; ctx.camera.updateProjectionMatrix();
     ctx.camera.position.set(330, 380, -330);
     ctx.camera.lookAt(0, 0, 300);
   } else if (mode === 'frosty') {
     const z0 = 560;
     buildMap(ctx, world, { ambientNear: z0 + 80 });
-    ctx.scene.fog = new THREE.Fog(0xd6e6fa, 160, 600);
-    ctx.sun.intensity = 1.9; // white snow everywhere: a softer sun keeps the bloom pass from washing the image out
+    // crisp winter day: deep blue sky, warm sun, cool blue fill so the white snow keeps its shading
+    mood(ctx, { fog: [0xb9d3f0, 150, 640], skyTop: 0x3478d6, skyBot: 0xbdd8f6, hemi: 0.42, hemiSky: 0xcfe2ff,
+      hemiGround: 0x7d8faa, sun: 2.3, sunColor: 0xfff0d8, exposure: 0.95 });
+    softenWhites(ctx.scene, 0.45); // before the creatures are added: only the world's props
     ctx.sun.target.position.set(0, 0, z0 + 70); ctx.scene.add(ctx.sun.target); ctx.sun.position.set(-60, 150, z0 - 30);
     ctx.sun.shadow.camera.left = -130; ctx.sun.shadow.camera.right = 130; ctx.sun.shadow.camera.top = 130; ctx.sun.shadow.camera.bottom = -130;
     ctx.sun.shadow.camera.updateProjectionMatrix();

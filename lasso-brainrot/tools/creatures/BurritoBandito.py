@@ -1,11 +1,13 @@
 """BurritoBandito - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a toasted tortilla burrito standing in a crinkled foil wrapper, fillings (lettuce, tomato, cheese,
-rice, beans) peeking out under a straw sombrero with pom-poms, a red polka-dot bandana mask knotted at the
-back, cheeky cocked brows, a curly handlebar mustache, a grin with a gold tooth, one hand on the hip and a
-hot-sauce bottle in the other, teal sneakers with white socks.
-Mega: El Gran Burrito - taller, in a red striped serape poncho with a fringe and a gold medallion, a golden
-sombrero with glowing gems, shaking two maracas, yellow sneakers.
+Stage 1: a chubby toasted-tortilla burrito standing in a crinkled foil wrapper, lettuce, tomato, cheese,
+rice and beans bursting out of the top like hair, a black bandit mask with big eyes, cheeky cocked brows,
+a grin with a gold tooth, a red polka-dot neckerchief, a brown cowboy hat with a chili charm, cowboy boots
+with spurs, one hand on the hip and a stolen bottle of hot sauce held up in the other.
+Mega: El Jefe Dorado - the outlaw boss: gold foil wrapper, extra-loaded fillings (guacamole, sour cream,
+glowing jalapeno slices), a black hat with a gold brim and band and a ruby concho, a belt with a big gold
+buckle, a rocket pack of two jumbo hot-sauce bottles blasting neon flames, a loot sack of gold coins and
+glowing spurs; spicy fire sparks.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -126,17 +128,24 @@ def cyl_pt(cx, cz, r, ang, y):
     a = math.radians(ang)
     return (cx + math.sin(a) * r, y, cz - math.cos(a) * r)
 
+
 ID = "BurritoBandito"
 
 
 # ------------------------------------------------------------------ palette
-TORT, TORT2, CHAR = "#ecc47c", "#d5a55c", "#a8692e"
-FOIL, FOIL2 = "#d4d9e1", "#eef1f6"
-BAND, BAND2 = "#d62828", "#a4161a"
-STACHE = "#2a1a12"
-STRAW, STRAW2 = "#e2b85c", "#b98f3c"
+TORT, TORT2, CHAR = "#f0c67e", "#d9a457", "#a8692e"
+FOIL, FOIL2, FOIL3 = "#cdd3dd", "#eef1f6", "#aab2bf"
+GFOIL, GFOIL2, GFOIL3 = "#ffcc33", "#ffe58a", "#e0a419"
+MASK = "#23202b"
+BAND, BAND2 = "#e23b3b", "#b32424"
+BROW = "#4a2a14"
+RICE = "#fff4dc"
+LETT, LETT2 = "#6fcf3f", "#4fb52e"
+TOMATO, CHEESE, BEAN = "#e63946", "#ffd23f", "#6b3e26"
+HAT, HAT2 = "#8a5532", "#6b3f22"
+BOOT, BOOT2 = "#9a5b2e", "#5e3418"
 GOLDC, GOLD2 = "#ffcc33", "#d9a21b"
-R = 1.25                                           # burrito radius
+R = 1.3                                            # burrito radius
 
 
 def fz(x, r=R):
@@ -149,166 +158,215 @@ def ang_pt(a, y, r=R):
     return (math.sin(t) * r, y, -math.cos(t) * r)
 
 
-def burrito(m, top):
-    """Tortilla roll from y=1 to top, sitting in a crinkled foil wrapper, fillings peeking out on top."""
-    h = top - 1.0
-    m.C(h, R * 2, (0, 1.0 + h / 2, 0), TORT, axis="y", paint=True)
-    m.E((R * 2, 0.9, R * 2), (0, top, 0), TORT, paint=True)
-    # the tortilla's outer edge spiralling around the back, toasted spots
-    edge = [ang_pt(a, y, R + 0.03) for a, y in ((75, 1.75), (125, 2.15), (175, 2.55), (225, 2.95))]
-    tube(m, edge, 0.16, TORT2, paint=True)
-    rnd = random.Random(5)
-    for a in (-128, -62, 60, 140, -165):
-        y = rnd.uniform(1.8, top - 0.3)
-        p = ang_pt(a, y, R + 0.005)
-        d = rnd.uniform(0.18, 0.3)
+def burrito(m, top, foil_top, mega=False):
+    """Tortilla roll standing in a crinkled foil wrapper (gold foil on the Mega)."""
+    h = top - 0.35 - 0.95
+    m.C(h, R * 2, (0, 0.95 + h / 2, 0), TORT, axis="y", paint=True)
+    m.E((R * 2, 1.3, R * 2), (0, top - 0.35, 0), TORT, paint=True)                 # rounded top of the roll
+    # the tortilla's loose edge spiralling around the back, toasted grill spots
+    edge = [ang_pt(a, y, R + 0.03) for a, y in ((70, foil_top + 0.25), (125, foil_top + 0.75), (180, foil_top + 1.25),
+                                               (235, foil_top + 1.75))]
+    tube(m, edge, 0.17, TORT2, paint=True)
+    for a, y, d in ((-125, 0.55, 0.3), (-62, 0.25, 0.22), (58, 0.4, 0.26), (140, 0.95, 0.3), (-165, 1.3, 0.24)):
+        p = ang_pt(a, foil_top + y, R + 0.005)
         m.add("C", (0.05, d, d), p, CHAR, (0, -a + 90, 0), paint=True)
-    # foil wrapper (bottom) with a crinkled upper edge
-    m.C(1.05, R * 2 + 0.12, (0, 0.98, 0), FOIL, axis="y")
-    m.E((R * 2 + 0.12, 1.1, R * 2 + 0.12), (0, 1.0, 0), FOIL)
-    for k in range(9):
-        a = k * 40 + 10
+    # foil wrapper with a crinkled upper edge and crease highlights
+    f1, f2, f3 = (GFOIL, GFOIL2, GFOIL3) if mega else (FOIL, FOIL2, FOIL3)
+    fh = foil_top - 0.95
+    m.C(fh, R * 2 + 0.14, (0, 0.95 + fh / 2, 0), f1, axis="y")
+    m.E((R * 2 + 0.14, 1.2, R * 2 + 0.14), (0, 0.95, 0), f1)
+    for k in range(10):
+        a = k * 36 + 8
+        x, _, z = ang_pt(a, 0, R + 0.08)
+        m.E((0.62, 0.32, 0.16), (x, foil_top, z), f2 if k % 2 else f1, (0, -a, 20 if k % 2 else -20))
+    for a, y, roll in ((-38, foil_top - 0.45, -25), (30, foil_top - 0.7, 25), (-70, 0.75, -20)):
         x, _, z = ang_pt(a, 0, R + 0.06)
-        m.E((0.52, 0.28, 0.14), (x, 1.5, z), FOIL2 if k % 2 else FOIL, (0, -a, 18 if k % 2 else -18))
-    for a, y in ((-35, 1.05), (25, 0.8), (-80, 0.75)):                       # crease highlights
-        x, _, z = ang_pt(a, 0, R + 0.065)
-        m.E((0.06, 0.42, 0.1), (x, y, z), WHITE, (0, -a, 25 if a > 0 else -25))
-    # fillings: lettuce ruffles, tomato, cheese, rice, beans
-    t = top + 0.18
-    for a, col, s, k in ((-30, "#6fcf3f", (0.7, 0.3, 0.42), 0), (40, "#6fcf3f", (0.66, 0.28, 0.4), 0),
-                         (150, "#5cb82e", (0.7, 0.3, 0.42), 0), (-120, "#6fcf3f", (0.62, 0.28, 0.4), 0),
-                         (0, "#e63946", (0.34, 0.3, 0.34), 1), (95, "#e63946", (0.32, 0.28, 0.32), 1),
-                         (-75, "#ffd23f", (0.5, 0.12, 0.14), 1), (65, "#fff4dc", (0.24, 0.2, 0.24), 1),
-                         (-170, "#6b3e26", (0.28, 0.22, 0.24), 1)):
-        x, _, z = ang_pt(a, 0, 0.92 if k == 0 else 0.62)
-        m.E(s, (x, t - (0.06 if k == 0 else 0), z), col, (0, -a, -25 if k == 0 else 15))
+        m.E((0.07, 0.42, 0.06), (x, y, z), f2 if not mega else WHITE, (0, -a, roll))
+    m.E((0.05, 0.3, 0.06), ang_pt(8, foil_top - 0.35, R + 0.06), f3, (0, -8, 10))
 
 
-def face(m, fy, mega=False):
-    """fy = eye height. Bandana mask, eyes, cheeky brows, handlebar mustache, grin with a gold tooth."""
-    by = fy - 0.02
-    m.C(0.64, R * 2 + 0.1, (0, by, 0), BAND, axis="y", m="Fabric")
-    for a, dy in ((-50, 0.12), (50, -0.1), (-80, -0.1), (80, 0.12)):
-        x, y, z = ang_pt(a, by + dy, R + 0.06)
-        m.add("C", (0.04, 0.16, 0.16), (x, y, z), WHITE, (0, 90 - a, 0))
-    # knot + tails at the back
-    m.E((0.55, 0.46, 0.36), (0.28, by, R + 0.08), BAND2, m="Fabric")
+def leaf(m, a, y, r, size, color, droop=22):
+    """Lettuce leaf hanging over the tortilla rim at angle a (0 = front)."""
+    t = math.radians(a)
+    d = math.radians(droop)
+    xa = (math.sin(t) * math.cos(d), -math.sin(d), -math.cos(t) * math.cos(d))
+    p = (math.sin(t) * r, y, -math.cos(t) * r)
+    m.add("E", size, p, color, euler(xa, (0, 1, 0)))
+
+
+def fillings(m, top, mega=False):
+    m.E((1.9, 0.75, 1.9), (0, top + 0.2, 0), RICE)
+    for k in range(8):
+        a = k * 45 + 22.5
+        leaf(m, a, top + 0.22, 0.85, (1.05 if mega else 0.95, 0.2, 0.62), LETT if k % 2 else LETT2, droop=32)
+    for (a, r, y, rot) in ((-25, 0.55, 0.52, (20, 30, 10)), (60, 0.62, 0.48, (-15, 50, 20)), (165, 0.5, 0.55, (10, 15, -20))):
+        x, _, z = ang_pt(a, 0, r)
+        m.B((0.34, 0.32, 0.34), (x, top + y, z), TOMATO, rot)
+    for (a, r, yaw) in ((18, 0.62, 30), (-95, 0.6, -60), (125, 0.65, 80)):
+        x, _, z = ang_pt(a, 0, r)
+        m.B((0.6, 0.09, 0.14), (x, top + 0.5, z), CHEESE, (0, yaw, 14))
+    for (a, r) in ((-150, 0.62), (-60, 0.68)):
+        x, _, z = ang_pt(a, 0, r)
+        m.E((0.3, 0.22, 0.22), (x, top + 0.48, z), BEAN, (0, a, 0))
+    if mega:
+        m.E((0.9, 0.55, 0.85), (0.15, top + 0.62, 0.1), "#8fd14f")          # guacamole scoop
+        m.E((0.55, 0.36, 0.5), (-0.3, top + 0.72, -0.25), "#fffaf0")       # sour cream dollop
+        for a in (-60, 60, 180):
+            x, _, z = ang_pt(a, 0, 0.75)
+            m.add("C", (0.08, 0.34, 0.34), (x, top + 0.62, z), "#9dff5c", (0, -a, 70), m="Neon")
+
+
+def face(m, ey, mega=False):
+    """Black bandit mask with the eyes on it, cheeky brows, grin with a gold tooth, blush."""
+    m.C(0.42, R * 2 + 0.08, (0, ey, 0), MASK, axis="y", m="Fabric")
     for sd in (-1, 1):
-        m.E((0.26, 0.72, 0.12), (0.28 + sd * 0.2, by - 0.42, R + 0.16), BAND, (8, 0, sd * 18), m="Fabric")
+        m.E((1.02, 0.92, 0.4), (sd * 0.5, ey + 0.02, fz(0.5, R) + 0.12), MASK, (0, -sd * 22, 0), m="Fabric")
+    m.E((0.52, 0.44, 0.3), (0.3, ey, R + 0.1), MASK, m="Fabric")                          # knot at the back
+    for sd in (-1, 1):
+        m.E((0.24, 0.8, 0.1), (0.3 + sd * 0.2, ey - 0.45, R + 0.16), MASK, (8, 0, sd * 18), m="Fabric")
     for sd in (-1, 1):
         x = sd * 0.5
-        m.eye(x, fy, fz(x, R + 0.05) - 0.07, 0.8, iris="#4a2a10", look=(0.1, -0.05), blink=BAND)
+        m.eye(x, ey + 0.02, fz(x, R + 0.04) - 0.03, 0.86, iris="#6b3a16", look=(0.15, -0.05), blink=MASK)
     # one brow cocked up, the other low: cheeky bandit look
-    for x, dy, roll in ((-0.5, 0.58, 12), (0.52, 0.5, 16)):
+    for x, dy, roll in ((-0.5, 0.55, 14), (0.52, 0.47, 18)):
         yaw = -math.degrees(math.asin(x / R))
-        m.B((0.62, 0.17, 0.16), (x, fy + dy, fz(x) - 0.04), STACHE, (0, yaw, roll))
-    # handlebar mustache
-    my = fy - 0.62
+        m.B((0.56, 0.15, 0.14), (x, ey + dy, fz(x) - 0.03), BROW, (0, yaw, roll))
+    # big grin with a tongue, a gold tooth and a white tooth
+    gy = ey - 0.66
+    m.E((0.92, 0.46, 0.24), (0, gy, fz(0) + 0.07), MOUTH)
+    m.E((0.48, 0.2, 0.14), (0.04, gy - 0.11, fz(0) - 0.04), TONGUE)
+    m.B((0.15, 0.13, 0.06), (0.14, gy + 0.14, fz(0) - 0.03), GOLDC, m="Metal")
+    m.B((0.15, 0.13, 0.06), (-0.05, gy + 0.14, fz(0) - 0.03), WHITE)
     for sd in (-1, 1):
-        m.E((0.72, 0.36, 0.3), (sd * 0.3, my - 0.02, fz(0.3) - 0.1), STACHE, (0, sd * 14, sd * -14))
-        m.seg((sd * 0.56, my - 0.1, fz(0.56) - 0.08), (sd * 0.86, my + 0.06, fz(0.86) - 0.06), 0.24, STACHE, kind="E")
-        m.seg((sd * 0.86, my + 0.02, fz(0.86) - 0.06), (sd * 0.82, my + 0.3, fz(0.82) - 0.06), 0.18, STACHE, kind="E")
-    # grin with a gold tooth and a white tooth
-    gy = my - 0.33
-    m.E((0.62, 0.26, 0.2), (0, gy, fz(0) + 0.02), MOUTH)
-    m.B((0.12, 0.11, 0.05), (0.12, gy + 0.05, fz(0) - 0.08), GOLDC, m="Metal")
-    m.B((0.12, 0.11, 0.05), (-0.04, gy + 0.05, fz(0) - 0.08), WHITE)
-    for sd in (-1, 1):
-        x, y, z = ang_pt(sd * 42, my + 0.02, R + 0.01)
+        x, y, z = ang_pt(sd * 42, gy + 0.22, R + 0.01)
         m.add("C", (0.05, 0.42, 0.42), (x, y, z), BLUSH, (0, 90 - sd * 42, 0), tr=0.25)
 
 
-def arm(m, sh, el, hand, d=0.5):
-    m.seg(sh, el, d, TORT, kind="E", paint=True)
-    m.E(0.5, hand, TORT, paint=True)
-
-
-def feet(m, mega=False):
+def neckerchief(m, y, mega=False):
+    """Red polka-dot bandana tied around the neck, with the bib hanging in front."""
+    m.C(0.3, R * 2 + 0.18, (0, y, 0), BAND, axis="y", m="Fabric")
+    # the bib: two mirrored wedges make a flat triangle pointing down
+    bz = fz(0, R + 0.2)
     for sd in (-1, 1):
-        x = sd * 0.62
-        m.C(0.4, 0.5, (x, 0.62, -0.15), WHITE, axis="y")                                  # sock
-        m.sneaker(x, 0, -0.25, 0.9, "#ffd23f" if mega else "#2ec4b6")
-        for k in (-1, 1):
-            m.B((0.4, 0.05, 0.07), (x, 0.66, -0.4 + k * 0.1), WHITE, (0, k * 16, 0))
+        m.W((0.1, 0.8, 0.52), (sd * 0.26, y - 0.27, bz), BAND, euler((0, 0, -sd), (0, -1, 0)), m="Fabric")
+    m.E((0.42, 0.3, 0.28), (0.48, y + 0.02, fz(0.48, R + 0.14)), BAND2, m="Fabric")       # knot
+    dot = GOLDC if mega else WHITE
+    for x, dy in ((-0.22, -0.02), (0.2, -0.04), (0.0, -0.3)):
+        m.C(0.04, 0.12, (x, y + dy, bz - 0.06), dot, axis="z")
+    for a in (-55, 125):
+        m.add("C", (0.04, 0.12, 0.12), ang_pt(a, y + 0.02, R + 0.1), dot, (0, 90 - a, 0))
 
 
-def sombrero_hat(m, base, w, mega=False):
-    """Sombrero tilted back a little: brim with a darker rim, crown, band and pom-poms."""
-    f = Frame(m, base, (8, 0, 0))
-    main, rim = (GOLDC, GOLD2) if mega else (STRAW, STRAW2)
-    mat = "Metal" if mega else "SmoothPlastic"
-    f.C(0.14, w * 2.9, (0, 0.07, 0), main)
-    f.C(0.1, w * 3.0, (0, 0.03, 0), rim)
-    f.C(w * 0.66, w, (0, w * 0.36, 0), main, m=mat)
-    f.E((w, w * 0.62, w), (0, w * 0.68, 0), main, m=mat)
-    f.C(w * 0.2, w * 1.03, (0, w * 0.17, 0), BAND)
-    f.C(w * 0.06, w * 1.05, (0, w * 0.3, 0), "#2a9d3a")
-    cols = ("#d62828", "#2a9d3a", "#ffd23f")
-    for k in range(8):
-        a = math.radians(k * 45 + 22.5)
-        f.E(0.24 if mega else 0.2, (math.sin(a) * w * 1.42, -0.07, -math.cos(a) * w * 1.42), cols[k % 3])
+def cowboy_hat(m, base, w, tilt, mega=False):
+    """Cowboy hat: rolled-up brim sides, pinched crown, band with a charm."""
+    f = Frame(m, base, tilt)
+    felt, felt2 = ("#24202c", "#141119") if mega else (HAT, HAT2)
+    band = GOLDC if mega else BAND
     if mega:
-        for k, a in enumerate((-35, 0, 35)):
-            t = math.radians(a)
-            f.E((0.2, 0.24, 0.1), (math.sin(t) * w * 0.52, w * 0.17, -math.cos(t) * w * 0.52), "#7cf6ff" if k != 1 else "#ff3d8b",
-                (0, -a, 0), m="Neon")
+        f.E((w * 2.38, 0.12, w * 2.02), (0, -0.03, 0), GOLDC, m="Metal")                     # gold brim edge
+    f.E((w * 2.3, 0.16, w * 1.96), (0, 0, 0), felt)
+    for sd in (-1, 1):
+        f.E((w * 0.7, 0.16, w * 1.7), (sd * w * 1.02, 0.16, 0), felt, (0, 0, sd * 38))
+    f.C(w * 0.62, w * 1.0, (0, w * 0.31, 0), felt)
+    f.E((w * 1.0, w * 0.5, w * 1.0), (0, w * 0.62, 0), felt)
+    f.E((w * 0.2, w * 0.14, w * 0.78), (0, w * 0.86, 0), felt2)                              # crease
+    f.C(w * 0.18, w * 1.03, (0, w * 0.1, 0), band, m="Metal" if mega else "Fabric")
+    if mega:
+        f.C(0.08, w * 0.42, (0, w * 0.16, -w * 0.52), GOLDC, axis="z", m="Metal")             # gold concho
+        f.E((w * 0.2, w * 0.2, 0.1), (0, w * 0.16, -w * 0.57), "#ff3d3d", m="Neon")
+    else:
+        f.E((w * 0.2, w * 0.3, w * 0.16), (w * 0.3, w * 0.12, -w * 0.45), TOMATO, (0, 0, -30))  # chili charm
+        f.E((w * 0.08, w * 0.12, w * 0.08), (w * 0.37, w * 0.28, -w * 0.45), LETT2)
+
+
+def boots(m, mega=False):
+    for sd in (-1, 1):
+        x = sd * 0.6
+        m.C(0.55, 0.62, (x, 0.55, -0.15), BOOT, axis="y")                                   # shaft
+        m.E((0.66, 0.44, 1.0), (x, 0.24, -0.36), BOOT)
+        m.E((0.72, 0.12, 1.06), (x, 0.06, -0.36), BOOT2)
+        if mega:
+            m.add("C", (0.06, 0.3, 0.3), (x + sd * 0.33, 0.3, 0.06), "#ff3d3d", (0, 0, 0), m="Neon")
+        m.E((0.5, 0.1, 0.3), (x, 0.79, -0.18), BOOT2)                                         # boot cuff stitch
+
+
+def arm(m, sh, el, hand, d=0.48):
+    m.seg(sh, el, d, TORT, kind="E", paint=True)
+    m.E(0.46, hand, TORT, paint=True)
+
+
+def hot_sauce(m, x, y, z, s=1.0, neon=False):
+    """Hot-sauce bottle standing at (x, y = bottom, z)."""
+    m.C(0.85 * s, 0.42 * s, (x, y + 0.42 * s, z), "#e63946", axis="y")
+    m.C(0.3 * s, 0.44 * s, (x, y + 0.4 * s, z), WHITE, axis="y")
+    m.C(0.22 * s, 0.24 * s, (x, y + 0.95 * s, z), "#e63946", axis="y")
+    m.C(0.16 * s, 0.3 * s, (x, y + 1.12 * s, z), "#2a9d3a" if not neon else "#9dff5c", axis="y",
+        m="Neon" if neon else "SmoothPlastic")
+    m.E((0.16 * s, 0.14 * s, 0.06), (x, y + 0.4 * s, z - 0.22 * s), "#ff8c1a")
 
 
 # ------------------------------------------------------------------ Mega pieces
-def poncho(m):
-    """Striped serape poncho over the shoulders with a fringe."""
-    base = "#c1121f"
-    m.C(1.0, R * 2 + 0.36, (0, 1.78, 0), base, axis="y", m="Fabric")
-    m.E((R * 2 + 0.36, 0.7, R * 2 + 0.36), (0, 2.28, 0), base, m="Fabric")
-    for y, h, col in ((1.4, 0.08, "#ffd23f"), (1.52, 0.14, "#2a9d3a"), (1.64, 0.08, "#ffd23f"),
-                      (1.95, 0.1, WHITE), (2.06, 0.14, "#2b59d9"), (2.17, 0.1, WHITE)):
-        m.C(h, R * 2 + 0.4, (0, y, 0), col, axis="y", m="Fabric")
-    for k in range(12):
-        a = k * 30 + 15
-        x, _, z = ang_pt(a, 0, R + 0.18)
-        m.B((0.09, 0.26, 0.09), (x, 1.17, z), "#d62828" if k % 2 else "#ffd23f", (0, -a, 0))
+def belt(m, y):
+    """Leather belt over the gold foil with a big gold buckle and a ruby."""
+    m.C(0.26, R * 2 + 0.24, (0, y, 0), "#5e3418", axis="y")
+    m.B((0.56, 0.4, 0.1), (0, y, fz(0, R + 0.13) - 0.02), GOLDC, m="Metal")
+    m.B((0.24, 0.16, 0.06), (0, y, fz(0, R + 0.13) - 0.08), "#ff3d3d", m="Neon")
 
 
-def maraca(m, hand, lean, colors):
+def rocket_pack(m, y0):
+    """Two jumbo hot-sauce bottles strapped to the back as rockets, blasting neon flames."""
+    m.E((1.9, 1.7, 0.5), (0, y0 + 0.95, R - 0.05), "#6b3f22")                             # leather back plate
+    for sd in (-1, 1):
+        x, z = sd * 0.5, R + 0.38
+        m.C(1.55, 0.66, (x, y0 + 0.78, z), "#e63946", axis="y")
+        m.C(0.5, 0.68, (x, y0 + 0.75, z), WHITE, axis="y")
+        m.C(0.3, 0.36, (x, y0 + 1.68, z), "#e63946", axis="y")
+        m.C(0.2, 0.42, (x, y0 + 1.9, z), "#9dff5c", axis="y", m="Neon")
+        m.C(0.12, 0.5, (x, y0, z), "#3b3b46", axis="y")                                     # nozzle
+        m.E((0.5, 0.9, 0.5), (x, y0 - 0.45, z), "#ff7a1a", m="Neon", tr=0.15)
+        m.E((0.28, 0.55, 0.28), (x, y0 - 0.32, z), "#fff06a", m="Neon")
+
+
+def money_sack(m, hand):
+    """Fat burlap loot sack with a gold coin badge, held up in one hand, a coin popping out."""
     x, y, z = hand
-    s = 1 if x > 0 else -1
-    top = (x + s * math.sin(math.radians(lean)) * 0.62, y + math.cos(math.radians(lean)) * 0.62, z)
-    m.seg((x, y - 0.1, z), top, 0.13, "#8a5a2b", m="Wood")
-    hc = (x + s * math.sin(math.radians(lean)) * 1.05, y + math.cos(math.radians(lean)) * 1.05, z)
-    m.E((0.78, 0.92, 0.78), hc, colors[0], (0, 0, -s * lean))
-    m.E((0.82, 0.18, 0.82), hc, colors[1], (0, 0, -s * lean), m="Neon")
-    m.E(0.18, (hc[0] + s * math.sin(math.radians(lean)) * 0.48, hc[1] + math.cos(math.radians(lean)) * 0.48, z),
-        colors[1])
+    sc = (x - 0.15, y + 0.75, z - 0.05)
+    m.E((1.15, 1.2, 1.05), sc, "#c9a26b", m="Fabric")
+    m.C(0.2, 0.44, (sc[0], sc[1] + 0.62, sc[2]), "#8a5a2b", axis="y", m="Fabric")
+    m.E((0.6, 0.36, 0.55), (sc[0], sc[1] + 0.82, sc[2]), "#c9a26b", m="Fabric")
+    m.C(0.08, 0.6, (sc[0], sc[1] - 0.05, sc[2] - 0.5), GOLDC, axis="z", m="Metal")
+    m.B((0.1, 0.36, 0.05), (sc[0], sc[1] - 0.05, sc[2] - 0.56), GOLD2)
+    for dx, dz, roll in ((0.1, 0.0, 20), (-0.12, -0.1, -35)):
+        m.add("C", (0.07, 0.36, 0.36), (sc[0] + dx, sc[1] + 1.02, sc[2] + dz), GOLDC, (0, 0, roll), m="Metal")
 
 
 def build(stage=1):
     m = Model()
     mega = stage == 2
-    top = 4.25 if mega else 3.8
-    fy = top - 0.68
-    burrito(m, top)
-    face(m, fy, mega)
-    feet(m, mega)
+    top = 4.15 if mega else 3.85
+    foil_top = 1.85 if mega else 1.7
+    ey = top - 0.95
+    burrito(m, top, foil_top, mega)
+    fillings(m, top, mega)
+    face(m, ey, mega)
+    neckerchief(m, foil_top + 0.15, mega)
+    boots(m, mega)
     if not mega:
-        # right hand on the hip, left hand holding up a hot sauce bottle
-        arm(m, (1.1, 2.55, 0.0), (1.62, 1.95, -0.15), (1.6, 1.78, -0.25))
-        m.E(0.22, (1.5, 1.92, -0.48), TORT, paint=True)
-        arm(m, (-1.1, 2.6, 0.0), (-1.72, 3.1, -0.3), (-1.8, 3.2, -0.34))
-        m.C(0.9, 0.44, (-1.8, 3.6, -0.42), "#e63946", axis="y")
-        m.C(0.32, 0.46, (-1.8, 3.58, -0.42), WHITE, axis="y")
-        m.C(0.2, 0.3, (-1.8, 4.12, -0.42), "#2a9d3a", axis="y")
-        m.E((0.16, 0.14, 0.06), (-1.8, 3.58, -0.66), "#ff8c1a")                              # chili on the label
-        sombrero_hat(m, (0, top + 0.32, 0.08), 1.25)
+        # right hand on the hip, left hand holding up a stolen bottle of hot sauce
+        arm(m, (1.18, 2.3, 0.0), (1.66, 1.92, -0.12), (1.52, 1.74, -0.2))
+        arm(m, (-1.18, 2.4, 0.0), (-1.74, 2.95, -0.28), (-1.8, 3.05, -0.32))
+        hot_sauce(m, -1.8, 3.02, -0.34)
+        cowboy_hat(m, (0, top + 0.42, 0.3), 1.2, (16, 0, 7))
         return m
 
-    # ---------------------------------------------------------------- Mega: El Gran Burrito
-    poncho(m)
-    m.C(0.1, 0.62, (0, 1.82, -(R + 0.2)), GOLDC, axis="z", m="Metal")                    # gold medallion
-    m.E((0.24, 0.24, 0.1), (0, 1.82, -(R + 0.27)), "#ff3d8b", m="Neon")
-    arm(m, (1.12, 2.6, 0.0), (1.75, 3.0, -0.25), (1.85, 3.08, -0.32))
-    arm(m, (-1.12, 2.6, 0.0), (-1.75, 3.0, -0.25), (-1.85, 3.08, -0.32))
-    maraca(m, (1.85, 3.08, -0.32), 25, ("#ff4fa0", "#7cf6ff"))
-    maraca(m, (-1.85, 3.08, -0.32), 25, ("#2ec4b6", "#ffd23f"))
-    sombrero_hat(m, (0, top + 0.32, 0.08), 1.45, mega=True)
+    # ---------------------------------------------------------------- Mega: El Jefe Dorado
+    belt(m, foil_top - 0.4)
+    rocket_pack(m, 1.15)
+    # right hand on the hip, left hand hauling a loot sack of gold coins
+    arm(m, (1.18, 2.45, 0.0), (1.68, 2.05, -0.12), (1.54, 1.88, -0.2))
+    arm(m, (-1.18, 2.55, 0.0), (-1.72, 2.2, -0.3), (-1.85, 2.15, -0.35))
+    money_sack(m, (-1.85, 2.15, -0.35))
+    cowboy_hat(m, (0, top + 0.45, 0.3), 1.4, (16, 0, -6), mega=True)
+    m.fx.append("fire")
     m.fx.append("sparkle")
     return m

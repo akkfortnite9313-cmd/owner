@@ -1,9 +1,12 @@
 """SirQuackers - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a plump white duck "knight" in a striped party hat and a polka-dot bowtie, wearing an
-honorary medal and raising a wooden toy sword, with layered wing feathers and webbed feet.
-Mega: Sir Quackers in shining armour - helmet with a red and white feather plume, breastplate with
-a golden duck-foot crest, pauldrons, greaves, a glowing knight's sword and a kite shield.
+Stage 1: a plump white duck who plays knight: a folded blue paper hat with a red feather, a wooden
+toy sword, a saucepan lid as a shield, a polka-dot bowtie and a medal; layered wing feathers, beak
+with nostrils, upturned tail, webbed feet.
+Mega: Sir Quackers in shining armour - the toys became real: a steel helm (coif, gold brow band and
+nasal guard, glowing gem) with a red and white feather plume, a breastplate with a blue heraldic
+panel, pauldrons, greaves with spurs, a glowing knight sword with a tassel, a blue and gold kite
+shield and a gold bowtie.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -88,9 +91,9 @@ def star(m, pos, s, color, normal=(0, 0, -1), mat="Neon"):
             m.add("W", (0.1, h, w / 2), c, color, euler(xa, dirv), m=mat)
 
 # ------------------------------------------------------------------ design
-W, W2, CREAM = "#fbfbfb", "#e3e7ef", "#fff3e0"
+W, W2, CREAM = "#fbfbfb", "#e3e7ef", "#ffefcf"
 OR, OR2, OR3 = "#ff9a1f", "#e07d10", "#ffb347"
-STEEL, STEEL2, GOLDC = "#aab9d6", "#8496b8", "#ffc61a"
+STEEL, STEEL2, GOLDC = "#a3b4d4", "#7f92b8", "#ffc61a"
 BODY_C, BODY_R = (0, 1.8, 0.3), (3.0, 2.6, 3.4)
 HEAD_C, HEAD_R = (0, 3.6, -0.65), (2.3, 2.2, 2.2)
 
@@ -172,24 +175,35 @@ def medal(m):
     m.add("C", (0.06, 0.26, 0.26), [p[i] + n[i] * 0.16 for i in range(3)], "#ffe680", euler(n, (0, 1, 0)))
 
 
-def party_hat(m):
-    """Striped party cone (stacked slices) with a pompom, tilted a little toward +X."""
-    base = (0.12, 4.58, -0.55)
-    a = math.radians(-12)
-    up = (-math.sin(a), math.cos(a), 0)
-    rot = euler(up, (math.cos(a), math.sin(a), 0))
-    n, H, D = 6, 1.55, 1.05
-    cols = ("#ff5fa8", "#5fc8ff", "#ffe066", "#ff5fa8", "#5fc8ff", "#ffe066")
-    for i in range(n):
-        h = (i + 0.5) / n * H
-        d = D * (1 - (i + 0.5) / n * 0.86)
-        m.add("C", (H / n + 0.02, d, d), [base[i2] + up[i2] * h for i2 in range(3)], cols[i], rot)
-    m.add("E", (0.34, 0.34, 0.34), [base[i] + up[i] * (H + 0.1) for i in range(3)], WHITE, rot)
-    m.add("E", (0.2, 0.2, 0.2), [base[i] + up[i] * (H + 0.18) + (0.1, 0.02, -0.08)[i] for i in range(3)], WHITE, rot)
-    # elastic string down to the chin
-    side = (math.cos(a), math.sin(a), 0)
-    p0 = [base[i] + side[i] * 0.45 + up[i] * 0.05 for i in range(3)]
-    m.seg(p0, (0.98, 3.3, -0.95), 0.05, "#2a2a30")
+def paper_hat(m):
+    """Folded blue paper 'knight' hat perched on the head, tilted toward +X, with a red feather and a sticker."""
+    t = math.radians(-10)
+    u = (-math.sin(t), math.cos(t), 0.0)
+    side = (math.cos(t), math.sin(t), 0.0)
+    base = (0.1, 4.6, -0.62)
+
+    def P(x, y, z=0.0):
+        return [base[0] + side[0] * x + u[0] * y, base[1] + side[1] * x + u[1] * y, base[2] + z]
+    paper, band = "#4f9dff", "#9fd0ff"
+    for sd in (-1, 1):
+        # one half of the triangle (Roblox wedge: tall side toward the centre line, slope going down outward)
+        m.add("W", (0.46, 1.25, 0.95), P(sd * 0.475, 0.72), paper, euler((0, 0, sd), u))
+    m.add("B", (2.0, 0.32, 0.6), P(0, 0.08), band, euler(side, u))                      # folded band
+    m.add("B", (0.06, 1.2, 0.47), P(0, 0.72), "#3a86e8", euler(side, u))                  # centre fold line
+    m.add("C", (0.06, 0.34, 0.34), P(0.38, 0.62, -0.25), "#ffd84a", euler((0, 0, -1), u))  # gold sticker
+    # red feather tucked into the band
+    a, b, c = P(-0.78, 0.15, 0.1), P(-1.05, 0.85, 0.32), P(-1.2, 1.3, 0.52)
+    m.seg(a, b, 0.2, "#e63946", kind="E", m="Fabric")
+    m.seg(b, c, 0.16, "#ff6b6b", kind="E", m="Fabric")
+
+
+def pot_lid(m, c, n):
+    """Saucepan lid used as a toy shield (held by the left wing)."""
+    n = _norm(n)
+    m.add("C", (0.1, 1.28, 1.28), c, "#c3ccd8", euler(n, (0, 1, 0)))
+    m.add("C", (0.08, 1.38, 1.38), [c[i] - n[i] * 0.03 for i in range(3)], "#8e99aa", euler(n, (0, 1, 0)))
+    m.add("C", (0.1, 0.62, 0.62), [c[i] + n[i] * 0.05 for i in range(3)], "#dfe5ee", euler(n, (0, 1, 0)))
+    m.add("E", (0.3, 0.3, 0.22), [c[i] + n[i] * 0.16 for i in range(3)], "#e63946", euler(n, (0, 1, 0)))
 
 
 def toy_sword(m, grip):
@@ -212,19 +226,27 @@ def toy_sword(m, grip):
 
 # ------------------------------------------------------------------ Mega pieces
 def helmet(m):
-    hc, hr = (0, 4.55, -0.58), (2.5, 2.05, 2.5)
-    m.E(hr, hc, STEEL)
-    yr = 4.2
-    k = math.sqrt(1 - ((yr - hc[1]) / (hr[1] / 2)) ** 2)
-    m.E((hr[0] * k + 0.07, 0.16, hr[2] * k + 0.07), (0, yr, hc[2]), GOLDC)            # gold rim
-    decal(m, "B", (0.24, 0.12, 0.95), hc, hr, fdir(hc, hr, 0, 4.78), GOLDC, sink=0.04)  # nose ridge
-    decal(m, "E", (0.3, 0.14, 0.36), hc, hr, fdir(hc, hr, 0, 4.72), "#5ec8ff", sink=-0.06, m="Neon")
+    """Knight helm: low steel dome above the eyes, gold brow band, raised visor with eye slits,
+    cheek guards framing the face, gold crest and a red/white feather plume."""
+    hc, hr = (0, 4.58, -0.62), (2.5, 1.8, 2.44)
+    # steel coif wrapping the sides and back of the head, so the face peeks out of the helm
+    m.E((2.52, 2.3, 2.3), (0, 3.72, -0.38), STEEL)
+    m.E(hr, hc, STEEL)                                                                   # dome
+    m.E((hr[0] + 0.1, 0.24, hr[2] + 0.1), hc, GOLDC)                                    # gold band at the widest
+    m.E((0.24, hr[1] / 2 + 0.12, hr[2] * 0.9), (0, hc[1] + 0.25, hc[2]), GOLDC)           # ridge over the top
+    # gold nasal guard between the eyes
+    decal(m, "B", (0.17, 0.1, 0.7), HEAD_C, HEAD_R, fdir(HEAD_C, HEAD_R, 0, 4.05), GOLDC, sink=0.03)
+    decal(m, "E", (0.3, 0.12, 0.34), hc, (hr[0] + 0.1, 0.24, hr[2] + 0.1), (0, 0, -1), "#5ec8ff", sink=-0.03,
+          m="Neon")
+    # gold rivets along the coif
     for sd in (-1, 1):
-        decal(m, "E", (0.13, 0.08, 0.13), hc, hr, (sd * 1.0, -0.15, -0.55), GOLDC, sink=-0.02)
-    m.E((0.26, 0.42, 1.9), (0, 5.45, -0.5), GOLDC)                                     # crest
+        for y in (3.3, 3.85):
+            decal(m, "E", (0.14, 0.08, 0.14), (0, 3.72, -0.38), (2.52, 2.3, 2.3), (sd * 1.0, y - 3.72, -0.25),
+                  GOLDC, sink=-0.02)
+    m.E((0.26, 0.4, 1.9), (0, 5.3, -0.5), GOLDC)                                         # crest
     # feather plume: a fountain of red and white plumes from a gold socket, arching back
-    root = (0, 5.62, -0.35)
-    m.C(0.3, 0.36, (0, 5.58, -0.35), GOLDC, axis="y")
+    root = (0, 5.46, -0.35)
+    m.C(0.3, 0.36, (0, 5.42, -0.35), GOLDC, axis="y")
     plumes = [(0, -12, 1.35, "#e63946"), (0, 22, 1.6, WHITE), (0, 52, 1.75, "#e63946"), (0, 82, 1.6, WHITE),
               (-28, 40, 1.35, WHITE), (28, 40, 1.35, WHITE), (-16, 68, 1.45, "#e63946"), (16, 68, 1.45, "#e63946")]
     for (yaw, tilt, L, col) in plumes:
@@ -326,11 +348,12 @@ def build(stage=1):
     duck(m, mega)
     if not mega:
         grip = (1.78, 1.72, -0.95)
-        wings(m, grip)
+        wings(m, grip, left_to=(-1.85, 1.75, -0.3))
         toy_sword(m, grip)
+        pot_lid(m, (-2.02, 1.75, -0.38), (-0.85, 0.05, -0.45))
         bowtie(m, -1.25)
         medal(m)
-        party_hat(m)
+        paper_hat(m)
         return m
 
     # ---------------------------------------------------------------- Mega: Sir Quackers in shining armour

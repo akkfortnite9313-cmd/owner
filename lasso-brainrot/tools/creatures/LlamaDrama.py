@@ -1,11 +1,12 @@
 """LlamaDrama - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a fluffy cream llama with a big head, long banana ears, a wool fringe and chest/rump wool puffs,
-short chunky legs (wool "pants", fluffy cuffs, split hooves), lashy eyes peeking over pink heart
-sunglasses slid down the snout, buck teeth and a red/yellow/teal striped saddle blanket with pom-poms.
-Mega: Diva Llama - standing on a little red-velvet show stage ringed with marquee bulbs, a pink feather boa,
-a gold tiara-crown with glowing gems, gold-framed heart glasses, a glam pink hairdo, gold hooves, a purple
-and gold blanket and twinkling spotlight sparkles.
+Stage 1: a fluffy cream llama with a big head, long banana ears, a wool fringe, a wool collar, rump puffs
+and a fluffy wool belly, short chunky legs (wool "pants", fluffy cuffs, hooves), lashy eyes peeking over
+pink heart sunglasses slid down the snout, buck teeth and a red/yellow/teal striped saddle blanket draped
+over the back with orange pom-pom tassels.
+Mega: Diva Llama - on a red-velvet show stage ringed with marquee bulbs and framed by theatre curtains
+(gold tie-backs, scalloped valance), a pink feather boa, a gold tiara with a glowing heart jewel, gold-framed
+heart glasses, a glam pink hairdo, gold hooves and a purple/gold/pink blanket with gold pom-poms.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -140,6 +141,7 @@ BODY_C, BODY_R = (0, 2.35, 0.55), (2.5, 2.0, 3.2)
 HEAD_C, HEAD_R = (0, 4.85, -1.15), (2.05, 1.8, 1.9)
 MUZ_C, MUZ_R = (0, 4.42, -1.92), (1.3, 1.0, 1.1)
 LEGS = [(-1, -0.35), (1, -0.35), (-1, 1.45), (1, 1.45)]
+WOOL_C, WOOL_R = (0, 1.6, 0.55), (2.8, 1.05, 3.0)
 
 
 def puff(m, p, d, color=FLUFF):
@@ -150,8 +152,7 @@ def body(m, mega=False):
     m.E(BODY_R, BODY_C, FUR, paint=True)
     # wool: chest, rump and lower flanks
     for p, d in (((0, 2.35, -0.95), 0.95), ((-0.5, 2.0, -0.85), 0.8), ((0.5, 2.0, -0.85), 0.8),
-                 ((-0.62, 2.62, 1.9), 0.95), ((0.62, 2.62, 1.9), 0.95), ((0, 2.95, 1.95), 0.9),
-                 ((-1.02, 1.85, 0.55), 0.85), ((1.02, 1.85, 0.55), 0.85)):
+                 ((-0.62, 2.62, 1.9), 0.95), ((0.62, 2.62, 1.9), 0.95), ((0, 2.95, 1.95), 0.9)):
         puff(m, p, d)
     # fluffy tail
     for p, d in (((0, 2.75, 2.3), 0.62), ((0, 2.45, 2.5), 0.56), ((0.05, 2.12, 2.55), 0.46)):
@@ -168,30 +169,36 @@ def legs(m, mega=False):
         m.E((0.68, 0.34, 0.82), (x, 0.17, z - 0.06), GOLDC if mega else HOOF, m="Metal" if mega else "SmoothPlastic")
 
 
+def _inside(p, c, r):
+    return sum(((p[i] - c[i]) / (r[i] / 2)) ** 2 for i in range(3)) < 1.0
+
+
 def blanket(m, mega=False):
-    """Striped saddle blanket: a top panel and two side panels folded over the back, pom-pom tassels."""
+    """Striped saddle blanket draped over the back: three nested ellipsoid layers (each a little wider and
+    shorter than the last) show as a border, a stripe and a centre band that follow the body's curve. A
+    fluffy wool belly hides their lower ends, so the blanket ends in a hem with pom-pom tassels."""
     base, s1, s2 = (B_RED, B_YEL, B_TEAL) if not mega else (PURPLE, GOLDC, "#ff8fc8")
-    mat = "Fabric"
-    zc, L, yt, hw = 0.6, 1.9, 3.42, 0.9
-    m.B((hw * 2, 0.14, L), (0, yt, zc), base, m=mat)
+    zc, yc = 0.6, BODY_C[1] + 0.05
+    layers = (((BODY_R[0] + 0.16, BODY_R[1] + 0.14, 2.55), base), ((BODY_R[0] + 0.24, BODY_R[1] + 0.2, 1.85), s1),
+              ((BODY_R[0] + 0.32, BODY_R[1] + 0.26, 1.15), s2))
+    for r, col in layers:
+        m.E(r, (0, yc, zc), col, m="Fabric")
+    m.E(WOOL_R, WOOL_C, FLUFF, paint=True)                                                    # wool belly
+    # pom-poms where the outer layer dips under the wool belly
+    r0 = layers[0][0]
     for sd in (-1, 1):
-        m.B((0.2, 0.04, L + 0.02), (sd * 0.5, yt + 0.08, zc), s1, m=mat)
-        m.C(L, 0.2, (sd * hw, yt - 0.02, zc), base, axis="z", m=mat)                       # rounded fold
-        A = math.radians(20)
-        d = (sd * math.sin(A), -math.cos(A), 0)
-        n = (sd * math.cos(A), math.sin(A), 0)
-        h = 1.3
-        c = [sd * hw + d[0] * h / 2, yt + d[1] * h / 2, zc]
-        up = [-v for v in d]
-        m.add("B", (0.14, h, L), c, base, euler(n, up), m=mat)
-        for off, w, col in ((0.1, 0.24, s2), (-0.38, 0.16, s1)):
-            p = [c[0] + n[0] * 0.08 + up[0] * off, c[1] + n[1] * 0.08 + up[1] * off, zc]
-            m.add("B", (0.04, w, L + 0.02), p, col, euler(n, up), m=mat)
-        # pom-pom tassels on the lower edge
-        for k in range(3):
-            z = zc - 0.62 + k * 0.62
-            bx, by = c[0] + d[0] * (h / 2 + 0.12), c[1] + d[1] * (h / 2 + 0.12)
-            m.E((0.24, 0.3, 0.24), (bx, by, z), GOLDC if mega else B_ORANGE, m="Metal" if mega else "Fabric")
+        for dz in (-0.75, 0.0, 0.75):
+            z, y, x = zc + dz, yc, 0.0
+            while y > 1.2:
+                k = 1 - ((y - yc) / (r0[1] / 2)) ** 2 - (dz / (r0[2] / 2)) ** 2
+                if k <= 0:
+                    break
+                x = r0[0] / 2 * math.sqrt(k)
+                if _inside((x, y, z), WOOL_C, WOOL_R):
+                    break
+                y -= 0.03
+            m.E((0.36, 0.4, 0.36), (sd * (x + 0.12), y - 0.04, z), GOLDC if mega else B_ORANGE,
+                m="Metal" if mega else "Fabric")
 
 
 def heart(m, x, y, z, s, color, mat="SmoothPlastic", tr=0.0, depth=0.12):
@@ -210,7 +217,7 @@ def sunglasses_heart(m, mega=False):
         heart(m, x, y, z + 0.04, s * 1.16, frame, mat="Metal" if mega else "SmoothPlastic", depth=0.1)
         heart(m, x, y + 0.01, z - 0.03, s, HOTPINK, mat="Glass", depth=0.1)
         m.E((0.14, 0.07, 0.04), (x - sd * 0.0 + 0.12, y + 0.12, z - 0.09), WHITE, (0, 0, -30), m="Neon", tr=0.2)
-        m.seg((sd * 0.9, y + 0.08, z + 0.02), (sd * 0.95, y + 0.2, z + 0.8), 0.07, frame)   # arms to the head
+        m.seg((sd * 0.86, y + 0.08, z + 0.02), (sd * 0.8, y + 0.18, z + 0.72), 0.07, frame)   # arms into the head
     m.B((0.3, 0.08, 0.08), (0, y + 0.12, Model.front(MUZ_C, MUZ_R, 0, y) - 0.08), frame)
 
 
@@ -265,22 +272,30 @@ def boa(m):
                 (rnd.uniform(-40, 40), rnd.uniform(0, 180), 60 + rnd.uniform(-20, 20)), m="Fabric")
 
 
-def tiara_crown(m):
-    x, y, z = 0, 5.82, -1.05
-    m.C(0.3, 1.12, (x, y, z), GOLDC, axis="y", m="Metal")
-    for k in range(5):
-        a = math.radians(-90 + k * 45)
-        px, pz = x + math.sin(a) * 0.54, z - math.cos(a) * 0.54
-        h = 0.78 if k == 2 else 0.54
-        m.W((0.16, h, 0.3), (px, y + 0.14 + h / 2, pz), GOLDC, (0, -math.degrees(a), 0), m="Metal")
-        m.E(0.16, (px, y + 0.2 + h, pz), "#ff3d8b" if k == 2 else "#7cf6ff", m="Neon")
-    m.E((0.24, 0.28, 0.1), (x, y + 0.02, z - 0.58), "#ff3d8b", m="Neon")
+def heart_tiara(m):
+    """Gold tiara band hidden in the glam hairdo with a big glowing heart jewel and two side gems."""
+    m.C(0.14, 1.3, (0, 5.62, -1.12), GOLDC, r=(0, 0, 90 - 0), m="Metal")
+    hz = -1.62
+    heart(m, 0, 6.02, hz + 0.05, 0.62, GOLDC, mat="Metal", depth=0.1)
+    heart(m, 0, 6.03, hz - 0.01, 0.46, HOTPINK, mat="Neon", depth=0.1)
+    for sd in (-1, 1):
+        m.E((0.18, 0.22, 0.12), (sd * 0.5, 5.86, -1.45), "#7cf6ff", (0, sd * 30, 0), m="Neon")
 
 
-def sparkle(m, p, s, color="#fff6a8"):
-    """4-point twinkle: two crossed spindles (tapered ends read as a star, not a cross)."""
-    m.E((s * 0.16, s * 1.15, s * 0.16), p, color, m="Neon")
-    m.E((s * 0.8, s * 0.14, s * 0.14), p, color, m="Neon")
+def curtains(m):
+    """Red velvet theatre curtains pulled aside with gold tie-backs and a swagged valance on a gold rod."""
+    zc, top = 1.85, 5.05
+    for sd in (-1, 1):
+        x = sd * 1.72
+        m.E((1.2, 3.1, 0.55), (x - sd * 0.05, 3.6, zc), "#b5121b", m="Fabric")                  # upper drape
+        m.E((1.3, 2.1, 0.62), (x + sd * 0.05, 1.33, zc), "#9e0f17", m="Fabric")                 # flared hem on the stage
+        m.E((0.8, 0.24, 0.62), (x, 2.2, zc), GOLDC, m="Metal")                                   # tie-back
+        m.E((0.22, 0.46, 0.22), (x - sd * 0.38, 1.9, zc - 0.26), GOLDC, m="Metal")               # tassel
+    m.C(4.6, 0.18, (0, top + 0.12, zc), GOLDC, axis="x", m="Metal")                              # curtain rod
+    for x in (-1.36, 0.0, 1.36):
+        m.E((1.54, 0.78, 0.62), (x, top - 0.18, zc - 0.04), "#c8141e", m="Fabric")              # swags
+    for x in (-0.68, 0.68):
+        m.E(0.26, (x, top - 0.42, zc - 0.28), GOLDC, m="Metal")
 
 
 def show_stage(m):
@@ -304,12 +319,11 @@ def build(stage=1):
 
     # ---------------------------------------------------------------- Mega: Diva Llama
     boa(m)
-    tiara_crown(m)
-    for p, s in (((-1.55, 5.5, -1.2), 0.62), ((1.6, 4.6, -1.0), 0.5), ((1.25, 6.3, -0.4), 0.42)):
-        sparkle(m, p, s)
-    # lift the llama onto a show stage
+    heart_tiara(m)
+    # lift the llama onto a show stage framed by velvet curtains
     for p in m.parts:
         p["p"][1] += 0.38
     show_stage(m)
+    curtains(m)
     m.fx.append("sparkle")
     return m

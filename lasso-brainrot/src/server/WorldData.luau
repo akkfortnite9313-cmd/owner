@@ -13,7 +13,6 @@ W.TerrainColors = {
 	CrackedLava = "#ff7a1a",
 	Rock = "#8a93a4",
 	Mud = "#7a5a3a",
-	Water = "#4aa8ff",
 	Slate = "#5d6470",
 	Cobblestone = "#9a9aa4",
 	Snow = "#dfe9f5",
@@ -3008,9 +3007,11 @@ W.PlotProps = {
 W.Ambient = {
 	{ "butterflies", 0, 4, 100, 236, 5, 176, 9 },
 	{ "butterflies", 0, 4, -66, 236, 5, 150, 5 },
+	{ "dust", 0, 3, 280, 236, 4, 176, 8 },
 	{ "embers", 0, 1, 460, 236, 2, 176, 22 },
 	{ "embers", 0, 0.6, 464, 232, 1, 16, 16 },
-	{ "snow", 0, 34, 642, 300, 2, 176, 110 },
+	{ "haze", 0, 0.6, 464, 232, 1, 14, 6 },
+	{ "snow", 0, 34, 642, 300, 2, 176, 90 },
 	{ "plume", 236, 86, 462, 10, 4, 10, 1 },
 }
 

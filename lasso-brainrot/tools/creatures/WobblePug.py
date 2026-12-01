@@ -1,11 +1,12 @@
 """WobblePug - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
 Stage 1: a chubby fawn pug with a big round head, dark velvet muzzle and droopy ears, forehead
-wrinkles, huge shiny eyes, a long tongue hanging out, a tight curly tail, a cream chest, stubby
-legs with little toenails, a red collar with a gold paw tag and a striped propeller beanie.
-Mega: Ace Pilot Pug - leather aviator cap with fur trim and ear flaps (the propeller now spins
-on top of it), brass goggles, a long red scarf fluttering behind, little red plane wings with star
-roundels and glowing navigation lights, a tail fin and a golden pilot-wings badge.
+wrinkles, huge shiny eyes, a pink tongue hanging out, a tight curly tail, a cream chest, stubby legs
+with little toenails, a red collar with a buckle and a gold tag, and a striped propeller beanie.
+Mega: Circus Star Pug - the wobbliest act in town: he balances (leaning a little, of course) with all
+four paws on a big striped circus ball ringed with glowing marquee bulbs and a glowing star, wears a
+frilly pastel ruff collar, and his beanie turned into a glittering gold-and-ruby show beanie with a
+four-blade propeller and a shining star on top.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -131,10 +132,20 @@ RED, GOLDC = "#e63946", "#ffc93a"
 BODY_C, BODY_R = (0, 1.85, 0.55), (2.6, 2.1, 3.2)
 HEAD_C, HEAD_R = (0, 3.3, -1.15), (2.8, 2.45, 2.35)
 MUZ_C, MUZ_R = (0, 2.88, -1.98), (1.72, 1.18, 0.98)
+COLLAR_C, COLLAR_R, COLLAR_TILT = (0, 2.55, -0.85), (2.3, 0.34, 1.9), -28
 
 
 def on_head(x, y):
     return fdir(HEAD_C, HEAD_R, x, y)
+
+
+def collar_pt(a, out=0.0, dy=0.0):
+    """Point on the tilted collar ring at angle a (deg, 270 = front), pushed outward by `out`."""
+    ar = math.radians(a)
+    lx = math.cos(ar) * (COLLAR_R[0] / 2 + out)
+    lz = math.sin(ar) * (COLLAR_R[2] / 2 + out)
+    t = math.radians(COLLAR_TILT)
+    return (COLLAR_C[0] + lx, COLLAR_C[1] + dy - math.sin(t) * lz, COLLAR_C[2] + math.cos(t) * lz)
 
 
 def pug(m, mega=False):
@@ -143,8 +154,18 @@ def pug(m, mega=False):
     m.E((2.1, 1.5, 2.8), (0, 1.6, 0.35), CREAM, paint=True)
     for k, z in enumerate((-0.05, 0.3)):
         m.E((2.0 - k * 0.2, 0.12, 0.2), (0, 2.82 - k * 0.04, z), WRINKLE, (8, 0, 0), paint=True)
-    # legs + paws with toenails
+    # legs + paws with toenails (Mega: all four paws gathered on top of the circus ball)
     for sd in (-1, 1):
+        if mega:
+            front = [((sd * 0.7, 1.45, -0.42), (sd * 0.46, 0.35, 0.02), 0.7, (sd * 0.44, 0.2, -0.08))]
+            m.E((0.95, 1.2, 1.25), (sd * 0.86, 1.25, 1.35), FAWN, paint=True)
+            hind = [((sd * 0.82, 1.05, 1.42), (sd * 0.48, 0.35, 1.1), 0.64, (sd * 0.46, 0.2, 1.08))]
+            for a, b, d, paw in front + hind:
+                m.seg(a, b, d, FAWN, kind="E", paint=True)
+                m.E((0.74, 0.38, 0.86), paw, CREAM, paint=True)
+                for t in (-1, 0, 1):
+                    m.E((0.12, 0.09, 0.12), (paw[0] + t * 0.2, 0.13, paw[2] - 0.4 + abs(t) * 0.05), NAIL)
+            continue
         m.E((0.72, 1.35, 0.72), (sd * 0.72, 0.72, -0.4), FAWN, paint=True)
         m.E((0.95, 1.25, 1.3), (sd * 0.88, 1.18, 1.45), FAWN, paint=True)
         m.E((0.66, 0.95, 0.66), (sd * 0.82, 0.52, 1.6), FAWN, paint=True)
@@ -164,12 +185,12 @@ def pug(m, mega=False):
     decal(m, "E", (0.2, 0.06, 0.12), MUZ_C, MUZ_R, fdir(MUZ_C, MUZ_R, -0.13, 3.16), WHITE, sink=-0.13, m="Neon")
     for sd in (-1, 1):
         decal(m, "E", (0.12, 0.06, 0.08), MUZ_C, MUZ_R, fdir(MUZ_C, MUZ_R, sd * 0.15, 2.98), "#0a0604", sink=-0.12)
-    # mouth: lip split + smile on the muzzle, tongue hanging out
+    # mouth: lip split + smile on the muzzle, pink tongue hanging out below it
     surface_line(m, MUZ_C, MUZ_R, [(0, 2.84), (0, 2.66)], 0.06, BLACK, sink=0.0)
     surface_line(m, MUZ_C, MUZ_R, [(-0.5, 2.74), (-0.25, 2.62), (0, 2.6), (0.25, 2.62), (0.5, 2.74)], 0.07, BLACK,
                  sink=0.0)
-    tp, tn = decal(m, "E", (0.46, 0.2, 0.7), MUZ_C, MUZ_R, fdir(MUZ_C, MUZ_R, 0.12, 2.42), TONGUE, sink=0.02)
-    decal(m, "B", (0.04, 0.22, 0.4), MUZ_C, MUZ_R, fdir(MUZ_C, MUZ_R, 0.12, 2.4), "#e0557a", sink=-0.02)
+    m.E((0.4, 0.56, 0.22), (0.1, 2.3, -2.42), TONGUE, (-18, 0, -6))
+    m.B((0.04, 0.34, 0.05), (0.1, 2.27, -2.54), "#e0557a", (-18, 0, -6))
     # eyes, blush, forehead wrinkles
     for sd in (-1, 1):
         x, y = sd * 0.7, 3.46
@@ -182,115 +203,137 @@ def pug(m, mega=False):
     for sd in (-1, 1):
         m.E((0.82, 1.02, 0.3), (sd * 1.3, 3.85, -1.22), MASK, (8, 0, sd * 42), paint=True)
         m.E((0.6, 0.62, 0.28), (sd * 1.56, 3.42, -1.36), MASK, (12, 0, sd * 12), paint=True)
-    # tight curly tail on the rump
-    cx, cy, cz = 0.12, 2.98, 1.92
-    for i in range(6):
-        a = math.radians(-60 + i * 62)
-        r = 0.36 - i * 0.035
-        m.E(0.44 - i * 0.035, (cx + math.cos(a) * r, cy + math.sin(a) * r, cz + i * 0.04), FAWN if i % 2 else FAWN2,
-            paint=True)
-    # collar with buckle and a round gold tag with a paw print
-    m.E((2.3, 0.34, 2.2), (0, 2.36, -1.02), RED, (22, 0, 0))
-    m.B((0.3, 0.32, 0.12), (0.78, 2.18, -1.82), GOLDC, (0, -38, -10), m="Metal")
-    m.E((0.44, 0.44, 0.1), (0, 2.02, -2.08), GOLDC, (14, 0, 0), m="Metal")
-    m.E((0.16, 0.13, 0.04), (0, 1.98, -2.14), "#b07a10", (14, 0, 0))
+    # tight curly tail on the rump: a spiral of overlapping beads (one smooth curl)
+    tf = Frame(m, (0.08, 2.66, 1.83), (-50, 0, 0))     # lies on the sloped rump
+    n = 8
+    for i in range(n):
+        t = i / (n - 1)
+        a = math.radians(-70 + t * 400)
+        r = 0.32 - t * 0.2
+        s = 0.38 - t * 0.12
+        tf.E((s, s, s * 0.9), (math.cos(a) * r, math.sin(a) * r, t * 0.14), FAWN2 if i in (3, 6) else FAWN,
+             paint=True)
+    if not mega:
+        # red collar round the neck with a gold buckle and a round gold tag with a paw print
+        m.E(COLLAR_R, COLLAR_C, RED, (COLLAR_TILT, 0, 0))
+        bp = collar_pt(318, out=0.02)
+        m.B((0.32, 0.3, 0.1), bp, GOLDC, (COLLAR_TILT * 0.5, -40, 0), m="Metal")
+        fp = collar_pt(270, out=-0.02, dy=-0.2)
+        m.E((0.44, 0.44, 0.1), fp, GOLDC, (14, 0, 0), m="Metal")
+        m.E((0.16, 0.13, 0.04), (fp[0], fp[1] - 0.02, fp[2] - 0.06), "#b07a10", (14, 0, 0))
 
 
-def beanie(m, x, y, z, w):
-    """Striped propeller beanie: dome, two stripes, brim, post, hub and two crossed twin blades."""
-    m.E((w * 1.06, w * 0.7, w * 1.06), (x, y, z), "#3c78ff")
-    for i, (col, dy) in enumerate((("#ff4d4d", 0.06), ("#ffd23f", 0.2))):
+def beanie(m, x, y, z, w, mega=False):
+    """Striped propeller beanie: dome, two stripes, brim, visor, post, hub and blades.
+    Mega: a glittering gold-and-ruby show beanie with a four-blade propeller and a glowing star on top."""
+    dome, s1, s2, trim = ("#d61f45", GOLDC, "#fff1a8", GOLDC) if mega else ("#3c78ff", "#ff4d4d", "#ffd23f", "#ffd23f")
+    m.E((w * 1.06, w * 0.7, w * 1.06), (x, y, z), dome)
+    for i, (col, dy) in enumerate(((s1, 0.06), (s2, 0.2))):
         k = math.sqrt(max(0.02, 1 - (dy / 0.35) ** 2))
-        m.E((w * 1.06 * k + 0.06, w * 0.12, w * 1.06 * k + 0.06), (x, y + w * dy, z), col)
-    m.C(0.12, w * 1.12, (x, y - w * 0.1, z), "#ffd23f")
-    m.E((w * 0.5, 0.1, w * 0.36), (x, y - w * 0.06, z - w * 0.5), "#ffd23f", (-14, 0, 0))     # little visor
+        m.E((w * 1.06 * k + 0.06, w * 0.12, w * 1.06 * k + 0.06), (x, y + w * dy, z), col,
+            m="Foil" if (mega and i == 0) else "SmoothPlastic")
+    m.C(0.12, w * 1.12, (x, y - w * 0.1, z), trim)
+    m.E((w * 0.5, 0.1, w * 0.36), (x, y - w * 0.06, z - w * 0.5), trim, (-14, 0, 0))     # little visor
     m.C(w * 0.3, 0.14, (x, y + w * 0.46, z), "#9aa0aa", m="Metal")
-    for yaw, col in ((25, "#ff4d4d"), (115, "#3cc8ff")):
-        m.B((w * 1.45, 0.07, w * 0.26), (x, y + w * 0.62, z), col, (0, yaw, 6))
-    m.E(0.22, (x, y + w * 0.66, z), "#ffd23f")
+    if not mega:
+        for yaw, col in ((25, "#ff4d4d"), (115, "#3cc8ff")):
+            m.B((w * 1.45, 0.07, w * 0.26), (x, y + w * 0.62, z), col, (0, yaw, 6))
+        m.E(0.22, (x, y + w * 0.66, z), "#ffd23f")
+        return
+    for k in range(4):
+        yaw = 20 + k * 90
+        ar = math.radians(yaw)
+        cx_, cz_ = x + math.cos(ar) * w * 0.42, z - math.sin(ar) * w * 0.42
+        m.B((w * 0.78, 0.07, w * 0.24), (cx_, y + w * 0.62, cz_), ("#3cc8ff", "#7be07b", "#ff5fa8", "#ffd23f")[k],
+            (0, yaw, 6))
+        m.E((w * 0.16, 0.09, w * 0.24), (x + math.cos(ar) * w * 0.8, y + w * 0.62 + 0.06 * math.sin(math.radians(6)),
+                                         z - math.sin(ar) * w * 0.8), WHITE, (0, yaw, 6), m="Neon")
+    m.E(0.3, (x, y + w * 0.66, z), "#ff3d6e", m="Neon")
 
 
 # ------------------------------------------------------------------ Mega pieces
-LEATHER, LEATHER2, FUR = "#7a4a25", "#5c3519", "#f4ead8"
+def rtri(mdl, A, B, C, t, color, **kw):
+    """Right-triangle wedge with the right angle at A, legs A->B and A->C, thickness t."""
+    ab = [B[i] - A[i] for i in range(3)]
+    ac = [C[i] - A[i] for i in range(3)]
+    ya = _norm(ab)
+    za = _norm([-v for v in ac])
+    xa = _cross(ya, za)
+    size = (t, math.sqrt(sum(v * v for v in ab)), math.sqrt(sum(v * v for v in ac)))
+    pos = [A[i] + ab[i] / 2 + ac[i] / 2 for i in range(3)]
+    mdl.add("W", size, pos, color, euler(xa, ya), **kw)
 
 
-def aviator_cap(m):
-    c = (0, 3.72, -1.1)
-    m.E((2.92, 1.88, 2.48), c, LEATHER)
-    for sd in (-1, 1):
-        m.E((0.5, 1.1, 0.95), (sd * 1.38, 3.1, -1.2), LEATHER, (0, 0, sd * 8))            # ear flaps
-        m.E((0.2, 0.3, 0.3), (sd * 1.58, 2.7, -1.3), "#c9a24a", m="Metal")                 # snap
-    m.E((2.3, 0.4, 0.9), (0, 4.15, -2.05), FUR, (-32, 0, 0), m="Fabric")                    # fur front trim
-    m.E((0.14, 1.9, 2.5), (0, 3.74, -1.1), LEATHER2)                                       # centre seam
-    return (0, 4.6, -1.1)
+def star(m, c, size, color, t=0.1, neon=False, normal=(0, 0, -1), up=(0, 1, 0)):
+    """Five-pointed star made of 10 wedge halves, lying in the plane facing `normal`."""
+    n = _norm(normal)
+    u = _norm(up)
+    r_ = _cross(u, n)
+    R, ri = size / 2, size / 2 * 0.45
+    kw = {"m": "Neon"} if neon else {}
+
+    def p(rad, ang):
+        a = math.radians(ang)
+        return [c[i] + (r_[i] * math.cos(a) + u[i] * math.sin(a)) * rad for i in range(3)]
+    for k in range(5):
+        ang = 90 + k * 72
+        tip = p(R, ang)
+        for s in (-1, 1):
+            inner = p(ri, ang + s * 36)
+            # right angle at the foot of the tip's axis on the inner chord
+            mid = p(ri * math.cos(math.radians(36)), ang)
+            rtri(m, mid, inner, tip, t, color, **kw)
 
 
-def goggles(m):
-    gy, gz = 4.0, -2.3
-    m.E((2.6, 0.26, 2.3), (0, gy, -1.1), "#3a2a20", (-12, 0, 0))                           # strap around the cap
-    for sd in (-1, 1):
-        x = sd * 0.5
-        f = Frame(m, (x, gy + 0.02, gz - 0.02), (-20, -sd * 10, 0))
-        f.C(0.26, 0.82, (0, 0, 0), "#c9a24a", axis="z", m="Metal")
-        f.C(0.1, 0.62, (0, 0, -0.12), "#8fd7ff", axis="z", m="Glass", tr=0.25)
-        f.E((0.16, 0.1, 0.05), (sd * -0.12, 0.14, -0.17), WHITE, m="Neon")
-    m.B((0.3, 0.1, 0.12), (0, gy + 0.04, gz - 0.06), "#c9a24a", m="Metal")
+def circus_ball(m, R, cz):
+    """Big circus ball: white with red/yellow/blue meridian bands, a gold top cap, a glowing star on the
+    front and a ring of glowing marquee bulbs round the equator."""
+    c = (0, R + 0.06, cz)
+    d = 2 * R
+    m.E(d, c, "#fdfbf6")
+    for k, col in enumerate(("#e63946", "#ffc93a", "#3c78ff")):
+        m.E((d * 0.5, d * 1.05, d * 1.05), c, col, (0, 30 + k * 60, 0))
+    m.C(0.14, d * 0.3, (0, d + 0.04, cz), GOLDC, axis="y", m="Metal")
+    star(m, (0, R * 1.08 + 0.06, cz - R * 1.04), R * 0.8, "#fff36b", t=0.1, neon=True, normal=(0, -0.08, -1))
+    for i in range(10):
+        a = math.radians(i * 36 + 18)
+        m.E(0.2, (math.cos(a) * R * 1.03, R * 0.98 + 0.06, cz + math.sin(a) * R * 1.03),
+            ("#fff36b", "#ff5fa8", "#5fe0ff")[i % 3], m="Neon")
 
 
-def scarf(m):
-    red, red2 = "#e8283c", "#b5142b"
-    m.E((2.4, 0.46, 2.3), (0, 2.4, -1.0), red, (22, 0, 0), m="Fabric")
-    m.E((0.55, 0.45, 0.42), (-0.62, 2.2, -1.9), red2, m="Fabric")                         # knot
-    # long tail fluttering backward along the back
-    pts = [(-0.85, 2.35, -1.55), (-1.0, 2.62, -0.75), (-0.8, 2.86, 0.15), (-0.66, 2.8, 1.0), (-0.5, 2.78, 1.85)]
-    for i, (a, b) in enumerate(zip(pts, pts[1:])):
-        m.seg(a, b, 0.36 - i * 0.02, red if i % 2 == 0 else red2, kind="E", m="Fabric")
-    for k in (-1, 0, 1):
-        m.B((0.07, 0.08, 0.3), (pts[-1][0] + k * 0.1, pts[-1][1], pts[-1][2] + 0.28), WHITE)   # fringe
-
-
-def plane_wing(m, sd):
-    f = Frame(m, (sd * 1.15, 2.05, 0.35), (0, 0, sd * 8))
-    f.B((1.7, 0.16, 0.95), (sd * 0.8, 0, 0), "#e63946")
-    f.C(1.7, 0.16, (sd * 0.8, 0, -0.475), "#e63946", axis="x")                             # rounded leading edge
-    f.E((0.3, 0.17, 0.95), (sd * 1.65, 0, 0), "#e63946")                                   # rounded tip
-    f.C(0.04, 0.62, (sd * 0.95, 0.09, 0.0), WHITE, axis="y")                               # roundel
-    f.C(0.05, 0.34, (sd * 0.95, 0.1, 0.0), "#2b59d9", axis="y")
-    f.E((0.18, 0.16, 0.24), (sd * 1.78, 0, -0.1), "#ff3030" if sd < 0 else "#2bff6a", m="Neon")   # nav light
-
-
-def big_propeller(m, top):
-    x, y, z = top
-    m.C(0.4, 0.18, (x, y + 0.15, z), "#9aa0aa", m="Metal")
-    m.E((0.42, 0.36, 0.42), (x, y + 0.42, z), RED)                                          # spinner cone
-    for k in range(3):
-        a = k * 120 + 15
+def ruff(m):
+    """Frilly pastel ruff collar: a white frill disc round the tilted neck ring with pleated puffs on it."""
+    m.E((COLLAR_R[0] + 0.62, 0.26, COLLAR_R[2] + 0.62), COLLAR_C, "#fff6fb", (COLLAR_TILT, 0, 0), m="Fabric")
+    n = 18
+    for i in range(n):
+        a = i * 360 / n + 10
+        p = collar_pt(a, out=0.16)
         ar = math.radians(a)
-        m.B((0.95, 0.07, 0.28), (x + math.cos(ar) * 0.55, y + 0.38, z - math.sin(ar) * 0.55), "#b8834a", (0, a, 8),
-            m="Wood")
-        m.B((0.2, 0.08, 0.29), (x + math.cos(ar) * 0.98, y + 0.38, z - math.sin(ar) * 0.98), GOLDC, (0, a, 8))
-
-
-def badge(m):
-    m.E((0.3, 0.3, 0.1), (0.5, 1.7, -1.1), GOLDC, m="Metal")
-    for sd in (-1, 1):
-        m.E((0.4, 0.14, 0.06), (0.5 + sd * 0.28, 1.74, -1.12), GOLDC, (0, 0, sd * 15), m="Metal")
+        t = math.radians(COLLAR_TILT)
+        tx, tz = -math.sin(ar) * COLLAR_R[0], math.cos(ar) * COLLAR_R[2]
+        tangent = _norm((tx, -math.sin(t) * tz, math.cos(t) * tz))
+        up = (0, math.cos(t), math.sin(t))
+        # thin along the ring tangent, tall and wide outward: overlapping pleats
+        m.add("E", (0.4, 0.6, 0.76), p, ("#ffffff", "#ffb3d1", "#ffffff", "#bff0ff")[i % 4], euler(tangent, up))
+    fp = collar_pt(270, out=0.3, dy=-0.05)
+    m.E(0.3, fp, "#ff4d6d")                                                                 # pom-pom button
 
 
 def build(stage=1):
     m = Model()
-    pug(m)
     if stage != 2:
+        pug(m)
         beanie(m, 0, 4.42, -1.12, 1.85)
         return m
 
-    # ---------------------------------------------------------------- Mega: Ace Pilot Pug
-    top = aviator_cap(m)
-    goggles(m)
-    scarf(m)
-    for sd in (-1, 1):
-        plane_wing(m, sd)
-    big_propeller(m, top)
-    badge(m)
+    # ---------------------------------------------------------------- Mega: Circus Star Pug
+    R, cz, k = 0.98, 0.45, 0.8
+    circus_ball(m, R, cz)
+    p = Model()
+    pug(p, mega=True)
+    ruff(p)
+    beanie(p, 0, 4.42, -1.12, 1.85, mega=True)
+    top = 2 * R - 0.04
+    merge(m, p, (0.04, top, 0.0), r=(0, 0, 5), k=k)   # leaning a little: it's a wobbly act
     m.fx.append("sparkle")
     return m

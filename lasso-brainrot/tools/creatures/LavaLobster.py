@@ -1,11 +1,12 @@
 """LavaLobster - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a chunky red chibi lobster with big googly eyes on short stalks, neat curved antennae, two raised
-crusher claws with glowing lava between the pincers, tidy jointed walking legs, a segmented tail with
-basalt plates and a fan, and glowing lava cracks running through dark cooled-rock patches on its back.
-Mega: Magma Emperor - deeper crimson shell crackling with lava seams, an obsidian crown with molten spikes
-and drips, obsidian-plated claws with blazing neon pincers (one holding a molten orb), a royal crimson cape
-with gold trim and a lava hem, and a glowing tail fan.
+Stage 1: a round, glossy red chibi lobster carrying a little smoking volcano on its back like a backpack.
+Big amber eyes on short stalks, a pale peach muzzle with an open grin and buck teeth, long whip antennae
+sweeping back behind the eyes, two chunky "pinch pinch" claws held out at the sides with lava glowing
+between the pincers, six stubby legs, a segmented tail and a five-lobed tail fan.
+Mega: Magma Emperor - the volcano has grown into an erupting obsidian peak ringed with glowing spikes and a
+lava fountain, molten rivers run down the shell, the claws wear obsidian gauntlets with gold cuffs and
+molten pincers, obsidian plates with lava seams line the tail and the tail fan glows.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -114,184 +115,204 @@ def ering(m, c, rad, dy, color, th=0.14, grow=0.05, r=(0, 0, 0), **kw):
     m.E((rad[0] * k + grow, th, rad[2] * k + grow), pos, color, r, **kw)
 
 
-# ------------------------------------------------------------------ palette
-RED, RED_D, RED_L, CRIM, CRIM_D = "#e3342f", "#a91f1a", "#ff7a5c", "#b81d2a", "#7d1020"
-ROCK, ROCK_D = "#3b2b2b", "#2a1d24"
-LAVA, LAVA_Y, LAVA_R = "#ff7a1a", "#ffc23a", "#ff3d1a"
-GOLDL = "#ffcc33"
-
-CARA_C, CARA_R = (0, 1.68, -0.1), (2.6, 2.3, 2.6)
-EYE_Y = 3.95
 
 
-def shell(mega):
-    return (CRIM, CRIM_D) if mega else (RED, RED_D)
-
-
-def carapace(m, mega=False):
-    col, dk = shell(mega)
-    m.E(CARA_R, CARA_C, col, paint=True)
-    # little rostrum spike between the eye stalks
-    zr = Model.front(CARA_C, CARA_R, 0, 2.5)
-    m.seg((0, 2.38, zr + 0.1), (0, 2.6, zr - 0.36), 0.24, col, kind="E", paint=True)
-    # face: wide open smile with a tongue, little mandibles, blush
-    zm = Model.front(CARA_C, CARA_R, 0, 1.62)
-    m.E((0.86, 0.48, 0.3), (0, 1.62, zm + 0.05), MOUTH)
-    m.E((0.5, 0.2, 0.2), (0, 1.51, zm - 0.03), TONGUE)
-    m.teeth(0, 1.78, zm - 0.06, 0.4, n=2, h=0.13)
-    for sd in (-1, 1):
-        zz = Model.front(CARA_C, CARA_R, sd * 0.5, 1.45)
-        m.E((0.16, 0.26, 0.12), (sd * 0.5, 1.45, zz), dk)
-        # glowing lava veins on the upper cheeks
-        for d, L, spin in (((sd * 0.62, 0.42, -0.66), 0.42, sd * 60), ((sd * 0.74, 0.22, -0.64), 0.32, -sd * 30)):
-            decal(m, "B", (L, 0.1, 0.08), CARA_C, CARA_R, d, LAVA, spin=spin, sink=-0.02, m="Neon")
-        decal(m, "C", (0.05, 0.46, 0.46), CARA_C, CARA_R, fdir(CARA_C, CARA_R, sd * 0.85, 1.85), BLUSH, tr=0.2)
-    # cooled-lava rock patches on the back with glowing seams
-    for d, s, spin in (((0.0, 1.0, 0.25), (1.25, 0.1, 1.0), 0), ((0.62, 0.62, 0.6), (0.95, 0.1, 0.8), 30),
-                       ((-0.62, 0.62, 0.6), (0.95, 0.1, 0.8), -30)):
-        decal(m, "E", s, CARA_C, CARA_R, d, ROCK, spin=spin, sink=0.03)
-    for d, L, spin in (((0.3, 0.9, 0.45), 0.7, 60), ((-0.3, 0.9, 0.45), 0.7, -60), ((0.0, 0.75, 0.75), 0.6, 0),
-                       ((0.75, 0.4, 0.35), 0.55, 80), ((-0.75, 0.4, 0.35), 0.55, -80)):
-        decal(m, "B", (L, 0.12, 0.09), CARA_C, CARA_R, d, LAVA, spin=spin, sink=-0.02, m="Neon")
-
-
-def eyes(m, mega=False):
-    col, dk = shell(mega)
-    for sd in (-1, 1):
-        base = (sd * 0.42, 2.55, -0.85)
-        top = (sd * 0.6, EYE_Y - 0.25, -1.0)
-        m.seg(base, top, 0.32, col, kind="C", paint=True)
-        m.E((0.4, 0.14, 0.4), (sd * 0.5, 3.05, -0.92), dk, paint=True)  # stalk ring
-        sock = (sd * 0.62, EYE_Y, -1.0)
-        m.E(0.74, sock, col, paint=True)
-        m.eye(sd * 0.62, EYE_Y, -1.0 - 0.37 + 0.12, 0.72, iris="#ffb000", look=(0, -0.05), blink=col)
-
-
-def antennae(m, mega=False):
-    """Two neat curved antennae (tapering bead chain) sweeping up, out and back."""
-    col, dk = shell(mega)
-    for sd in (-1, 1):
-        pts = [(sd * 0.22, 2.3, -1.15), (sd * 0.42, 3.3, -1.55), (sd * 0.85, 4.25, -1.6), (sd * 1.35, 4.85, -1.2),
-               (sd * 1.75, 5.05, -0.55)]
-        for k in range(len(pts) - 1):
-            m.seg(pts[k], pts[k + 1], 0.19 - k * 0.03, col, kind="E", paint=True)
-        m.E(0.14, pts[-1], LAVA if not mega else LAVA_Y, m="Neon")
-
-
-def claw(m, sd, mega=False):
-    col, dk = shell(mega)
-    sh, el, wr = (sd * 1.05, 1.75, -0.5), (sd * 1.62, 2.25, -0.8), (sd * 1.8, 2.95, -1.0)
-    m.seg(sh, el, 0.5, col, kind="E", paint=True)
-    m.E(0.48, el, dk, paint=True)
-    m.seg(el, wr, 0.58, col, kind="E", paint=True)
-    f = Frame(m, (sd * 1.85, 3.48, -1.1), (52, sd * -14, sd * 8))
-    f.E((1.1, 1.0, 1.3), (0, 0, 0), col, paint=True)                          # palm
-    if mega:  # molten glowing pincers
-        f.E((0.6, 0.44, 1.25), (0, 0.27, -1.0), LAVA, (-12, 0, 0), m="Neon")
-        f.E((0.52, 0.38, 1.05), (0, -0.3, -0.88), LAVA_R, (16, 0, 0), m="Neon")
-    else:
-        f.E((0.6, 0.44, 1.25), (0, 0.27, -1.0), col, (-12, 0, 0), paint=True)     # upper (fixed) finger
-        f.E((0.52, 0.38, 1.05), (0, -0.3, -0.88), dk, (16, 0, 0), paint=True)     # lower finger
-    glow = LAVA_Y if mega else LAVA
-    f.E((0.38, 0.24, 0.8), (0, -0.02, -0.92), glow, (2, 0, 0), m="Neon")      # lava glowing between pincers
-    if mega:
-        f.E((1.14, 0.62, 1.1), (0, 0.24, 0.12), ROCK_D)                         # obsidian knuckle plate
-        f.B((0.9, 0.08, 0.1), (0, 0.56, 0.08), LAVA, (0, 30, 0), m="Neon")      # seam across it
-    for k in range(2):
-        f.E(0.14, (0, 0.08, -0.74 - k * 0.32), WHITE)                         # pincer teeth
-    if not mega:
-        f.B((0.08, 0.1, 0.7), (sd * 0.56, 0.12, -0.1), LAVA, (0, 0, 0), m="Neon")  # crack on the palm
-    return f
-
-
-def legs(m, mega=False):
-    col, dk = shell(mega)
-    for sd in (-1, 1):
-        for i, z in enumerate((-0.5, 0.1, 0.62)):
-            hip = (sd * (0.95 - i * 0.05), 0.95, z)
-            knee = (sd * 1.5, 1.02, z + 0.05 + i * 0.06)
-            foot = (sd * 1.66, 0.14, z + 0.1 + i * 0.1)
-            m.seg(hip, knee, 0.28, col, kind="E", paint=True)
-            m.E(0.3, knee, dk, paint=True)
-            m.seg(knee, foot, 0.25, col, kind="E", paint=True)
-            m.E((0.26, 0.2, 0.3), (foot[0], 0.1, foot[2] - 0.04), dk, paint=True)
-
-
-def tail(m, mega=False):
-    col, dk = shell(mega)
-    segs = [((0, 1.3, 1.05), (2.1, 1.45, 1.05)), ((0, 1.13, 1.68), (1.75, 1.25, 0.95)),
-            ((0, 0.96, 2.25), (1.45, 1.05, 0.85)), ((0, 0.8, 2.75), (1.15, 0.85, 0.75))]
-    for i, (c, r) in enumerate(segs):
-        m.E(r, c, col if i % 2 == 0 else dk, paint=True)
-        if not mega:
-            decal(m, "E", (r[0] * 0.62, 0.08, r[2] * 0.55), c, r, (0, 1, 0.15), ROCK, sink=0.04)
-    for c in ((0, 1.39, 1.37), (0, 1.18, 1.98), (0, 0.98, 2.52)):
-        m.B((0.9, 0.08, 0.1), c, LAVA, (-12, 0, 0), m="Neon")
-    # tail fan: telson + 4 uropods
-    fan = LAVA if mega else col
-    for k, (ang, L) in enumerate(((0, 0.95), (-26, 0.85), (26, 0.85), (-50, 0.72), (50, 0.72))):
-        a = math.radians(ang)
-        c = (math.sin(a) * L * 0.5, 0.7, 3.05 + math.cos(a) * L * 0.5)
-        m.E((0.5, 0.16, L), c, fan if k == 0 else col, (0, ang, 0), paint=fan != LAVA or k != 0,
-            m="Neon" if (mega and k == 0) else "SmoothPlastic")
-
-
-# ------------------------------------------------------------------ Mega pieces
 def spike(m, base, h, w, color, r=(0, 0, 0), th=0.22, mat="SmoothPlastic"):
-    """Isosceles spike (two wedges back to back) standing on base (rotated by r)."""
+    """Isosceles spike (two wedges back to back) standing on base (rotated by r). Returns the tip."""
     f = Frame(m, base, r)
     f.W((th, h, w / 2), (0, h / 2, -w / 4), color, m=mat)
     f.W((th, h, w / 2), (0, h / 2, w / 4), color, (0, 180, 0), m=mat)
     return f.pt((0, h, 0))
 
 
-def obsidian_crown(m):
-    cy, cz = 2.72, 0.0
-    m.C(0.6, 1.62, (0, cy + 0.28, cz), ROCK_D, axis="y")
-    m.C(0.16, 1.7, (0, cy + 0.06, cz), GOLDL, axis="y", m="Metal")
-    m.C(0.16, 1.7, (0, cy + 0.52, cz), GOLDL, axis="y", m="Metal")
-    m.C(0.1, 1.36, (0, cy + 0.6, cz), LAVA, axis="y", m="Neon")  # molten pool on top
-    for k in range(5):
-        a = math.radians(-90 + (k - 2) * 46)
-        x, z = math.cos(a) * 0.66, cz + math.sin(a) * 0.66
-        h = 1.3 if k == 2 else (1.05 if k in (1, 3) else 0.85)
-        tip = spike(m, (x, cy + 0.5, z), h, 0.56, ROCK_D, r=(0, -math.degrees(a) + 90, 0))
-        m.E(0.24, tip, LAVA_Y, m="Neon")
-    for x, L in ((-0.45, 0.34), (0.48, 0.3)):
-        z = cz - math.sqrt(max(0, 0.8 ** 2 - x * x))
-        m.E((0.14, L, 0.14), (x, cy + 0.3 - L * 0.2, z + 0.02), LAVA, m="Neon")  # drips
-    m.E((0.3, 0.36, 0.14), (0, cy + 0.3, cz - 0.82), "#ff2a6a", m="Neon")
+# ------------------------------------------------------------------ palette
+RED, RED_M, RED_D = "#ff4a36", "#ec3a2b", "#c4281f"
+CRIM, CRIM_M, CRIM_D = "#e0262f", "#c81e2a", "#8e1220"
+PEACH = "#ffdcc4"
+ROCK, ROCK_D, OBSID = "#7a7286", "#4f4858", "#2b2433"
+LAVA, LAVA_Y, LAVA_R = "#ff6a14", "#ffc02e", "#ff3b1a"
+GOLDL = "#ffcc33"
+
+CARA_C, CARA_R = (0, 1.6, 0.0), (2.9, 2.5, 2.7)
+MUZ_C, MUZ_R = (0, 1.36, -0.95), (1.9, 1.25, 1.0)
+EYE_Y = 3.3
+VOL_X, VOL_Z = 0.0, 0.22
+TAIL = [((0, 1.2, 1.45), (2.0, 1.35, 1.05)), ((0, 0.98, 2.05), (1.65, 1.12, 0.92)),
+        ((0, 0.78, 2.58), (1.3, 0.92, 0.8)), ((0, 0.6, 3.02), (0.98, 0.72, 0.68))]
 
 
-def lava_train(m):
-    """Molten lava flowing down the back of the tail like an emperor's train, with dark crust flecks."""
-    for i, (c, r) in enumerate((((0, 1.3, 1.05), (2.1, 1.45, 1.05)), ((0, 1.13, 1.68), (1.75, 1.25, 0.95)),
-                                ((0, 0.96, 2.25), (1.45, 1.05, 0.85)), ((0, 0.8, 2.75), (1.15, 0.85, 0.75)))):
-        decal(m, "E", (r[0] * 0.5, 0.1, r[2] * 0.95), c, r, (0, 1, 0.2), LAVA, sink=0.0, m="Neon")
-        decal(m, "E", (r[0] * 0.18, 0.1, r[2] * 0.3), c, r, ((-1) ** i * 0.12, 1, 0.1), ROCK_D, sink=-0.03)
+def pal(mega):
+    return (CRIM, CRIM_M, CRIM_D) if mega else (RED, RED_M, RED_D)
 
 
-def molten_orb(m, f):
-    m.E(0.6, f.pt((0, -0.02, -1.5)), LAVA, m="Neon")
-    m.E(0.3, f.pt((0, 0.06, -1.62)), LAVA_Y, m="Neon")
+def shell(m, mega=False):
+    col, mid, dk = pal(mega)
+    m.E(CARA_R, CARA_C, col, paint=True)
+    m.E(MUZ_R, MUZ_C, PEACH, paint=True)                       # pale muzzle / underside
+    # rostrum: little nose spike between the eye stalks
+    m.seg((0, 2.45, -0.78), (0, 2.62, -1.22), 0.24, col, kind="E", paint=True)
+    # face: open grin with buck teeth and a tongue, blush
+    zm = Model.front(MUZ_C, MUZ_R, 0, 1.36)
+    m.E((0.78, 0.46, 0.3), (0, 1.36, zm + 0.06), MOUTH)
+    m.E((0.46, 0.2, 0.2), (0, 1.25, zm - 0.01), TONGUE)
+    m.teeth(0, 1.52, zm - 0.05, 0.34, n=2, h=0.15)
+    for sd in (-1, 1):
+        decal(m, "C", (0.05, 0.38, 0.38), MUZ_C, MUZ_R, fdir(MUZ_C, MUZ_R, sd * 0.6, 1.56), BLUSH, tr=0.15)
+    # shell speckles on the back (darker dots) - stage 1 only, the Mega has lava rivers instead
+    if not mega:
+        for d in ((0.8, 0.55, 0.15), (-0.85, 0.5, 0.25), (0.55, 0.35, 0.8), (-0.5, 0.3, 0.85)):
+            decal(m, "C", (0.06, 0.34, 0.3), CARA_C, CARA_R, d, dk, sink=0.02, paint=True)
+
+
+def eyes(m, mega=False):
+    col, mid, dk = pal(mega)
+    for sd in (-1, 1):
+        m.seg((sd * 0.48, 2.5, -0.72), (sd * 0.62, 3.05, -0.92), 0.36, col, kind="C", paint=True)
+        sock = (sd * 0.64, EYE_Y, -0.95)
+        m.E(0.9, sock, col, paint=True)
+        m.eye(sd * 0.64, EYE_Y, -0.95 - 0.45 + 0.1, 0.8, iris=("#ff7a00" if mega else "#ffad1f"),
+              look=(-sd * 0.15, -0.1), blink=col)
+
+
+def antennae(m, mega=False):
+    """Two long whip antennae rising behind the eye stalks and sweeping back over the volcano."""
+    col, mid, dk = pal(mega)
+    for sd in (-1, 1):
+        pts = [(sd * 0.2, 2.62, -0.62), (sd * 0.32, 3.55, -0.55), (sd * 0.78, 4.3, -0.15),
+               (sd * 1.32, 4.55, 0.5), (sd * 1.72, 4.38, 1.1)]
+        for k in range(len(pts) - 1):
+            m.seg(pts[k], pts[k + 1], 0.17 - k * 0.025, col if k % 2 == 0 else mid, kind="E", paint=True)
+        m.E(0.16, pts[-1], LAVA_Y if mega else LAVA, m="Neon")
+
+
+def claw(m, sd, mega=False):
+    col, mid, dk = pal(mega)
+    sh, el = (sd * 1.2, 1.4, -0.45), (sd * 1.8, 1.5, -0.8)
+    f = Frame(m, (sd * 2.12, 1.98, -1.3), (24, -sd * 26, sd * 6))
+    wr = f.pt((0, 0, 0.52))
+    m.seg(sh, el, 0.46, col, kind="E", paint=True)
+    m.E(0.44, el, mid, paint=True)
+    m.seg(el, wr, 0.5, col, kind="E", paint=True)
+    f.E((1.08, 0.98, 1.18), (0, 0, 0), col, paint=True)                         # palm
+    if mega:
+        f.E((0.6, 0.46, 1.2), (0, 0.25, -0.86), LAVA, (12, 0, 0), m="Neon")      # molten pincers
+        f.E((0.5, 0.38, 0.98), (0, -0.25, -0.78), LAVA_R, (-14, 0, 0), m="Neon")
+        f.E((1.16, 0.7, 1.0), (0, 0.22, 0.12), OBSID)                            # obsidian gauntlet
+        f.E((1.12, 0.12, 1.12), (0, -0.02, 0.4), GOLDL, (70, 0, 0), m="Metal")    # gold cuff
+        f.E((0.24, 0.24, 0.12), (0, 0.42, -0.36), LAVA_Y, m="Neon")              # gem on the gauntlet
+    else:
+        f.E((0.6, 0.46, 1.2), (0, 0.25, -0.86), col, (12, 0, 0), paint=True)     # upper finger
+        f.E((0.5, 0.38, 0.98), (0, -0.25, -0.78), mid, (-14, 0, 0), paint=True)  # lower finger
+        f.E((0.34, 0.12, 0.34), (0, 0.5, 0.0), dk, paint=True)                   # knuckle bump
+    f.E((0.3, 0.18, 0.62), (0, 0.0, -0.78), LAVA_Y if mega else LAVA, m="Neon")  # lava between the pincers
+    for k in range(2):
+        f.E(0.13, (0, 0.07, -0.62 - k * 0.3), WHITE)                            # pincer teeth
+    return f
+
+
+def legs(m, mega=False):
+    col, mid, dk = pal(mega)
+    for sd in (-1, 1):
+        for z, hx in ((-0.42, 0.88), (0.12, 0.95), (0.62, 0.74)):
+            hip = (sd * hx, 0.72, z)
+            foot = (sd * (hx + 0.5), 0.13, z + 0.06)
+            m.seg(hip, foot, 0.27, mid, kind="E", paint=True)
+            m.E((0.32, 0.22, 0.38), (foot[0] + sd * 0.04, 0.11, foot[2] - 0.05), dk, paint=True)
+
+
+def tail(m, mega=False):
+    col, mid, dk = pal(mega)
+    for i, (c, r) in enumerate(TAIL):
+        m.E(r, c, col if i % 2 == 0 else mid, paint=True)
+    # tail fan: telson + 4 uropods
+    for k, (ang, L) in enumerate(((0, 0.95), (-28, 0.85), (28, 0.85), (-54, 0.72), (54, 0.72))):
+        a = math.radians(ang)
+        c = (math.sin(a) * L * 0.5, 0.42, 3.22 + math.cos(a) * L * 0.5)
+        if mega and k == 0:
+            m.E((0.52, 0.17, L), c, LAVA, (0, ang, 0), m="Neon")
+        else:
+            m.E((0.52, 0.16, L), c, col if k % 2 == 0 else mid, (0, ang, 0), paint=True)
+
+
+def volcano(m, mega=False):
+    """Little volcano worn on the back: a ribbed rock cone (radial ridges round a rocky core), a crater lip,
+    a lava pool and lava streams running down the valleys. Returns (crater top y, core centre, core radii)."""
+    x, z = VOL_X, VOL_Z
+    k = 1.2 if mega else 1.0
+    Rb, H, y0 = 1.1 * k, 2.0 * k, 2.15
+    core_c, core_r = (x, y0 + 0.12, z), (1.56 * k, 2.6 * k, 1.56 * k)
+    rock, ridge = (OBSID, OBSID) if mega else (ROCK_D, ROCK)
+    m.E(core_r, core_c, rock)
+    n = 8
+    slope = math.degrees(math.atan2(-H, Rb))
+    L = math.hypot(H, Rb)
+    nl = _norm((0, Rb, -H))
+    for i in range(n):
+        th = math.radians(-90 + 22.5 + i * 360 / n)
+        phi = math.degrees(math.atan2(-math.cos(th), -math.sin(th)))
+        c = (x + math.cos(th) * Rb / 2, y0 + H / 2, z + math.sin(th) * Rb / 2)
+        f = Frame(m, c, (0, phi, 0))
+        f.W((0.46 * k, H, Rb), (0, 0, 0), ridge if i % 2 else rock)
+        if i in (0, 3, 5, 7):   # lava streams running down the ridges from the crater
+            t, ln = (0.62, 0.62) if i in (0, 7) else (0.7, 0.45)
+            pc = (0, -H / 2 + H * t, -Rb / 2 + Rb * t)
+            f.E((0.22 * k, 0.1, L * ln), [pc[q] + nl[q] * 0.02 for q in range(3)], LAVA, (slope, 0, 0), m="Neon")
+    top = y0 + H - 0.2 * k
+    m.C(0.26, 0.9 * k, (x, top, z), ROCK_D if not mega else OBSID, axis="y")         # crater lip
+    m.C(0.1, 0.7 * k, (x, top + 0.1, z), LAVA, axis="y", m="Neon")                    # lava pool
+    if not mega:
+        m.E((0.3, 0.24, 0.3), (x + 0.08, top + 0.16, z - 0.05), LAVA_Y, m="Neon")  # bubbling blob
+    return top, core_c, core_r
+
+
+# ------------------------------------------------------------------ Mega pieces
+def eruption(m, top, pk_c, pk_r):
+    """Lava fountain shooting out of the crater with blobs; glowing obsidian crystals jut out of the peak."""
+    x, z = VOL_X, VOL_Z
+    m.E((0.5, 1.3, 0.5), (x, top + 0.62, z), LAVA, m="Neon")
+    m.E((0.28, 1.0, 0.28), (x, top + 0.68, z - 0.12), LAVA_Y, m="Neon")
+    m.E(0.66, (x, top + 1.32, z), LAVA, m="Neon")
+    m.E(0.36, (x + 0.42, top + 1.14, z - 0.1), LAVA_Y, m="Neon")
+    m.E(0.3, (x - 0.4, top + 1.06, z + 0.12), LAVA_R, m="Neon")
+    for i, d in enumerate(((0.95, 0.15, -0.3), (-0.95, 0.2, -0.2), (0.15, 0.25, 1.0))):
+        p, n = surf(pk_c, pk_r, d)
+        n = _norm([n[0], n[1] + 0.6, n[2]])
+        base = [p[q] - n[q] * 0.15 for q in range(3)]
+        tip = spike(m, base, 0.8 if i < 2 else 0.65, 0.42, OBSID,
+                    r=euler(_norm(_cross(n, (0, 0, 1))) if abs(n[2]) < 0.9 else (1, 0, 0), n), th=0.22)
+        m.E(0.17, tip, LAVA_Y, m="Neon")
+
+
+def lava_rivers(m):
+    """Molten rivers running from the volcano down the shell and tail."""
+    for d, s, spin in (((0.55, 0.7, -0.1), (0.2, 0.1, 0.9), 0), ((-0.6, 0.65, 0.0), (0.2, 0.1, 0.85), 0),
+                       ((0.85, 0.2, 0.45), (0.18, 0.1, 0.7), 20), ((-0.85, 0.25, 0.5), (0.18, 0.1, 0.7), -20)):
+        decal(m, "E", s, CARA_C, CARA_R, d, LAVA, spin=spin, sink=0.03, m="Neon")
+    for i, (c, r) in enumerate(TAIL[:3]):
+        decal(m, "E", (r[0] * 0.6, 0.12, r[2] * 0.56), c, r, (0, 1, 0.12), OBSID, sink=0.04)
+    for i, (c, r) in enumerate(TAIL[:3]):
+        top = (c[0], c[1] + r[1] / 2 - 0.05, c[2] + 0.05)
+        tip = spike(m, top, 0.42 - i * 0.06, 0.5, OBSID, th=0.16)
+        m.E(0.12, tip, LAVA_Y, m="Neon")
 
 
 def build(stage=1):
     m = Model()
     mega = stage == 2
-    carapace(m, mega)
+    shell(m, mega)
     eyes(m, mega)
     antennae(m, mega)
-    frames = {sd: claw(m, sd, mega) for sd in (-1, 1)}
+    for sd in (-1, 1):
+        claw(m, sd, mega)
     legs(m, mega)
     tail(m, mega)
+    top, pk_c, pk_r = volcano(m, mega)
     m.fx.append("fire")
     if not mega:
         return m
 
     # ---------------------------------------------------------------- Mega: Magma Emperor
-    obsidian_crown(m)
-    lava_train(m)
-    molten_orb(m, frames[1])
+    eruption(m, top, pk_c, pk_r)
+    lava_rivers(m)
     m.fx.append("sparkle")
     return m

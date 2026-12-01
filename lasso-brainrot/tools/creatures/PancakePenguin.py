@@ -119,6 +119,7 @@ CAKE, CAKE2, CRUST = "#f2bb68", "#e9aa55", "#b8682a"
 SYRUP, BUTTER, BUTTER2 = "#c8650f", "#ffe27a", "#fff3b0"
 BERRY, STRAW = "#3d4fc4", "#ff3b5c"
 GOLDC = "#ffc93c"
+CAPE, CAPE2 = "#e8344e", "#c21f3c"
 B_R, W_R = (3.4, 3.9, 3.2), (3.1, 3.6, 3.0)
 
 
@@ -143,7 +144,7 @@ def strip(md, p0, p1, w, th, color, n=(0, 0, -1), **kw):
     xa = _norm(_cross(ya, n))
     L = math.sqrt(sum((p1[i] - p0[i]) ** 2 for i in range(3)))
     c = [(p0[i] + p1[i]) / 2 for i in range(3)]
-    md.add("B", (w, L, th), c, color, euler(xa, ya), **kw)
+    md.add("E", (w, L * 1.08, th), c, color, euler(xa, ya), **kw)
 
 
 def penguin(m, pg, mega):
@@ -162,9 +163,10 @@ def penguin(m, pg, mega):
     # tiny open beak with tongue + nostril dots
     by = 2.62 + ly
     zb = pg.zf(0, by)
-    m.E((0.6, 0.32, 0.78), (0, by + 0.1, zb - 0.16), BEAK, (8, 0, 0))
-    m.E((0.42, 0.18, 0.5), (0, by - 0.08, zb - 0.1), BEAK2, (-6, 0, 0))
-    m.sym(lambda sd: m.E((0.12, 0.08, 0.08), (sd * 0.26, by - 0.0, zb - 0.06), "#b65a0c"))
+    m.E((0.5, 0.32, 0.88), (0, by + 0.12, zb - 0.2), BEAK, (16, 0, 0))
+    m.E((0.4, 0.2, 0.56), (0, by - 0.1, zb - 0.1), BEAK2, (-12, 0, 0))
+    m.E((0.24, 0.1, 0.26), (0, by - 0.01, zb - 0.22), TONGUE, (-6, 0, 0))
+    m.E((0.18, 0.07, 0.12), (-0.1, by + 0.27, zb - 0.38), "#ffe0a8", (14, 0, 0), tr=0.3)
     # blush
     for sd in (-1, 1):
         decal(m, "C", (0.06, 0.48, 0.4), pg.B_C, B_R, fdir(pg.B_C, B_R, sd * 1.06, 2.66 + ly), BLUSH, sink=-0.04, tr=0.25)
@@ -192,14 +194,14 @@ def scarf(m, pg, mega):
     stripe = GOLDC if mega else SCARF2
     # chunky knitted scarf: a loop of fat segments, every third one a stripe
     n_seg = 12
-    pts = [(math.cos(i * math.tau / n_seg) * (rx / 2 + 0.1), sy, -0.07 + math.sin(i * math.tau / n_seg) * (rz / 2 + 0.14))
+    pts = [(math.cos(i * math.tau / n_seg) * (rx / 2 + 0.02), sy, -0.07 + math.sin(i * math.tau / n_seg) * (rz / 2 + 0.06))
            for i in range(n_seg)]
     for i in range(n_seg):
         col = (stripe if mega else "#eafaf7") if i % 3 == 1 else SCARF
-        m.seg(pts[i], pts[(i + 1) % n_seg], 0.56, col, kind="E", m="Metal" if (mega and i % 3 == 1) else "Fabric")
+        m.seg(pts[i], pts[(i + 1) % n_seg], 0.42, col, kind="E", m="Fabric")
     kx = -0.62
     kz = pg.zf(kx, sy) - 0.2
-    m.E((0.5, 0.44, 0.38), (kx, sy - 0.04, kz), SCARF, m="Fabric")
+    m.E((0.46, 0.4, 0.34), (kx, sy - 0.04, kz + 0.04), SCARF, m="Fabric")
     for k2, (ex, ey) in enumerate(((-0.78, 1.2 + ly), (-1.08, 1.42 + ly))):
         p0 = (kx - 0.02 * k2, sy - 0.15, kz + 0.06)
         p1 = (ex, ey, pg.zf(ex, ey) - 0.08)
@@ -207,9 +209,8 @@ def scarf(m, pg, mega):
         t = 0.72
         pm = [p0[i] + (p1[i] - p0[i]) * t for i in range(3)]
         strip(m, [pm[i] - (p1[i] - p0[i]) * 0.05 for i in range(3)], [pm[i] + (p1[i] - p0[i]) * 0.05 for i in range(3)],
-              0.43, 0.13, stripe, m="Metal" if mega else "Fabric")
-        for f in (-1, 1):
-            m.B((0.08, 0.2, 0.08), (p1[0] + f * 0.12, p1[1] - 0.06, p1[2]), SCARF, m="Fabric")
+              0.43, 0.13, stripe, m="Fabric")
+        m.E((0.34, 0.2, 0.16), (p1[0], p1[1] + 0.02, p1[2] + 0.01), stripe if not mega else SCARF, m="Fabric")
 
 
 def pancake_hat(m, pg, n_cakes, mega):
@@ -259,22 +260,25 @@ def syrup_bottle(m, tip):
 def feet(m):
     for sd in (-1, 1):
         x = sd * 0.65
-        m.E((0.8, 0.26, 0.95), (x, 0.13, -0.85), BEAK)
-        m.toes(x, 0.12, -1.3, 0.48, BEAK2, n=3, d=0.27)
+        m.E((0.62, 0.5, 0.62), (x, 0.36, -0.42), NAVY, paint=True)          # stubby leg
+        m.E((0.86, 0.3, 1.02), (x, 0.15, -0.72), BEAK)
+        m.toes(x, 0.13, -1.18, 0.5, BEAK2, n=3, d=0.28)
 
 
 # ------------------------------------------------------------------ Mega pieces
 def crown_top(h, top, rt):
     yc = top + 0.32
     w = 1.55
-    h.C(0.32, w, (0, yc + 0.12, 0), GOLDC, m="Metal")
+    h.C(0.34, w, (0, yc + 0.12, 0), GOLDC, m="Metal")
+    h.C(0.08, w * 1.04, (0, yc + 0.27, 0), "#ffe08a", m="Metal")
     gems = ("#ff3d6e", "#3dd6ff", "#7dff6a", "#ff3d6e", "#3dd6ff")
     for i in range(5):
         a = math.radians(-90 + i * 72)
-        x, z = math.cos(a) * w * 0.46, math.sin(a) * w * 0.46
-        h.W((0.16, 0.42, 0.3), (x, yc + 0.48, z), GOLDC, (0, -math.degrees(a) + 90, 0), m="Metal")
-        h.E(0.15, (x, yc + 0.73, z), gems[i], m="Neon")
-    h.E((0.24, 0.28, 0.12), (0, yc + 0.14, -w * 0.5), "#ff3d6e", m="Neon")
+        x, z = math.cos(a) * w * 0.44, math.sin(a) * w * 0.44
+        h.E((0.2, 0.62, 0.2), (x, yc + 0.48, z), GOLDC, m="Metal")                       # spike
+        h.E(0.17, (x, yc + 0.8, z), gems[i], m="Neon")                                     # gem on its tip
+        h.E((0.16, 0.18, 0.1), (math.cos(a) * w * 0.51, yc + 0.12, math.sin(a) * w * 0.51), gems[(i + 2) % 5],
+            (0, -math.degrees(a) - 90, 0), m="Neon")                                       # band gem
     # butter + strawberry inside the crown
     h.B((0.55, 0.24, 0.55), (0.0, yc + 0.32, 0.05), BUTTER, (0, 20, 0))
     h.E((0.5, 0.58, 0.5), (0.05, yc + 0.68, 0.05), STRAW)
@@ -295,23 +299,21 @@ def sheet(md, top, bot, w_top, w_bot, color, th=0.12, **kw):
     return up, n
 
 
-def syrup_cape(m, pg):
+def berry_cape(m, pg):
+    """Royal strawberry-velvet cape with a whipped-cream hem and strawberry-seed sparkles."""
     ly = pg.ly
-    top, bot = (0, 2.4 + ly, 1.48), (0, 0.12, 2.4)
-    up, n = sheet(m, top, bot, 2.1, 3.5, SYRUP, m="Glass", tr=0.1)
+    yt = 2.45 + ly
+    m.E((2.3, 0.5, 0.9), (0, yt, 1.42), CAPE2, (-10, 0, 0), m="Fabric")                       # gathered collar
+    m.E((2.3, yt + 0.2, 0.34), (0, yt / 2 + 0.05, 1.72), CAPE, (-9, 0, 0), m="Fabric")          # back panel
     for sd in (-1, 1):
-        m.E(0.34, (sd * 1.0, top[1] - 0.02, top[2] + 0.02), GOLDC, m="Metal")      # clasps
-    # drippy hem + drips running down the cape
-    for i in range(6):
-        x = -1.55 + i * 0.62
-        m.E((0.36, 0.42, 0.3), (x, 0.16 + (i % 2) * 0.1, bot[2] + 0.04), SYRUP, m="Glass", tr=0.1)
-    for sd, t, L in ((-1, 0.35, 0.9), (1, 0.5, 0.7)):
-        p = [top[i] + (bot[i] - top[i]) * t + n[i] * 0.06 for i in range(3)]
-        p[0] = sd * 0.55
-        m.add("E", (0.22, L, 0.14), p, SYRUP, euler((1, 0, 0), up), m="Glass", tr=0.05)
-    for t, x in ((0.3, 0.45), (0.62, -0.75), (0.8, 0.9)):
-        p = [top[i] + (bot[i] - top[i]) * t + n[i] * 0.07 for i in range(3)]
-        m.E(0.12, (x, p[1], p[2]), "#fff6d8", m="Neon")
+        m.E((1.25, yt, 0.3), (sd * 1.12, yt / 2 + 0.1, 1.28), CAPE, (-8, sd * 38, 0), m="Fabric")  # side panels
+        m.E(0.34, (sd * 1.12, yt + 0.02, 0.98), GOLDC, m="Metal")                                 # clasps
+        m.E(0.16, (sd * 1.12, yt + 0.02, 0.8), STRAW, m="Neon")
+    # whipped-cream hem along the bottom edge
+    for i in range(7):
+        a = math.radians(200 + i * 23.3)
+        x, z = math.cos(a) * 1.65, 0.85 - math.sin(a) * 1.0
+        m.E((0.5, 0.42, 0.42), (x, 0.24, z), "#fffaf2")
 
 
 def skates(m):
@@ -332,12 +334,15 @@ def skates(m):
 
 def spatula(m, tip):
     x, y, z = tip
-    m.seg((x, y - 0.55, z), (x + 0.15, y + 1.5, z - 0.1), 0.14, GOLDC, m="Metal")
-    m.E(0.2, (x, y - 0.6, z), GOLDC, m="Metal")
-    hc = (x + 0.2, y + 1.95, z - 0.12)
-    m.B((0.6, 0.7, 0.07), hc, GOLDC, (0, 0, -4), m="Metal")
+    p0, p1 = (x, y - 0.55, z), (x + 0.15, y + 1.5, z - 0.1)
+    m.seg(p0, p1, 0.14, GOLDC, m="Metal")
+    m.E(0.22, p0, GOLDC, m="Metal")
+    m.E((0.26, 0.3, 0.26), (x + 0.15, y + 1.5, z - 0.1), "#ff3d6e", m="Neon")                   # ruby collar
+    hc = (x + 0.18, y + 1.9, z - 0.12)
+    m.B((0.66, 0.72, 0.08), hc, GOLDC, (0, 0, -4), m="Metal")
+    m.E((0.66, 0.3, 0.08), (hc[0] - 0.03, hc[1] + 0.36, hc[2]), GOLDC, (0, 0, -4), m="Metal")    # rounded top
     for k in (-1, 1):
-        m.B((0.08, 0.42, 0.08), (hc[0] + k * 0.15, hc[1] + 0.05, hc[2] - 0.02), "#b8860b", (0, 0, -4), m="Metal")
+        m.B((0.09, 0.44, 0.1), (hc[0] + k * 0.15, hc[1] + 0.05, hc[2]), "#b8860b", (0, 0, -4), m="Metal")
 
 
 def build(stage=1):
@@ -355,7 +360,7 @@ def build(stage=1):
 
     h, top, rt = pancake_hat(m, pg, 6, True)
     crown_top(h, top, rt)
-    syrup_cape(m, pg)
+    berry_cape(m, pg)
     skates(m)
     tip = [sh[i] + d[i] * 1.35 for i in range(3)]
     spatula(m, tip)

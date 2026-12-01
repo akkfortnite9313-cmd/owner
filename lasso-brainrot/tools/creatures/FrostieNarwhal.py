@@ -1,13 +1,14 @@
 """FrostieNarwhal - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a chubby pale-blue narwhal standing upright on its tail, its flukes spread on the ground
-like two big feet. Mottled back spots, a cream belly, big glossy eyes, blush with frosty freckles
-and a happy open mouth. On its forehead grows a strawberry-vanilla soft-serve swirl horn sitting
-in a waffle-cone collar, with rainbow sprinkles and a few melting drips; a glowing snowflake clip
-and two little flippers (one waving).
-Mega: Crystal Frostie - the swirl horn turned into glowing ice crystal with shards at its base,
-an ice tiara, crystal ice-armour fins with neon edges and shoulder guards, an ice chest plate
-with a glowing snowflake, armoured flukes and a ridge of crystals down its back.
+Stage 1: a chubby pale-blue baby narwhal lounging on its cream belly like a seal, tail curled up
+behind it with two big flukes, flippers resting on the ground. Its tusk is a strawberry-vanilla
+soft-serve swirl in a waffle-cone collar (sprinkles, a chocolate wafer stick and melting drips
+running down its forehead). Big glossy eyes, blush with frosty freckles, a happy open mouth,
+mottled back spots, a blowhole and a glowing snowflake clip.
+Mega: Crystal Frostie - the swirl tusk froze into a long glowing ice-crystal horn with shards at
+its base, a crown of ice crystals grows on its head, a ridge of crystals runs down its back, the
+flukes and flippers are sheathed in glowing crystal armour and its spots glow like frost. It
+lounges on its own little snowy ice floe with icicles and ice chunks.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -26,6 +27,10 @@ def _cross(a, b):
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
 
+def _dot(a, b):
+    return sum(a[i] * b[i] for i in range(3))
+
+
 def euler(xa, ya):
     """Euler XYZ angles (deg) of a frame whose local X / Y point along xa / ya."""
     xa = _norm(xa)
@@ -41,6 +46,7 @@ def euler(xa, ya):
 
 
 def surf(c, r, d):
+    """Point and outward normal on ellipsoid (centre c, diameters r) in direction d from the centre."""
     h = [v / 2 for v in r]
     t = 1.0 / math.sqrt(sum((d[i] / h[i]) ** 2 for i in range(3)))
     p = [c[i] + d[i] * t for i in range(3)]
@@ -49,6 +55,7 @@ def surf(c, r, d):
 
 
 def decal(md, kind, size, c, r, d, color, spin=0.0, sink=0.0, **kw):
+    """Part lying on an ellipsoid surface. E/B: thin axis = local Y = normal. C: axis = normal."""
     p, n = surf(c, r, d)
     ref = [0, 1, 0] if abs(n[1]) < 0.9 else [0, 0, -1]
     t = _norm(_cross(n, ref))
@@ -67,208 +74,258 @@ def fdir(c, r, x, y):
     return (x - c[0], y - c[1], Model.front(c, r, x, y) - c[2])
 
 
-def spike(md, base, dv, h, w, color, th=0.1, faces=2, **kw):
-    """Pointed crystal: 2 wedges = a flat triangle facing sideways, 4 wedges = a crossed star spike."""
+def plate(md, c, along, normal, size, color, **kw):
+    """Ellipsoid whose local X runs along `along` and whose thin local Y follows `normal`."""
+    md.add("E", size, list(c), color, euler(along, normal), **kw)
+
+
+def shard(md, base, dv, h, w, color, face=(0, 0, -1), th=0.1, **kw):
+    """Flat pointed crystal (two wedges = a triangle) growing from base along dv, its flat side facing `face`."""
     dv = _norm(dv)
-    n1 = _norm(_cross(dv, (0, 0, 1) if abs(dv[2]) < 0.9 else (1, 0, 0)))
-    n2 = _cross(dv, n1)
-    for nn in ((n1, n2) if faces == 4 else (n1,)):
-        for sg in (1, -1):
-            xa = [sg * v for v in nn]
-            zl = _cross(xa, dv)
-            c = [base[i] + dv[i] * h / 2 - zl[i] * w / 4 for i in range(3)]
-            md.add("W", (th, h, w / 2), c, color, euler(xa, dv), **kw)
+    nn = _norm([face[i] - dv[i] * _dot(face, dv) for i in range(3)])
+    for sg in (1, -1):
+        xa = [sg * v for v in nn]
+        zl = _cross(xa, dv)
+        c = [base[i] + dv[i] * h / 2 - zl[i] * w / 4 for i in range(3)]
+        md.add("W", (th, h, w / 2), c, color, euler(xa, dv), **kw)
+
+
+def star_shard(md, base, dv, h, w, color, **kw):
+    """Crossed crystal spike (4 wedges) that looks pointed from every side."""
+    dv = _norm(dv)
+    a = _norm(_cross(dv, (0, 0, 1) if abs(dv[2]) < 0.9 else (1, 0, 0)))
+    b = _cross(dv, a)
+    shard(md, base, dv, h, w, color, face=a, **kw)
+    shard(md, base, dv, h, w, color, face=b, **kw)
 
 
 # ------------------------------------------------------------------ palette / measurements
-SKIN, SKIN2, BELLY = "#93d6ff", "#74c2f2", "#f6fcff"
-SPOT, BROW = "#5fa9de", "#2f5f8f"
-PINK, CREAM, WAFFLE = "#ff9ec7", "#fff4e0", "#d99a4e"
-ICE, ICE2, GLOW = "#c4f1ff", "#9fe6ff", "#7ff6ff"
-B_C, B_R = (0, 2.7, 0.05), (3.2, 3.7, 3.0)
-W_C, W_R = (0, 2.4, -0.25), (2.6, 3.2, 2.6)
-HORN_DIR = _norm((0, 0.94, -0.34))
+SKIN, SKIN2, BELLY = "#9ad8ff", "#6fbdf0", "#fff7ea"
+SPOT = "#5aa3dc"
+PINK, CREAM, WAFFLE, WAFFLE2 = "#ff9ec7", "#fff1d6", "#e0a256", "#b87532"
+CHOC = "#6b3b22"
+ICE, ICE2, GLOW, FROST = "#d4f6ff", "#a8e9ff", "#7ff6ff", "#e9fdff"
+MEGA_SKIN, MEGA_SKIN2 = "#7cc4f7", "#4f9fe0"
+PINKGLOW = "#ff8fd6"
+FLOE, FLOE2, CRYS, CRYS2 = "#86d3f2", "#a4e2f7", "#6fe0ff", "#9cecff"
+SPR = ("#ff4f7b", "#ffd23f", "#4fd1ff", "#7be07b", "#b06bff", "#ffffff")
 
 
-def zf(x, y):
-    z = Model.front(B_C, B_R, x, y)
-    if ((x - W_C[0]) / (W_R[0] / 2)) ** 2 + ((y - W_C[1]) / (W_R[1] / 2)) ** 2 < 1:
-        z = min(z, Model.front(W_C, W_R, x, y))
-    return z
+class Pose:
+    def __init__(self, ly, skin, skin2):
+        self.ly, self.skin, self.skin2 = ly, skin, skin2
+        self.B_C, self.B_R = (0, 1.52 + ly, 0.35), (3.3, 2.95, 4.5)     # chubby whale body
+        self.H_C, self.H_R = (0, 1.75 + ly, -0.95), (3.05, 2.85, 3.05)  # big round head (front)
+        self.W_C, self.W_R = (0, 0.98 + ly, -0.45), (2.65, 1.9, 3.7)    # cream belly / chin underneath
+        self.horn_dir = _norm((0, 0.84, -0.54))
+
+    def zf(self, x, y):
+        """Front (-Z) surface of the head / belly at (x, y)."""
+        z = 9.0
+        for c, r in ((self.H_C, self.H_R), (self.W_C, self.W_R)):
+            if ((x - c[0]) / (r[0] / 2)) ** 2 + ((y - c[1]) / (r[1] / 2)) ** 2 < 1:
+                z = min(z, Model.front(c, r, x, y))
+        return z
 
 
-def body(m, mega):
-    m.E(B_R, B_C, SKIN, paint=True)
-    m.E(W_R, W_C, BELLY, paint=True)
-    # tail stalk (a little waist) + flukes spread on the ground like two big feet
-    m.E((1.75, 1.55, 1.6), (0, 0.82, 0.15), SKIN, paint=True)
-    m.E((1.2, 1.0, 0.7), (0, 0.95, -0.42), BELLY, paint=True)
+def body(m, pg, mega):
+    ly = pg.ly
+    m.E(pg.B_R, pg.B_C, pg.skin, paint=True)
+    m.E(pg.H_R, pg.H_C, pg.skin, paint=True)
+    m.E(pg.W_R, pg.W_C, BELLY, paint=True)
+    # tail curling up behind + two big flukes
+    t0, t1, t2 = (0, 1.45 + ly, 2.1), (0, 2.08 + ly, 2.9), (0, 2.9 + ly, 3.18)
+    m.seg(t0, t1, 1.3, pg.skin, kind="E", paint=True)
+    m.seg(t1, t2, 0.82, pg.skin, kind="E", paint=True)
+    tdir = _norm([t2[i] - t1[i] for i in range(3)])
+    fl = []
     for sd in (-1, 1):
-        m.E((1.65, 0.28, 0.88), (sd * 0.78, 0.14, -0.22), SKIN, (0, sd * 25, 0), paint=True)
-        m.E((0.55, 0.22, 0.5), (sd * 1.38, 0.13, -0.5), SKIN2, (0, sd * 25, 0), paint=True)
-    # face
+        along = _norm((sd * 0.9, 0.4, 0.08))
+        c = [t2[i] + along[i] * 0.62 for i in range(3)]
+        n = _norm(_cross(along, tdir))
+        plate(m, c, along, n, (1.45, 0.22, 0.78), pg.skin, paint=True)
+        tip = [t2[i] + along[i] * 1.12 for i in range(3)]
+        plate(m, tip, along, n, (0.5, 0.24, 0.5), pg.skin2, paint=True)
+        fl.append((c, along, n))
+    # flippers resting on the ground
+    fp = []
     for sd in (-1, 1):
-        x, y = sd * 0.62, 3.48
-        m.eye(x, y, zf(x, y) + 0.1, 1.02, iris="#2f6fbf", look=(0, -0.05), blink=SKIN)
-        decal(m, "B", (0.5, 0.08, 0.1), B_C, B_R, fdir(B_C, B_R, sd * 0.66, 4.16), BROW, spin=sd * 12, sink=-0.02)
-    zm = zf(0, 2.86)
-    m.smile(0, 2.9, zm - 0.02, 0.66)
-    m.E((0.26, 0.2, 0.1), (0, 2.8, zf(0, 2.8) - 0.02), TONGUE)
+        along = _norm((sd * 0.84, -0.4, -0.36))
+        c = (sd * 1.6, 0.42 + ly, -1.0)
+        plate(m, c, along, (0, 1, 0), (1.22, 0.3, 0.74), pg.skin, paint=True)
+        plate(m, [c[i] + along[i] * 0.4 for i in range(3)], along, (0, 1, 0), (0.46, 0.32, 0.52), pg.skin2, paint=True)
+        fp.append((c, along))
+    # blowhole on top
+    decal(m, "E", (0.38, 0.1, 0.2), pg.B_C, pg.B_R, (0, 1, 0.25), pg.skin2)
+    return fl, fp
+
+
+def face(m, pg, mega):
+    ly = pg.ly
     for sd in (-1, 1):
-        decal(m, "C", (0.06, 0.52, 0.44), B_C, B_R, fdir(B_C, B_R, sd * 1.02, 3.05), BLUSH, sink=-0.03, tr=0.25)
-        for (fx, fy) in ((1.25, 3.2), (1.12, 2.88)):
-            decal(m, "E", (0.09, 0.05, 0.09), B_C, B_R, fdir(B_C, B_R, sd * fx, fy), WHITE, sink=-0.02, m="Neon")
-    # mottled spots on the back + blowhole
+        x, y = sd * 0.68, 2.08 + ly
+        m.eye(x, y, pg.zf(x, y) + 0.1, 0.98, iris="#2f6fbf", look=(0, -0.05), blink=pg.skin)
+    # happy open mouth + blush + frosty freckles
+    my = 1.38 + ly
+    m.open_mouth(0, my, pg.zf(0, my) + 0.03, 0.62)
+    for sd in (-1, 1):
+        decal(m, "C", (0.06, 0.52, 0.44), pg.H_C, pg.H_R, fdir(pg.H_C, pg.H_R, sd * 1.06, 1.62 + ly), BLUSH,
+              sink=-0.03, tr=0.25)
+        for (fx, fy) in ((1.32, 1.88), (1.2, 1.5)):
+            decal(m, "E", (0.09, 0.05, 0.09), pg.H_C, pg.H_R, fdir(pg.H_C, pg.H_R, sd * fx, fy + ly), WHITE,
+                  sink=-0.02, m="Neon")
+
+
+def spots(m, pg, n, glow_every=0):
     rnd = random.Random(21)
-    n_spots = 9 if mega else 13
     done = 0
-    while done < n_spots:
-        d = (rnd.uniform(-1, 1), rnd.uniform(-0.55, 0.75), rnd.uniform(0.15, 1))
-        p, n = surf(B_C, B_R, d)
-        if p[1] < 1.3 or p[1] > 4.3:
+    while done < n:
+        d = (rnd.uniform(-1, 1), rnd.uniform(0.0, 1), rnd.uniform(-0.2, 1))
+        p, nn = surf(pg.B_C, pg.B_R, d)
+        if p[2] < -0.6 or p[1] < 1.2 + pg.ly:
             continue
-        s = rnd.uniform(0.22, 0.48)
-        glow = mega and done % 3 == 0
-        decal(m, "C", (0.06, s, s * 0.8), B_C, B_R, d, GLOW if glow else SPOT, spin=rnd.uniform(0, 180),
+        s = rnd.uniform(0.26, 0.5)
+        glow = glow_every and done % glow_every == 0
+        decal(m, "C", (0.06, s, s * 0.78), pg.B_C, pg.B_R, d, GLOW if glow else SPOT, spin=rnd.uniform(0, 180),
               m="Neon" if glow else "SmoothPlastic")
         done += 1
-    decal(m, "E", (0.34, 0.1, 0.18), B_C, B_R, (0, 1, 0.55), SKIN2, sink=0.0)
 
 
-def flippers(m, mega):
-    out = []
-    for sd, d in ((1, (0.82, 0.38, -0.3)), (-1, (-0.78, -0.48, -0.25))):
-        dv = _norm(d)
-        sh = (sd * 1.42, 2.6, -0.25)
-        ya = _norm((-dv[1], dv[0], 0))
-        m.add("E", (1.15, 0.52, 0.22), [sh[i] + dv[i] * 0.5 for i in range(3)], SKIN, euler(dv, ya), paint=True)
-        if not mega:
-            m.add("E", (0.46, 0.34, 0.12), [sh[i] + dv[i] * 0.85 + (0, 0, -0.06)[i] for i in range(3)], SKIN2,
-                  euler(dv, ya), paint=True)
-        out.append((sh, dv, ya))
-    return out
-
-
-def horn_base():
-    p, n = surf(B_C, B_R, (0, 0.85, -0.53))
+def horn_base(pg):
+    p, n = surf(pg.H_C, pg.H_R, (0, 0.88, -0.48))
     return p
 
 
-def swirl_horn(m, mega):
-    base = horn_base()
-    a = HORN_DIR
+def swirl_horn(m, pg, mega):
+    """Soft-serve swirl tusk (stage 1) / glowing crystal horn (Mega)."""
+    base = horn_base(pg)
+    a = pg.horn_dir
     xa = (1, 0, 0)
     side = _norm(_cross(a, xa))
-    if not mega:
-        m.add("C", (0.3, 1.0, 1.0), [base[i] + a[i] * 0.04 for i in range(3)], WAFFLE, euler(a, xa))
-        m.add("C", (0.08, 1.06, 1.06), [base[i] + a[i] * 0.17 for i in range(3)], "#b8772f", euler(a, xa))
-    dias = (1.0, 0.92, 0.82, 0.72, 0.61, 0.5, 0.39, 0.28)
+    if not mega:  # waffle-cone collar
+        m.add("C", (0.36, 1.08, 1.08), [base[i] + a[i] * 0.02 for i in range(3)], WAFFLE, euler(a, xa))
+        m.add("C", (0.08, 1.14, 1.14), [base[i] + a[i] * 0.18 for i in range(3)], WAFFLE2, euler(a, xa))
+        m.add("C", (0.06, 1.12, 1.12), [base[i] - a[i] * 0.06 for i in range(3)], WAFFLE2, euler(a, xa))
+    n_t = 9 if mega else 8
+    step = 0.27 if mega else 0.25
     tops = []
-    for k, d in enumerate(dias):
-        h = 0.2 + k * 0.25
+    for k in range(n_t):
+        d = 1.0 - k * (0.82 / n_t) if not mega else 0.92 - k * (0.72 / n_t)
+        h = 0.22 + k * step
         off = 0.06 if k % 2 else -0.06
         c = [base[i] + a[i] * h + (off, 0, 0)[i] + side[i] * (0.04 if k % 2 else -0.04) for i in range(3)]
         tilt = _norm([a[0] + (0.22 if k % 2 else -0.22), a[1], a[2]])
         if mega:
-            col, mat, tr = (GLOW, "Neon", 0.0) if k % 2 else (ICE, "Glass", 0.15)
+            col, mat, tr = ((GLOW if k % 4 == 1 else PINKGLOW), "Neon", 0.0) if k % 2 else (CRYS2, "Glass", 0.05)
         else:
             col, mat, tr = (PINK if k % 2 else CREAM), "SmoothPlastic", 0.0
         m.add("E", (d, 0.46, d), c, col, euler(_cross(tilt, side), tilt), m=mat, tr=tr)
         tops.append((c, d))
-    tip_c = [base[i] + a[i] * (0.2 + 8 * 0.25) + side[i] * 0.08 for i in range(3)]
-    m.add("E", (0.16, 0.34, 0.16), tip_c, WHITE if mega else PINK, euler(xa, _norm([a[0], a[1], a[2] - 0.5])),
-          m="Neon" if mega else "SmoothPlastic")
+    tip_c = [base[i] + a[i] * (0.24 + n_t * step) for i in range(3)]
+    if mega:
+        star_shard(m, [tip_c[i] - a[i] * 0.2 for i in range(3)], a, 0.75, 0.32, FROST, m="Neon")
+    else:
+        m.add("E", (0.2, 0.42, 0.2), tip_c, PINK, euler(xa, _norm([a[0] + 0.3, a[1], a[2] - 0.35])))
     return base, tops
 
 
-def sprinkles(m, tops):
-    rnd = random.Random(9)
-    cols = ("#ff4f7b", "#ffd23f", "#4fd1ff", "#7be07b", "#b06bff", "#ffffff")
-    for i in range(8):
-        k = rnd.randrange(0, 5)
+def sprinkles(m, tops, n=8, seed=9):
+    rnd = random.Random(seed)
+    for i in range(n):
+        k = rnd.randrange(0, 6)
         c, d = tops[k]
-        ang = rnd.uniform(-2.4, 2.4) - math.pi / 2       # mostly on the front half
-        p = [c[0] + math.cos(ang) * d * 0.47, c[1] + rnd.uniform(0.0, 0.1), c[2] + math.sin(ang) * d * 0.47]
-        m.B((0.06, 0.18, 0.06), p, cols[i % len(cols)], (rnd.uniform(0, 90), rnd.uniform(0, 90), rnd.uniform(0, 90)),
+        ang = rnd.uniform(-2.3, 2.3) - math.pi / 2       # mostly on the front half
+        p = [c[0] + math.cos(ang) * d * 0.46, c[1] + rnd.uniform(-0.02, 0.08), c[2] + math.sin(ang) * d * 0.46]
+        m.B((0.07, 0.2, 0.07), p, SPR[i % len(SPR)], (rnd.uniform(0, 90), rnd.uniform(0, 90), rnd.uniform(0, 90)),
             m="Neon")
 
 
-def drips(m):
-    for (x, y, L, col) in ((-0.32, 3.98, 0.42, PINK), (0.3, 3.95, 0.5, CREAM), (0.05, 3.9, 0.32, PINK)):
-        decal(m, "E", (0.17, 0.1, L), B_C, B_R, fdir(B_C, B_R, x, y), col, sink=-0.02)
-        decal(m, "E", (0.22, 0.14, 0.22), B_C, B_R, fdir(B_C, B_R, x, y - L * 0.48), col, sink=-0.03)
+def drips(m, pg):
+    ly = pg.ly
+    for (x, y, L, col) in ((-0.36, 2.9, 0.46, PINK), (0.34, 2.86, 0.36, CREAM)):
+        decal(m, "E", (0.18, 0.1, L), pg.H_C, pg.H_R, fdir(pg.H_C, pg.H_R, x, y + ly), col, sink=-0.02)
+        decal(m, "E", (0.24, 0.14, 0.24), pg.H_C, pg.H_R, fdir(pg.H_C, pg.H_R, x, y + ly - L * 0.46), col,
+              sink=-0.03)
 
 
 def snowflake(m, c, r, d, size, color, gem=None):
-    p, n = surf(c, r, d)
     for ang in (0, 60, 120):
         decal(m, "B", (size, 0.06, size * 0.14), c, r, d, color, spin=ang, sink=-0.03, m="Neon")
     decal(m, "E", (size * 0.3, 0.1, size * 0.3), c, r, d, gem or WHITE, sink=-0.05, m="Neon")
 
 
 # ------------------------------------------------------------------ Mega pieces
-def crystal_extras(m, base):
-    a = HORN_DIR
-    for sd in (-1, 1):
-        dv = _norm((sd * 0.55, 0.8, -0.2))
-        spike(m, [base[0] + sd * 0.38, base[1] - 0.05, base[2] + 0.1], dv, 0.95, 0.42, ICE2, faces=4, m="Glass", tr=0.15)
-    # ice tiara: a band around the head with four crystal points
-    yb = 4.12
-    k = math.sqrt(1 - ((yb - B_C[1]) / (B_R[1] / 2)) ** 2)
-    rx, rz = B_R[0] / 2 * k, B_R[2] / 2 * k
-    m.E((rx * 2 + 0.1, 0.14, rz * 2 + 0.1), (0, yb, B_C[2]), GLOW, m="Neon")
-    for ang in (-130, -60, 60, 130):
-        ar = math.radians(ang - 90)
-        p = [math.cos(ar) * rx, yb + 0.05, B_C[2] + math.sin(ar) * rz]
-        spike(m, p, (math.cos(ar) * 0.25, 1, math.sin(ar) * 0.25), 0.55, 0.32, GLOW, faces=2, m="Neon")
-    # crystals down the back
-    for k2, (y, h) in enumerate(((3.75, 0.7), (3.05, 0.6), (2.35, 0.48))):
-        p, n = surf(B_C, B_R, (0, y - B_C[1], 1))
-        dv = _norm([n[0], n[1] + 0.6, n[2]])
-        c = [p[i] + dv[i] * h * 0.3 for i in range(3)]
-        m.add("E", (0.3, h, 0.22), c, "#c8f4ff", euler(_cross(dv, (0, 0, 1)) if abs(dv[2]) < 0.9 else (1, 0, 0), dv),
-              m="Ice")
-    m.E((0.3, 0.36, 0.16), (0, yb + 0.02, B_C[2] - rz - 0.06), GLOW, m="Neon")        # tiara gem
-    # ice band around the tail with glowing studs
-    m.E((1.9, 0.26, 1.75), (0, 1.05, 0.15), ICE, m="Glass", tr=0.12)
-    for sd in (-1, 0, 1):
-        m.E(0.14, (sd * 0.5, 1.06, 0.15 - 0.86 * math.cos(sd * 0.55)), GLOW, m="Neon")
+def ice_floe(m):
+    m.E((5.0, 0.8, 5.9), (0, 0.4, 0.3), FLOE, m="Ice")                           # floe
+    m.E((2.6, 0.62, 2.3), (1.35, 0.31, 2.05), FLOE2, (0, 25, 0), m="Ice")          # irregular lobe
+    m.E((4.7, 0.34, 5.6), (0, 0.7, 0.3), "#f7fcff", m="Sand")                      # snow blanket
+    m.E((2.3, 0.28, 2.0), (1.3, 0.56, 2.05), "#f7fcff", (0, 25, 0), m="Sand")
+    m.E((5.2, 0.1, 6.1), (0, 0.14, 0.3), "#56b8ec", m="Glass", tr=0.3)           # water ring
+    for (x, z, s, yaw) in ((-1.85, 1.5, 0.66, 20), (1.75, 2.25, 0.58, -30)):
+        m.B((s, s * 0.95, s), (x, 0.86, z), ICE2, (14, yaw, 10), m="Ice")         # ice chunks
+        m.B((s * 0.5, s * 0.5, s * 0.5), (x + 0.3 * (1 if x < 0 else -1), 0.8, z - 0.38), FROST, (30, yaw + 20, 20),
+            m="Ice")
 
 
-def ice_fins(m, fl):
-    for sh, dv, ya in fl:
-        c = [sh[i] + dv[i] * 0.75 for i in range(3)]
-        m.add("E", (1.55, 0.6, 0.18), [c[i] + (0, 0, -0.08)[i] for i in range(3)], ICE, euler(dv, ya), m="Glass", tr=0.2)
-        c2 = [sh[i] + dv[i] * 1.05 + ya[i] * 0.2 for i in range(3)]
-        m.add("E", (1.0, 0.36, 0.16), [c2[i] + (0, 0, -0.12)[i] for i in range(3)], ICE2, euler(dv, ya), m="Ice")
-        c3 = [sh[i] + dv[i] * 0.78 - ya[i] * 0.29 for i in range(3)]
-        m.add("E", (1.4, 0.08, 0.1), [c3[i] + (0, 0, -0.1)[i] for i in range(3)], GLOW, euler(dv, ya), m="Neon")
-        m.E((0.8, 0.62, 0.8), sh, ICE, m="Glass", tr=0.15)                        # shoulder guard
+def crystal_crown(m, pg, base):
+    ly = pg.ly
+    a = pg.horn_dir
+    for sd in (-1, 1):  # shards round the base of the horn
+        star_shard(m, [base[0] + sd * 0.42, base[1] - 0.08, base[2] + 0.12], (sd * 0.6, 0.78, -0.15), 0.85, 0.36,
+                   CRYS, m="Glass", tr=0.1)
+    # crown of crystals growing on the head behind the horn
+    for (dx, dz, h, tilt) in ((-0.95, 0.1, 0.8, -0.5), (0.95, 0.1, 0.8, 0.5), (-0.45, 0.45, 1.05, -0.25),
+                              (0.45, 0.45, 1.05, 0.25), (0, 0.6, 1.25, 0)):
+        p, n = surf(pg.H_C, pg.H_R, (dx, 1.0, dz))
+        dv = (tilt, 1, 0.12)
+        shard(m, [p[i] - n[i] * 0.08 for i in range(3)], dv, h, 0.5, PINKGLOW if h > 1.1 else CRYS, face=(0, 0, -1),
+              m="Neon" if h > 1.1 else "Glass", tr=0.0 if h > 1.1 else 0.1)
+    p, n = surf(pg.H_C, pg.H_R, (0, 1.0, 0.25))
+    m.E(0.32, [p[i] + n[i] * 0.05 for i in range(3)], PINKGLOW, m="Neon")                     # crown gem
+    # ridge of crystals down the back
+    for k, (z, h) in enumerate(((0.6, 0.95), (1.35, 0.8), (2.05, 0.62))):
+        p, n = surf(pg.B_C, pg.B_R, (0, 1, z - pg.B_C[2]))
+        dv = _norm([n[0], n[1] + 0.5, n[2] + 0.35])
+        shard(m, [p[i] - n[i] * 0.1 for i in range(3)], dv, h, 0.55, CRYS if k % 2 else CRYS2, face=(1, 0, 0),
+              m="Glass", tr=0.1)
+        shard(m, [p[i] - n[i] * 0.1 for i in range(3)], dv, h * 0.6, 0.3, GLOW, face=(1, 0, 0), th=0.14, m="Neon")
 
 
-def armour(m):
-    decal(m, "E", (1.5, 0.3, 1.15), W_C, W_R, fdir(W_C, W_R, 0, 1.95), ICE, sink=0.08, m="Glass", tr=0.15)
-    snowflake(m, W_C, W_R, fdir(W_C, W_R, 0, 1.98), 0.62, GLOW, gem="#ffffff")
-    for sd in (-1, 1):
-        m.E((1.25, 0.12, 0.62), (sd * 0.8, 0.29, -0.24), ICE, (0, sd * 25, 0), m="Glass", tr=0.15)
-        m.E((1.2, 0.06, 0.08), (sd * 0.82, 0.33, -0.5), GLOW, (0, sd * 25, 0), m="Neon")
+def crystal_armour(m, pg, fl, fp):
+    for c, along, n in fl:   # crystal fluke sheaths with glowing edges
+        plate(m, [c[i] + n[i] * 0.06 for i in range(3)], along, n, (1.55, 0.2, 0.86), CRYS2, m="Glass", tr=0.3)
+        e = [c[i] + along[i] * 0.05 - _cross(along, n)[i] * 0.0 for i in range(3)]
+        plate(m, [e[i] + n[i] * 0.14 for i in range(3)], along, n, (1.3, 0.06, 0.12), GLOW, m="Neon")
+    for c, along in fp:      # flipper armour
+        plate(m, [c[0], c[1] + 0.1, c[2]], along, (0, 1, 0), (1.3, 0.22, 0.7), CRYS2, m="Glass", tr=0.3)
+        plate(m, [c[0], c[1] + 0.22, c[2] - 0.02], along, (0, 1, 0), (1.1, 0.06, 0.1), GLOW, m="Neon")
 
 
 def build(stage=1):
     m = Model()
     mega = stage == 2
-    body(m, mega)
-    fl = flippers(m, mega)
-    base, tops = swirl_horn(m, mega)
+    if mega:
+        pg = Pose(0.62, MEGA_SKIN, MEGA_SKIN2)
+        ice_floe(m)
+    else:
+        pg = Pose(0.0, SKIN, SKIN2)
+    fl, fp = body(m, pg, mega)
+    face(m, pg, mega)
+    base, tops = swirl_horn(m, pg, mega)
     if not mega:
+        spots(m, pg, 12)
         sprinkles(m, tops)
-        drips(m)
-        snowflake(m, B_C, B_R, fdir(B_C, B_R, 0.98, 4.05), 0.42, GLOW)
+        drips(m, pg)
+        # chocolate wafer stick poking out of the swirl
+        c0, d0 = tops[1]
+        m.seg([c0[0] + 0.25, c0[1], c0[2] + 0.1], [c0[0] + 0.62, c0[1] + 0.55, c0[2] + 0.25], 0.15, CHOC)
+        snowflake(m, pg.H_C, pg.H_R, (0.82, 0.55, -0.35), 0.46, GLOW)
         m.fx.append("sparkle")
         return m
-    crystal_extras(m, base)
-    sprinkles(m, tops)                      # now: frozen glitter
-    ice_fins(m, fl)
-    armour(m)
+    spots(m, pg, 11, glow_every=2)
+    sprinkles(m, tops, n=6, seed=3)      # frozen glitter
+    crystal_crown(m, pg, base)
+    crystal_armour(m, pg, fl, fp)
+    snowflake(m, pg.H_C, pg.H_R, (0.82, 0.55, -0.35), 0.5, GLOW, gem=WHITE)
     m.fx.append("sparkle")
     return m

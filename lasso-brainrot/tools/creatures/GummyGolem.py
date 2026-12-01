@@ -1,12 +1,13 @@
 """GummyGolem - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a chunky translucent pink gummy-bear golem: barrel chest with a glowing heart core, big round ears,
-a pale muzzle with a gumdrop nose, determined brows, huge golem forearms and knuckle fists wrapped in red
-licorice bands, stubby legs with toe beans, lime/orange/lemon gummy chunks stuck on like golem stones,
-a sprinkle of sugar crystals and a little swirl lollipop stuck in his head.
-Mega: Candy Titan - deeper raspberry gummy, giant swirl-lollipop shoulder armour, a chocolate-bar chest plate
-around the blazing heart, a licorice belt with a candy buckle, jawbreaker knuckles, glowing rock-candy
-crystals on the back and a gumdrop crown.
+Stage 1: a chunky, glossy strawberry gummy-bear golem: classic gummy-bear head with round ears, a pale muzzle
+with a gumdrop nose and a little tooth, big eyes with determined brows, a pear-shaped body with a jelly window
+on the chest showing a glowing heart core, huge golem arms with knuckle fists and licorice wrist bands,
+stubby legs with toe beans, lime/lemon/orange gummy chunks pressed in like golem stones, a sour gummy worm
+draped over one shoulder and a swirl lollipop raised like a torch.
+Mega: Candy Titan - deeper raspberry gummy, glowing rock-candy crystals bursting out of the shoulders and back,
+a gumdrop crown, royal-icing dots piped around a blazing heart core, a licorice belt with a wrapped-candy
+buckle, jawbreaker knuckles and a striped candy-cane staff.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -115,217 +116,205 @@ def ering(m, c, rad, dy, color, th=0.14, grow=0.05, r=(0, 0, 0), **kw):
     m.E((rad[0] * k + grow, th, rad[2] * k + grow), pos, color, r, **kw)
 
 
-# ------------------------------------------------------------------ palette
-PINK, PINK_L, PINK_M, PINK_D = "#ff5aa0", "#ffc2dc", "#ff9cc6", "#d9307a"
-RASP, RASP_L = "#e8306f", "#ff8db5"
-CORE, NOSE = "#ff2d7a", "#c2185b"
-LIME, ORANGE, LEMON, MINT = "#7be05a", "#ffa62b", "#ffe14d", "#5fe0c8"
-LICORICE, LICO_D = "#e0223f", "#8f0f24"
-CHOC, CHOC_L = "#6b3a1f", "#8a5030"
-SUGAR = "#ffffff"
 
-TORSO_C, TORSO_R = (0, 2.55, 0.1), (3.2, 2.8, 2.5)
-HEAD_C, HEAD_R = (0, 4.62, -0.25), (2.7, 2.4, 2.3)
-EYE_Y = 4.82
+
+# ------------------------------------------------------------------ palette
+PINK, PINK_L, PINK_M, PINK_D = "#ff5c9e", "#ffd0e3", "#ff9dc6", "#c9306f"
+RASP, RASP_L, RASP_D = "#e8306f", "#ffa3c4", "#a8174a"
+CORE, NOSE = "#ff1050", "#b8195a"
+LIME, ORANGE, LEMON, MINT, GRAPE = "#86e35a", "#ffa62b", "#ffe14d", "#5fe0c8", "#b06cff"
+LICORICE, LICO_D = "#e0223f", "#2a1420"
+CRY_P, CRY_M, CRY_Y = "#ff3fae", "#2fe0bd", "#ffd23a"
+
+TORSO_C, TORSO_R = (0, 2.3, 0.1), (3.0, 3.0, 2.4)
+HEAD_C, HEAD_R = (0, 4.55, -0.2), (2.75, 2.4, 2.3)
+EYE_Y = 4.74
+HEART_Y = 2.62
 
 
 def gummy(mega):
-    col = RASP if mega else PINK
-    return col, dict(m="Glass", tr=0.18, paint=True)
+    """Body colour + material: opaque glossy gummy (Glass at 0 transparency = shiny candy, no see-through mess)."""
+    return (RASP if mega else PINK), dict(m="Glass", paint=True)
 
 
 def torso(m, mega=False):
     col, G = gummy(mega)
     m.E(TORSO_R, TORSO_C, col, **G)
-    # glossy gummy shine streaks
-    for c, r, d, sz in ((TORSO_C, TORSO_R, (-0.55, 0.45, -0.7), (0.7, 0.05, 0.2)),
-                        (TORSO_C, TORSO_R, (-0.7, 0.2, -0.65), (0.22, 0.05, 0.16)),
-                        (HEAD_C, HEAD_R, (-0.45, 0.75, -0.5), (0.6, 0.05, 0.18))):
-        decal(m, "E", sz, c, r, d, WHITE, spin=-35, sink=-0.01, tr=0.35)
-    # glowing heart core set into the chest (+ soft glow halo)
-    y = 2.85
-    z = Model.front(TORSO_C, TORSO_R, 0, y)
-    m.E((1.3, 1.2, 0.5), (0, y - 0.05, z + 0.12), "#ffd0e4", m="Glass", tr=0.45)
+    m.E(0.5, (0, 1.25, 1.2), col, **G)                                        # little round gummy tail
+    # jelly window on the chest with the glowing heart core inside
+    zf = Model.front(TORSO_C, TORSO_R, 0, HEART_Y)
+    m.E((1.45, 1.35, 0.8), (0, HEART_Y, zf + 0.12), "#ffc4dc", m="Glass", tr=0.6)
+    zh = zf + 0.0
     for sd in (-1, 1):
-        m.E(0.56, (sd * 0.2, y + 0.1, z - 0.05), CORE, m="Neon")
-    m.B((0.56, 0.56, 0.4), (0, y - 0.16, z - 0.03), CORE, (0, 0, 45), m="Neon")
-    m.E(0.16, (-0.24, y + 0.24, z - 0.3), WHITE, m="Neon")
+        m.E((0.5, 0.5, 0.36), (sd * 0.18, HEART_Y + 0.1, zh), CORE, m="Neon")
+    m.B((0.48, 0.48, 0.3), (0, HEART_Y - 0.12, zh + 0.02), CORE, (0, 0, 45), m="Neon")
+    # glossy shine streaks
+    for c, r, d, sz in ((TORSO_C, TORSO_R, (-0.62, 0.5, -0.6), (0.75, 0.05, 0.22)),
+                        (HEAD_C, HEAD_R, (-0.5, 0.78, -0.4), (0.7, 0.05, 0.2)),
+                        (HEAD_C, HEAD_R, (-0.62, 0.55, -0.55), (0.2, 0.05, 0.15))):
+        decal(m, "E", sz, c, r, d, WHITE, spin=-35, sink=-0.01, tr=0.3)
 
 
 def head(m, mega=False):
     col, G = gummy(mega)
+    light = RASP_L if mega else PINK_L
     m.E(HEAD_R, HEAD_C, col, **G)
     for sd in (-1, 1):
-        ec = (sd * 1.0, 5.68, -0.1)
-        m.E((0.98, 0.98, 0.8), ec, col, **G)
-        m.E((0.56, 0.56, 0.2), (ec[0] * 1.02, ec[1] - 0.02, ec[2] - 0.34), PINK_M)
+        ec = (sd * 1.02, 5.5, -0.1)
+        m.E((0.95, 0.95, 0.75), ec, col, **G)
+        m.E((0.55, 0.55, 0.2), (ec[0] * 1.01, ec[1] - 0.02, ec[2] - 0.32), PINK_M if not mega else RASP_L)
     # muzzle, gumdrop nose, smile + tooth
-    my = EYE_Y - 0.65
+    my = 4.06
     zm = Model.front(HEAD_C, HEAD_R, 0, my)
-    m.E((1.25, 0.86, 0.72), (0, my, zm + 0.22), PINK_L if not mega else RASP_L)
-    m.E((0.46, 0.32, 0.28), (0, my + 0.25, zm - 0.12), NOSE)
-    m.E(0.1, (-0.08, my + 0.32, zm - 0.24), WHITE, m="Neon")
+    m.E((1.3, 0.88, 0.7), (0, my, zm + 0.2), light, paint=True)
+    m.E((0.44, 0.32, 0.28), (0, my + 0.24, zm - 0.12), NOSE)
+    m.E(0.1, (-0.08, my + 0.31, zm - 0.25), WHITE, m="Neon")
     m.smile(0, my - 0.15, zm - 0.12, 0.52)
-    m.B((0.13, 0.13, 0.06), (0.1, my - 0.23, zm - 0.12), WHITE)
+    m.B((0.13, 0.14, 0.06), (0.1, my - 0.24, zm - 0.13), WHITE)
     for sd in (-1, 1):
-        x = sd * 0.56
+        x = sd * 0.58
         z = Model.front(HEAD_C, HEAD_R, x, EYE_Y) + 0.13
         m.eye(x, EYE_Y, z, 0.76, iris="#7a1f4a", look=(0, -0.05), blink=col)
-        zb = Model.front(HEAD_C, HEAD_R, sd * 0.6, EYE_Y + 0.52)
-        m.B((0.52, 0.14, 0.14), (sd * 0.6, EYE_Y + 0.52, zb + 0.02), PINK_D, (0, sd * 12, -sd * 14))
-    m.blush(EYE_Y - 0.45, Model.front(HEAD_C, HEAD_R, 0.95, EYE_Y - 0.45) - 0.01, 0.95, 0.42)
+        zb = Model.front(HEAD_C, HEAD_R, sd * 0.62, EYE_Y + 0.55)
+        m.B((0.5, 0.14, 0.14), (sd * 0.62, EYE_Y + 0.55, zb + 0.03), PINK_D if not mega else RASP_D,
+            (0, sd * 12, -sd * 14))
+    m.blush(EYE_Y - 0.48, Model.front(HEAD_C, HEAD_R, 0.98, EYE_Y - 0.48) - 0.01, 0.98, 0.42)
 
 
 def arm(m, sd, mega=False):
     col, G = gummy(mega)
-    sh = (sd * 1.68, 3.4, 0.1)
-    el = (sd * 2.12, 2.25, 0.0)
-    wr = (sd * 2.28, 1.35, -0.25)
-    fist = (sd * 2.3, 0.9, -0.3)
-    m.E(1.38, sh, col, **G)
-    m.seg(sh, el, 0.95, col, kind="E", **G)
-    m.seg(el, wr, 1.2, col, kind="E", **G)
-    m.E((1.5, 1.3, 1.5), fist, col, **G)
-    # knuckles / jawbreakers
-    for k in (-1, 0, 1):
-        kc = (fist[0] + k * 0.38, 0.76, fist[2] - 0.64)
+    sh = (sd * 1.6, 3.35, 0.1)
+    el = (sd * 2.05, 2.3, 0.0)
+    wr = (sd * 2.25, 1.4, -0.25)
+    fist = (sd * 2.3, 0.85, -0.3)
+    m.E(1.25, sh, col, **G)
+    m.seg(sh, el, 0.9, col, kind="E", **G)
+    m.seg(el, wr, 1.15, col, kind="E", **G)
+    m.E((1.45, 1.25, 1.45), fist, col, **G)
+    for k in (-1, 0, 1):                                                      # knuckles / jawbreakers
+        kc = (fist[0] + k * 0.38, 0.74, fist[2] - 0.62)
         if mega:
-            m.E(0.44, kc, (LEMON, MINT, ORANGE)[k + 1], m="SmoothPlastic")
+            m.E(0.44, kc, (LEMON, MINT, ORANGE)[k + 1], m="Glass")
         else:
             m.E(0.38, kc, col, **G)
-    m.E((0.44, 0.56, 0.46), (fist[0] - sd * 0.66, 1.05, fist[2] - 0.28), col, **G)  # thumb
-    # licorice wrist band
+    m.E((0.44, 0.56, 0.46), (fist[0] - sd * 0.64, 1.02, fist[2] - 0.28), col, **G)  # thumb
+    # licorice wrist band with a stripe
     d = [wr[i] - el[i] for i in range(3)]
     p = [el[i] + d[i] * 0.72 for i in range(3)]
-    m.add("C", (0.3, 1.3, 1.3), p, LICO_D if mega else LICORICE, euler(d, (0, 0, 1)))
-    p2 = [el[i] + d[i] * 0.72 for i in range(3)]
-    m.add("C", (0.1, 1.34, 1.34), p2, WHITE if not mega else "#ffd23f", euler(d, (0, 0, 1)))
+    m.add("C", (0.3, 1.24, 1.24), p, LICO_D if mega else LICORICE, euler(d, (0, 0, 1)))
+    m.add("C", (0.1, 1.28, 1.28), p, "#ffd23f" if mega else WHITE, euler(d, (0, 0, 1)))
 
 
 def legs(m, mega=False):
     col, G = gummy(mega)
+    bean = RASP_L if mega else PINK_M
     for sd in (-1, 1):
-        m.E((1.3, 1.35, 1.3), (sd * 0.8, 0.85, 0.15), col, **G)
-        m.E((1.35, 0.6, 1.62), (sd * 0.82, 0.3, -0.12), col, **G)
+        m.E((1.25, 1.2, 1.25), (sd * 0.78, 0.85, 0.15), col, **G)
+        m.E((1.3, 0.6, 1.55), (sd * 0.8, 0.3, -0.15), col, **G)
         for k in (-1, 0, 1):
-            m.E((0.36, 0.32, 0.36), (sd * 0.82 + k * 0.36, 0.2, -0.86), col, **G)
+            m.E((0.34, 0.28, 0.34), (sd * 0.8 + k * 0.36, 0.2, -0.86), bean, m="Glass")
 
 
-def chunks(m, worm=True):
-    """Other-flavour gummy chunks pressed in like golem stones + a sour gummy worm draped over a shoulder."""
-    G = dict(m="Glass", tr=0.05)
+def chunks(m):
+    """Other-flavour gummy chunks pressed in like golem stones."""
     for (c, r), d, col, s in (
-        (((-1.68, 3.4, 0.1), (1.38, 1.38, 1.38)), (-0.35, 0.9, -0.3), LIME, (0.7, 0.36, 0.6)),
-        ((TORSO_C, TORSO_R), (0.9, -0.35, -0.55), LEMON, (0.6, 0.3, 0.5)),
-        ((TORSO_C, TORSO_R), (-0.75, -0.75, -0.45), ORANGE, (0.55, 0.28, 0.48)),
-        (((2.12, 2.25, 0.0), (1.1, 1.1, 1.1)), (0.7, 0.1, -0.7), LIME, (0.5, 0.26, 0.42)),
+        (((-1.6, 3.35, 0.1), (1.25, 1.25, 1.25)), (-0.3, 0.9, -0.3), LIME, (0.66, 0.34, 0.56)),
+        ((TORSO_C, TORSO_R), (0.85, -0.4, -0.5), LEMON, (0.56, 0.3, 0.48)),
+        ((TORSO_C, TORSO_R), (-0.8, -0.65, -0.4), ORANGE, (0.5, 0.28, 0.44)),
+        ((TORSO_C, TORSO_R), (0.4, 0.3, 1.0), GRAPE, (0.6, 0.3, 0.5)),
+        (((2.05, 2.3, 0.0), (1.05, 1.05, 1.05)), (0.75, 0.1, -0.65), LIME, (0.46, 0.26, 0.4)),
     ):
-        decal(m, "E", s, c, r, d, col, spin=30, sink=0.08, **G)
-    if not worm:
-        return
-    # gummy worm over the right shoulder (orange/lime segments)
-    pts = [(1.25, 4.0, -0.45), (1.75, 4.15, -0.5), (2.25, 3.85, -0.35), (2.45, 3.25, -0.4), (2.5, 2.75, -0.62)]
+        decal(m, "E", s, c, r, d, col, spin=30, sink=0.1, m="Glass")
+
+
+def worm(m):
+    """Sour gummy worm (orange/lime) draped over the right shoulder."""
+    pts = [(1.2, 3.95, -0.5), (1.72, 4.12, -0.52), (2.2, 3.85, -0.4), (2.38, 3.3, -0.48), (2.42, 2.8, -0.66)]
     for k in range(len(pts) - 1):
-        m.seg(pts[k], pts[k + 1], 0.3, (ORANGE, LIME)[k % 2], kind="E", m="Glass", tr=0.05)
-    m.E(0.3, pts[0], ORANGE, m="Glass", tr=0.05)
-
-
-def sugar(m, n=16, seed=11):
-    rnd = random.Random(seed)
-    for i in range(n):
-        c, r = ((TORSO_C, TORSO_R), (HEAD_C, HEAD_R))[i % 2]
-        d = (rnd.uniform(-1, 1), rnd.uniform(-0.6, 0.9), rnd.uniform(-1, 0.2))
-        p, nrm = surf(c, r, d)
-        if abs(p[0]) < 0.9 and p[1] > 4.0 and p[2] < -0.8:
-            continue  # keep the face clear
-        m.B((0.13, 0.13, 0.13), p, SUGAR, (rnd.uniform(0, 90), rnd.uniform(0, 90), rnd.uniform(0, 90)))
+        m.seg(pts[k], pts[k + 1], 0.32, (ORANGE, LIME)[k % 2], kind="E", m="Glass")
+    m.E(0.32, pts[0], ORANGE, m="Glass")
 
 
 def lollipop(m):
     """Swirl lollipop held up in the left fist like a torch."""
-    base, tip = (-2.3, 1.05, -0.95), (-2.3, 2.75, -1.55)
+    base, tip = (-2.3, 1.0, -0.95), (-2.3, 2.75, -1.55)
     m.seg(base, tip, 0.14, WHITE, kind="C")
     c = (tip[0], tip[1] + 0.35, tip[2] - 0.05)
     m.C(0.2, 1.05, c, "#ff4fa0", axis="z")
-    for k, (dd, col) in enumerate(((0.82, WHITE), (0.56, MINT), (0.28, WHITE))):
+    for k, (dd, col) in enumerate(((0.8, WHITE), (0.54, MINT), (0.26, WHITE))):
         m.C(0.24 + k * 0.04, dd, c, col, axis="z")
 
 
 # ------------------------------------------------------------------ Mega pieces
-def pauldron(m, sd):
-    """Giant swirl lollipop strapped on the shoulder (tilted to face the camera), stick pointing up and back."""
-    c = (sd * 1.95, 3.9, -0.05)
-    n = _norm((sd * 0.62, 0.45, -0.62))
-    up = (0, 1, 0)
-    m.add("C", (0.32, 2.05, 2.05), c, "#ff3d8b", euler(n, up))
-    for k, (dd, col) in enumerate(((1.66, WHITE), (1.24, MINT), (0.82, WHITE), (0.4, LEMON))):
-        p = [c[i] + n[i] * (0.03 + k * 0.025) for i in range(3)]
-        m.add("C", (0.32, dd, dd), p, col, euler(n, up))
-    m.add("C", (0.36, 2.1, 2.1), [c[i] - n[i] * 0.06 for i in range(3)], "#c81e63", euler(n, up))  # rim
-    s0 = [c[i] - n[i] * 0.25 for i in range(3)]
-    m.seg(s0, (sd * 1.35, 5.0, 1.05), 0.17, WHITE, kind="C")
-    m.C(0.12, 0.2, (sd * 1.35, 5.0, 1.05), "#ff3d8b", axis="y")
+def crystal(m, base, d, h, col, w=0.36):
+    """Rock-candy crystal: glowing prism with a pointed tip, growing from base along direction d."""
+    d = _norm(d)
+    perp = _norm(_cross(d, (0, 0, 1))) if abs(d[2]) < 0.95 else (1, 0, 0)
+    m.add("B", (w, h, w), [base[k] + d[k] * h / 2 for k in range(3)], col, euler(perp, d), m="Neon", tr=0.05)
+    m.add("W", (w, w * 1.1, w), [base[k] + d[k] * (h + w * 0.55) for k in range(3)], col, euler(perp, d),
+          m="Neon", tr=0.05)
+
+
+def crystals(m):
+    # clusters bursting out of both shoulders
+    for sd in (-1, 1):
+        sh, r = (sd * 1.6, 3.35, 0.1), (1.25, 1.25, 1.25)
+        for (dx, dy, dz), h, col in (((0.3, 1.0, 0.05), 1.35, CRY_P), ((0.85, 0.75, 0.2), 1.0, CRY_M),
+                                     ((0.05, 0.85, 0.6), 0.9, CRY_Y)):
+            p, n = surf(sh, r, (sd * dx, dy, dz))
+            crystal(m, [p[k] - n[k] * 0.15 for k in range(3)], (sd * dx, dy + 0.3, dz), h, col)
+    # and out of the back
+    for x, y, lean, h, col in ((-0.55, 3.2, -25, 1.1, CRY_M), (0.5, 3.3, 25, 1.25, CRY_P),
+                               (0.0, 2.55, 0, 0.9, CRY_Y)):
+        p, n = surf(TORSO_C, TORSO_R, (x, y - TORSO_C[1], 1.0))
+        d = (n[0] + math.sin(math.radians(lean)) * 0.7, n[1] + 0.9, n[2])
+        crystal(m, [p[k] - n[k] * 0.18 for k in range(3)], d, h, col, w=0.4)
 
 
 def chest_deco(m):
-    """Royal-icing dots piped around the heart core."""
-    y0 = 2.85
-    for k in range(9):
-        a = math.radians(90 + k * 40)
-        x, y = math.cos(a) * 0.72, y0 + 0.02 + math.sin(a) * 0.62
+    """Royal-icing dots piped around the heart window."""
+    for k in range(10):
+        a = math.radians(90 + k * 36)
+        x, y = math.cos(a) * 0.82, HEART_Y + math.sin(a) * 0.76
         z = Model.front(TORSO_C, TORSO_R, x, y)
-        m.E(0.2, (x, y, z - 0.02), WHITE)
+        m.E(0.2, (x, y, z - 0.03), WHITE)
 
 
 def candy_cane(m):
     """Striped candy-cane staff held up in the left fist."""
-    pts = [(-2.3, 0.95, -0.98), (-2.3, 1.55, -1.18), (-2.3, 2.15, -1.38), (-2.3, 2.75, -1.58), (-2.3, 3.3, -1.76)]
+    pts = [(-2.3, 0.9, -0.98), (-2.3, 1.55, -1.18), (-2.3, 2.2, -1.38), (-2.3, 2.85, -1.58), (-2.3, 3.45, -1.76)]
     for k in range(len(pts) - 1):
-        m.seg(pts[k], pts[k + 1], 0.26, ("#e8283c", WHITE)[k % 2], kind="C")
-    cx, cy, cz = -2.3 + 0.36, 3.3, -1.76
+        m.seg(pts[k], pts[k + 1], 0.28, ("#e8283c", WHITE)[k % 2], kind="C")
+    cx, cy, cz = -2.3 + 0.38, 3.45, -1.76
     prev = pts[-1]
     for k in range(1, 4):
         a = math.radians(180 - k * 50)
-        p = (cx + math.cos(a) * 0.36, cy + math.sin(a) * 0.4, cz)
-        m.seg(prev, p, 0.26, ("#e8283c", WHITE)[(k + 1) % 2], kind="E")
+        p = (cx + math.cos(a) * 0.38, cy + math.sin(a) * 0.42, cz)
+        m.seg(prev, p, 0.28, ("#e8283c", WHITE)[(k + 1) % 2], kind="E")
         prev = p
 
 
 def belt(m):
-    y = 1.38
-    ering(m, TORSO_C, TORSO_R, y - TORSO_C[1], "#2a1420", th=0.3, grow=0.12)
+    y = 1.32
+    ering(m, TORSO_C, TORSO_R, y - TORSO_C[1], LICO_D, th=0.3, grow=0.12)
     z = Model.front(TORSO_C, TORSO_R, 0, y) - 0.12
-    # wrapped-candy buckle: striped sweet with twisted wrapper ends
-    m.E((0.7, 0.48, 0.42), (0, y, z), "#ff3d8b")
+    m.E((0.7, 0.48, 0.42), (0, y, z), "#ff3d8b")                               # wrapped-candy buckle
     m.E((0.72, 0.16, 0.44), (0, y, z), WHITE)
     for sd in (-1, 1):
-        m.W((0.12, 0.42, 0.34), (sd * 0.5, y, z + 0.04), "#ffd23f", (0, sd * 90, 0))
-
-
-def crystals(m):
-    for x, y, lean, h, col in ((-0.8, 3.45, -28, 1.2, MINT), (0.75, 3.5, 30, 1.35, "#ff6fc8"),
-                               (0.0, 3.35, 0, 1.05, LEMON), (-0.35, 2.55, -14, 0.85, "#ff6fc8"),
-                               (0.45, 2.5, 18, 0.8, MINT)):
-        p, n = surf(TORSO_C, TORSO_R, (x, y - TORSO_C[1], 1.0))
-        d = _norm((n[0] + math.sin(math.radians(lean)) * 0.7, n[1] + 0.9, n[2]))
-        perp = _norm(_cross(d, (0, 0, 1)))
-        base = [p[k] - d[k] * 0.2 for k in range(3)]
-        m.add("B", (0.34, h, 0.34), [base[k] + d[k] * h / 2 for k in range(3)], col, euler(perp, d), m="Neon", tr=0.1)
-        m.add("W", (0.34, 0.34, 0.34), [base[k] + d[k] * (h + 0.17) for k in range(3)], col, euler(perp, d),
-              m="Neon", tr=0.1)
+        m.W((0.12, 0.42, 0.34), (sd * 0.42, y, z + 0.1), "#ffd23f", (0, sd * 90, 0))
 
 
 def gumdrop_crown(m):
-    cols = (LIME, LEMON, ORANGE, MINT, "#b06cff", "#ff4f7a")
-    top = HEAD_C[1] + HEAD_R[1] / 2
+    cols = (LIME, LEMON, ORANGE, MINT, GRAPE, "#ff4f7a")
     for i, col in enumerate(cols):
-        a = math.radians(-90 + (i - 2.5) * 34)
-        x, z = math.cos(a) * 0.8, HEAD_C[2] + math.sin(a) * 0.7
+        a = math.radians(-90 + (i - 2.5) * 30)
+        x, z = math.cos(a) * 0.75, HEAD_C[2] + math.sin(a) * 0.62
         k = 1 - (x / (HEAD_R[0] / 2)) ** 2 - ((z - HEAD_C[2]) / (HEAD_R[2] / 2)) ** 2
-        y = HEAD_C[1] + HEAD_R[1] / 2 * math.sqrt(max(0, k)) - 0.06
-        m.E((0.46, 0.48, 0.46), (x, y + 0.14, z), col, m="Glass", tr=0.1)
-        m.E((0.5, 0.18, 0.5), (x, y - 0.0, z), col, m="Glass", tr=0.1)
-    m.E((0.5, 0.5, 0.5), (0, top + 0.12, HEAD_C[2] + 0.1), "#ff3d8b", m="Neon")
+        y = HEAD_C[1] + HEAD_R[1] / 2 * math.sqrt(max(0, k)) - 0.08
+        m.E((0.46, 0.5, 0.46), (x, y + 0.16, z), col, m="Glass")
+        m.E((0.52, 0.18, 0.52), (x, y + 0.0, z), col, m="Glass")
+    top = HEAD_C[1] + HEAD_R[1] / 2
+    m.E(0.52, (0, top + 0.12, HEAD_C[2] + 0.15), "#ff3d8b", m="Neon")
 
 
 def build(stage=1):
@@ -336,21 +325,18 @@ def build(stage=1):
     for sd in (-1, 1):
         arm(m, sd, mega)
     legs(m, mega)
-    chunks(m, worm=not mega)
+    chunks(m)
     if not mega:
-        sugar(m)
+        worm(m)
         lollipop(m)
         m.fx.append("sparkle")
         return m
 
     # ---------------------------------------------------------------- Mega: Candy Titan
-    for sd in (-1, 1):
-        pauldron(m, sd)
+    crystals(m)
     chest_deco(m)
     candy_cane(m)
     belt(m)
-    crystals(m)
     gumdrop_crown(m)
-    sugar(m, n=10, seed=5)
     m.fx.append("sparkle")
     return m

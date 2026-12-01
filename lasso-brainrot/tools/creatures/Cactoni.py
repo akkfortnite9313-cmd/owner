@@ -1,12 +1,13 @@
 """Cactoni - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: Cactoni Spikolini - a ribbed saguaro cactus in a terracotta pot with a painted band, soil
-and pebbles, two bent arms (one with a pink flower bud), spine clusters, big eyes under bushy
-brows, a curly handlebar mustache, a happy smile and a straw sombrero with a zigzag band,
-pompoms and a pink flower.
-Mega: Mariachi Cactoni - black and gold charro sombrero ringed with a crown of glowing flowers,
-a black bolero jacket with silver buttons over a white shirt, a big red bow tie, a singing
-mouth, a gold-rimmed blue talavera pot and a wooden guitar he strums.
+Stage 1: Cactoni Spikolini - a cheerful Italian saguaro: ribbed green body in a terracotta pot painted
+with Amalfi lemons, two saguaro arms bent upward (one with a pink flower), spine clusters, big eyes
+under bushy brows, a curly handlebar mustache, a happy smile, a red neckerchief and a straw boater hat
+with a red ribbon.
+Mega: Gondoliere Spikolini - he left the pot and stands in his own little gondola (black lacquer hull,
+gold trim, a silver prow comb, a red velvet seat and a glowing lantern), wearing a red-and-white striped
+gondolier shirt and a boater with a gold band and long ribbon tails. He serenades with an open "O"
+mouth, holds a long oar, and glowing cactus flowers bloom on his arms and hat.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -129,11 +130,10 @@ def surface_line(m, c, r, pts, w, color, sink=0.02):
 G, G2, G3 = "#4caf50", "#3c9a44", "#6cc56a"
 POT, POT2, RIM, SOIL = "#c8643c", "#a84e2c", "#e07b50", "#5b3820"
 STACHE, SPINE = "#2a1a12", "#fffbe6"
-BODY_C, BODY_R = (0, 2.75, 0), (2.1, 3.4, 2.0)
-
-
-def on_body(x, y):
-    return fdir(BODY_C, BODY_R, x, y)
+STRAW, STRAW2, RIBBON = "#f2d38a", "#d9b56a", "#d62828"
+LEMON, LEAF = "#ffe14d", "#3aa655"
+HULL, HULL2, GOLDM, VELVET = "#1d1b26", "#2e2a3a", "#ffc93a", "#b3122e"
+BODY_C0, BODY_R = (0, 2.75, 0), (2.1, 3.4, 2.0)
 
 
 def radial(m, kind, size, a, r, y, color, **kw):
@@ -142,190 +142,224 @@ def radial(m, kind, size, a, r, y, color, **kw):
     m.add(kind, size, (math.cos(ar) * r, y, math.sin(ar) * r), color, (0, -a, 0), **kw)
 
 
-def pot(m, mega=False):
-    body, rim = ("#f4f0e6", "#f5b82e") if mega else (POT, RIM)
-    m.C(0.12, 2.32, (0, 0.06, 0), POT2 if not mega else "#1f4fb5")              # foot ring
-    m.C(0.55, 2.2, (0, 0.3, 0), body)
-    m.C(0.5, 2.45, (0, 0.78, 0), body)
-    m.C(0.36, 2.86, (0, 1.17, 0), rim)
-    m.C(0.1, 2.55, (0, 1.33, 0), SOIL)
-    if mega:
-        for i in range(8):
-            a = i * 45 + 22.5
-            radial(m, "C", (0.06, 0.36, 0.36), a, 1.225, 0.78, "#1f4fb5")
-            radial(m, "C", (0.07, 0.16, 0.16), a, 1.235, 0.78, "#ffc93a")
-            radial(m, "C", (0.06, 0.16, 0.16), a + 22.5, 1.225, 0.78, "#1f4fb5")
-        for i in range(6):
-            radial(m, "C", (0.06, 0.18, 0.18), i * 60, 1.1, 0.32, "#1f4fb5")
-    else:
-        for i in range(8):
-            a = i * 45 + 22.5
-            radial(m, "C", (0.06, 0.32 if i % 2 else 0.24, 0.32 if i % 2 else 0.24), a, 1.225, 0.78,
-                   "#fff1d6" if i % 2 else "#2f8fd8")
-        for x, z in ((0.95, -0.55), (-1.05, -0.3), (0.3, -1.1)):
-            m.E((0.24, 0.14, 0.2), (x, 1.4, z), "#9aa0aa")
+class Cactus:
+    """The cactus character, lifted by dy (the pot or gondola it stands in)."""
 
+    def __init__(self, m, dy, mega=False):
+        self.m, self.dy, self.mega = m, dy, mega
+        self.c = (0, BODY_C0[1] + dy, 0)
 
-def cactus(m, mega=False):
-    m.E(BODY_R, BODY_C, G, paint=True)
-    for a in (335, 20, 65, 110, 155, 200):
-        radial(m, "E", (0.5, 3.0, 0.5), a, 0.84, 2.72, G2, paint=True)
-    # spine clusters: a white areole with two spines
-    spots = [(335, 3.4), (20, 2.4), (155, 3.0), (200, 2.2), (238, 2.05), (302, 2.1)]
-    if mega:
-        spots = [(335, 3.4), (20, 2.4), (155, 3.0), (200, 2.2)]
-    for a, y in spots:
-        ar = math.radians(a)
-        k = math.sqrt(max(0.05, 1 - ((y - BODY_C[1]) / 1.7) ** 2))
-        r = 1.04 * k
-        p = (math.cos(ar) * r, y, math.sin(ar) * r)
-        m.E(0.14, p, SPINE)
-        for s in (-1, 1):
-            m.add("B", (0.32, 0.035, 0.035), (p[0] + math.cos(ar) * 0.14, p[1] + s * 0.05, p[2] + math.sin(ar) * 0.14),
-                  SPINE, (0, -a, s * 25))
+    def on_body(self, x, y):
+        return fdir(self.c, BODY_R, x, y + self.dy)
 
+    def front(self, x, y):
+        return Model.front(self.c, BODY_R, x, y + self.dy)
 
-def arms(m, mega=False):
-    if not mega:
-        # right arm: out then up, with a flower bud; left arm lower and shorter
-        segs = [((0.8, 2.55, 0.1), (1.58, 2.5, 0.1), (1.66, 3.42, 0.1)),
-                ((-0.8, 2.12, 0.1), (-1.45, 2.08, 0.1), (-1.52, 2.72, 0.1))]
-    else:
-        # left arm holds the guitar neck up high, right arm bends down to strum
-        segs = [((0.8, 2.25, -0.1), (1.45, 2.1, -0.55), (0.78, 1.56, -1.66)),
-                ((-0.8, 2.35, -0.1), (-1.5, 2.3, -0.5), (-1.5, 2.46, -1.32))]
-    for a, b, c in segs:
-        m.seg(a, b, 0.68, G, kind="E", paint=True)
-        m.E(0.72, b, G, paint=True)
-        m.seg(b, c, 0.64, G, kind="E", paint=True)
-        m.E(0.64, c, G3 if mega else G, paint=True)
-    if not mega:
-        tip = segs[0][2]
-        for k in range(3):
-            a = math.radians(90 + k * 120)
-            m.E((0.3, 0.2, 0.18), (tip[0] + math.cos(a) * 0.12, tip[1] + 0.38, tip[2] + math.sin(a) * 0.12), "#ff6fb5")
-        m.E(0.16, (tip[0], tip[1] + 0.44, tip[2]), "#ffe14d")
+    def body(self):
+        m, dy = self.m, self.dy
+        m.E(BODY_R, self.c, G, paint=True)
+        for a in (335, 20, 65, 110, 155, 200):
+            radial(m, "E", (0.5, 3.0, 0.5), a, 0.84, 2.72 + dy, G2, paint=True)
+        spots = [(335, 3.4), (20, 2.4), (155, 3.0), (200, 2.2), (226, 1.6), (314, 1.65)]
+        for a, y in spots:
+            ar = math.radians(a)
+            k = math.sqrt(max(0.05, 1 - ((y - BODY_C0[1]) / 1.7) ** 2))
+            r = 1.04 * k
+            p = (math.cos(ar) * r, y + dy, math.sin(ar) * r)
+            m.E(0.14, p, SPINE)
+            for s in (-1, 1):
+                m.add("B", (0.32, 0.035, 0.035), (p[0] + math.cos(ar) * 0.14, p[1] + s * 0.05,
+                                                  p[2] + math.sin(ar) * 0.14), SPINE, (0, -a, s * 25))
 
+    def arms(self):
+        """Saguaro arms bent upward: smooth tubes (cylinders + round joints) with a rib line and spines."""
+        m, dy = self.m, self.dy
+        if self.mega:   # right arm raised in song, left arm holds the oar out front
+            arms = [((0.8, 2.05), (1.6, 2.0, 0.0), (1.72, 3.35, -0.1)),
+                    ((-0.8, 1.85), (-1.5, 1.85, -0.45), (-1.62, 2.65, -0.75))]
+        else:
+            arms = [((0.8, 2.05), (1.58, 2.0, 0.0), (1.66, 3.25, 0.0)),
+                    ((-0.8, 1.8), (-1.46, 1.78, 0.0), (-1.52, 2.6, 0.0))]
+        tips = []
+        for (sx, sy), el, tip in arms:
+            sh = (sx * 0.9, sy + dy, el[2] * 0.3)
+            el = (el[0], el[1] + dy, el[2])
+            tip = (tip[0], tip[1] + dy, tip[2])
+            m.seg(sh, el, 0.6, G, kind="C", paint=True)
+            m.E(0.6, el, G, paint=True)
+            m.seg(el, tip, 0.58, G, kind="C", paint=True)
+            m.E(0.58, tip, G3, paint=True)
+            # rib line down the front of the upright part
+            a = (el[0], el[1] + 0.1, el[2] - 0.27)
+            b = (tip[0], tip[1] - 0.05, tip[2] - 0.27)
+            m.seg(a, b, 0.07, G2, paint=True)
+            tips.append(tip)
+            sp = (tip[0] + (0.29 if tip[0] > 0 else -0.29), tip[1] - 0.35, tip[2])
+            m.E(0.11, sp, SPINE)
+        return tips
 
-def face(m, mega=False):
-    for sd in (-1, 1):
-        x, y = sd * 0.46, 3.3
-        m.eye(x, y, Model.front(BODY_C, BODY_R, x, y) + 0.12, 0.8, iris="#2b5f2b", look=(-sd * 0.1, 0), blink=G)
-        decal(m, "B", (0.58, 0.14, 0.16), BODY_C, BODY_R, on_body(sd * 0.48, 3.84), STACHE, spin=sd * 14, sink=-0.02)
-        decal(m, "C", (0.06, 0.42, 0.42), BODY_C, BODY_R, on_body(sd * 0.74, 2.98), BLUSH, tr=0.2)
-    # handlebar mustache: two lobes and curled tips
-    for sd in (-1, 1):
-        decal(m, "E", (0.62, 0.3, 0.34), BODY_C, BODY_R, on_body(sd * 0.27, 2.78), STACHE, spin=-sd * 12, sink=0.06)
-        p0 = list(surf(BODY_C, BODY_R, on_body(sd * 0.56, 2.84))[0])
-        p1 = [sd * 0.82, 3.02, p0[2] + 0.2]
-        m.seg(p0, p1, 0.17, STACHE, kind="E")
-        m.E(0.17, (sd * 0.8, 3.12, p0[2] + 0.17), STACHE)
-    if mega:
-        z = Model.front(BODY_C, BODY_R, 0, 2.5)
-        m.E((0.36, 0.28, 0.24), (0, 2.5, z), MOUTH)                                      # singing "O"
-        m.E((0.2, 0.1, 0.12), (0, 2.44, z - 0.07), TONGUE)
-    else:
-        surface_line(m, BODY_C, BODY_R, [(-0.28, 2.56), (-0.12, 2.48), (0.12, 2.48), (0.28, 2.56)], 0.07, MOUTH)
-
-
-def sombrero(m, mega=False):
-    y = 4.22
-    if mega:
-        hat, hat2, trim = "#1b1b24", "#2c2c3a", "#ffc93a"
-    else:
-        hat, hat2, trim = "#e8c36a", "#c9a24a", "#d62828"
-    if mega:
-        m.C(0.1, 3.42, (0, y + 0.02, 0), "#f5b82e")                                         # gold brim edge
-    m.C(0.16, 3.25, (0, y + 0.08, 0), hat)
-    m.C(0.1, 3.05, (0, y - 0.03, 0), hat2)
-    m.C(0.8, 1.12, (0, y + 0.55, 0), hat)
-    m.E((1.14, 0.62, 1.14), (0, y + 0.95, 0), hat)
-    m.C(0.24, 1.16, (0, y + 0.3, 0), "#f5b82e" if mega else "#d62828")
-    if mega:
-        # embroidered gold dots on the brim + crown of glowing flowers
-        for i in range(8):
-            a = math.radians(i * 45 + 22.5)
-            m.E((0.2, 0.06, 0.2), (math.cos(a) * 1.35, y + 0.17, math.sin(a) * 1.35), trim)
-        cols = ("#ff4f8b", "#ff2d55", "#ffd23f", "#ff8c2e", "#ffffff", "#c86bff", "#ff4f8b")
-        for i in range(7):
-            a = math.radians(i * 360 / 7 + 270)
-            p = (math.cos(a) * 0.68, y + 0.32, math.sin(a) * 0.68)
-            m.E((0.5, 0.36, 0.5), p, cols[i], (0, 0, 0))
-            m.E(0.18, (p[0] + math.cos(a) * 0.2, p[1] + 0.06, p[2] + math.sin(a) * 0.2), "#fff36b", m="Neon")
-        for sd in (-1, 1):
-            m.E((0.42, 0.1, 0.22), (sd * 0.9, y + 0.2, -0.45), "#3aa655", (0, sd * 30, 0))   # leaves
-    else:
-        for i in range(6):
-            a = math.radians(i * 60 + 30)
-            m.E((0.16, 0.16, 0.16), (math.cos(a) * 0.58, y + 0.3, math.sin(a) * 0.58), "#ffd23f" if i % 2 else "#3aa655")
-        for i in range(8):
-            a = math.radians(i * 45 + 22.5)
-            m.E(0.2, (math.cos(a) * 1.5, y - 0.12, math.sin(a) * 1.5), ("#d62828", "#ffd23f", "#3aa655")[i % 3])
-        # pink flower tucked into the band
-        fx, fz = 0.42, -0.5
+    def flower(self, p, glow=False, s=1.0):
+        m = self.m
         for k in range(5):
             a = math.radians(k * 72)
-            m.E((0.36, 0.14, 0.26), (fx + math.cos(a) * 0.17, y + 0.34, fz + math.sin(a) * 0.17), "#ff6fb5",
-                (0, -math.degrees(a), 0))
-        m.E(0.2, (fx, y + 0.38, fz), "#ffe14d")
+            m.E((0.3 * s, 0.14 * s, 0.22 * s), (p[0] + math.cos(a) * 0.15 * s, p[1], p[2] + math.sin(a) * 0.15 * s),
+                "#ff5fa8" if glow else "#ff6fb5", (0, -math.degrees(a), 0), m="Neon" if glow else "SmoothPlastic")
+        m.E(0.16 * s, (p[0], p[1] + 0.05 * s, p[2]), "#ffe14d", m="Neon" if glow else "SmoothPlastic")
+
+    def face(self):
+        m, mega = self.m, self.mega
+        for sd in (-1, 1):
+            x, y = sd * 0.47, 3.3
+            m.eye(x, y + self.dy, self.front(x, y) + 0.12, 0.88, iris="#2b5f2b", look=(-sd * 0.1, 0), blink=G)
+            decal(m, "B", (0.6, 0.15, 0.16), self.c, BODY_R, self.on_body(sd * 0.5, 3.86), STACHE, spin=sd * 14,
+                  sink=-0.02)
+            decal(m, "C", (0.06, 0.4, 0.4), self.c, BODY_R, self.on_body(sd * 0.76, 2.96), BLUSH, tr=0.2)
+        # handlebar mustache: two lobes and curled tips
+        for sd in (-1, 1):
+            decal(m, "E", (0.62, 0.3, 0.34), self.c, BODY_R, self.on_body(sd * 0.27, 2.78), STACHE, spin=-sd * 12,
+                  sink=0.06)
+            p0 = list(surf(self.c, BODY_R, self.on_body(sd * 0.56, 2.84))[0])
+            p1 = [sd * 0.82, 3.02 + self.dy, p0[2] + 0.2]
+            m.seg(p0, p1, 0.17, STACHE, kind="E")
+            m.E(0.17, (sd * 0.8, 3.12 + self.dy, p0[2] + 0.17), STACHE)
+        if mega:   # serenading "O" mouth
+            z = self.front(0, 2.5)
+            m.E((0.38, 0.32, 0.24), (0, 2.5 + self.dy, z), MOUTH)
+            m.E((0.22, 0.11, 0.12), (0, 2.43 + self.dy, z - 0.07), TONGUE)
+        else:
+            surface_line(m, self.c, BODY_R, [(-0.28, 2.56 + self.dy), (-0.12, 2.48 + self.dy),
+                                             (0.12, 2.48 + self.dy), (0.28, 2.56 + self.dy)], 0.07, MOUTH)
+
+    def scarf(self):
+        """Red neckerchief: a band round the body under the mouth, knotted in front with two little ends."""
+        m, dy = self.m, self.dy
+        y = 2.2 + dy
+        m.E((2.28, 0.3, 2.22), (0, y, 0), RIBBON, m="Fabric")
+        kz = self.front(0.32, 2.2) - 0.12
+        m.E((0.32, 0.28, 0.26), (0.32, y - 0.02, kz), "#a8151e", m="Fabric")
+        for sd, ang in ((-1, 20), (1, -25)):
+            m.E((0.24, 0.46, 0.14), (0.32 + sd * 0.14, y - 0.27, kz - 0.02), RIBBON, (8, 0, ang), m="Fabric")
+
+    def boater(self, mega=False):
+        """Straw boater: flat brim, flat-topped crown, ribbon band with two tails at the back."""
+        m = self.m
+        y = 4.25 + self.dy
+        band = GOLDM if mega else RIBBON
+        m.C(0.12, 2.75, (0, y + 0.02, 0), STRAW2)
+        m.C(0.1, 2.68, (0, y + 0.1, 0), STRAW)
+        m.C(0.62, 1.5, (0, y + 0.45, 0), STRAW)
+        m.C(0.08, 1.46, (0, y + 0.77, 0), STRAW2)                                       # flat top rim
+        m.C(0.24, 1.54, (0, y + 0.28, 0), band, m="Metal" if mega else "Fabric")
+        tail_len = 1.2 if mega else 0.6
+        for sd in (-1, 1):
+            p0 = (sd * 0.18, y + 0.28, 0.76)
+            p1 = (sd * 0.34, y + 0.28 - tail_len * 0.55, 0.76 + tail_len * 0.8)
+            m.seg(p0, p1, 0.2, RIBBON, kind="E", m="Fabric")
+        if mega:
+            self.flower((0.62, y + 0.4, -0.5), glow=True, s=1.1)
+            self.flower((-0.55, y + 0.38, -0.55), glow=True, s=0.85)
 
 
-# ------------------------------------------------------------------ Mega pieces
-def charro_jacket(m):
-    m.E((2.28, 1.34, 2.16), (0, 2.02, 0.04), "#1b1b24", paint=False)
-    m.E((0.66, 0.8, 0.34), (0, 1.94, -0.97), WHITE)                                       # shirt front
-    for sd in (-1, 1):
-        for k in range(3):
-            y = 1.62 + k * 0.32
-            x = sd * (0.5 + k * 0.03)
-            z = Model.front((0, 2.02, 0.04), (2.28, 1.34, 2.16), x, y)
-            m.E(0.14, (x, y, z), "#e8eef5", m="Metal")
-        m.E((0.5, 0.14, 0.4), (sd * 1.0, 2.62, -0.3), "#ffc93a", (0, 0, -sd * 30))         # gold shoulder trim
+# ------------------------------------------------------------------ pot (stage 1)
+def pot(m):
+    m.C(0.12, 2.32, (0, 0.06, 0), POT2)                                                  # foot ring
+    m.C(0.55, 2.2, (0, 0.3, 0), POT)
+    m.C(0.5, 2.45, (0, 0.78, 0), POT)
+    m.C(0.36, 2.86, (0, 1.17, 0), RIM)
+    m.C(0.1, 2.55, (0, 1.33, 0), SOIL)
+    # painted Amalfi lemons with leaves round the pot belly
+    for i in range(6):
+        a = i * 60 + 30
+        radial(m, "E", (0.1, 0.26, 0.38), a, 1.215, 0.76, LEMON)
+        radial(m, "E", (0.08, 0.12, 0.22), a + 9, 1.2, 0.95, LEAF)
+    for x, z in ((0.95, -0.55), (-1.05, -0.3), (0.3, -1.1)):
+        m.E((0.24, 0.14, 0.2), (x, 1.4, z), "#9aa0aa")
 
 
-def bow_tie(m):
-    y = 2.18
-    z = Model.front(BODY_C, BODY_R, 0, y) - 0.12
-    for sd in (-1, 1):
-        m.E((0.55, 0.4, 0.22), (sd * 0.3, y, z), "#d62828", (0, 0, sd * 12))
-    m.E((0.2, 0.22, 0.2), (0, y, z - 0.05), "#a01818")
+# ------------------------------------------------------------------ gondola (Mega)
+def gondola(m):
+    """Little gondola the cactus stands in: lacquered hull, gold trim, deck, prow comb, stern curl, seat, lantern."""
+    m.E((4.5, 1.1, 1.75), (0, 0.55, 0), HULL)
+    m.E((3.86, 0.13, 1.5), (0, 0.86, 0), GOLDM, m="Metal")                                 # gold rim trim
+    m.E((3.7, 0.12, 1.3), (0, 0.98, 0), "#5b3a22", m="Wood")                               # deck
+    m.C(0.12, 1.6, (0, 1.06, 0), SOIL)                                                   # soil patch
+    for x in (-1.35, 1.35):
+        m.E((0.5, 0.14, 1.38), (x, 0.66, 0), HULL2)                                      # side panels
+    # prow (+X): a curving neck topped by the silver comb
+    pts = [(1.9, 0.7, 0), (2.35, 1.15, 0), (2.5, 1.7, 0)]
+    for a, b in zip(pts, pts[1:]):
+        m.seg(a, b, 0.34, HULL, kind="E")
+    f = Frame(m, (2.55, 2.05, 0))
+    f.B((0.14, 0.75, 0.42), (0, 0, 0), "#dfe4ee", m="Metal")
+    for k in range(4):
+        f.B((0.32, 0.08, 0.3), (0.2, 0.32 - k * 0.2, 0), "#dfe4ee", m="Metal")
+    f.E((0.3, 0.3, 0.3), (-0.02, 0.45, 0), "#dfe4ee", m="Metal")
+    # stern (-X): a smaller curl
+    m.seg((-1.95, 0.72, 0), (-2.3, 1.15, 0), 0.32, HULL, kind="E")
+    m.E((0.3, 0.3, 0.3), (-2.32, 1.3, 0), GOLDM, m="Metal")
+    # red velvet seat and a glowing lantern on a gold post
+    m.B((0.75, 0.3, 0.95), (-1.25, 1.15, 0), VELVET, m="Fabric")
+    m.B((0.79, 0.06, 0.99), (-1.25, 1.31, 0), GOLDM)
+    m.C(0.9, 0.08, (1.55, 1.45, 0.35), GOLDM, axis="y", m="Metal")
+    m.E((0.3, 0.38, 0.3), (1.55, 2.0, 0.35), "#ffcf5a", m="Neon")
+    m.C(0.08, 0.36, (1.55, 2.2, 0.35), GOLDM, axis="y", m="Metal")
 
 
-def guitar(m):
-    g = Model()
-    _guitar(g)
-    merge(m, g, (0.32, 1.45, -1.55), (-8, 0, 65), k=0.86)
+def striped_shirt(cac):
+    """Red-and-white gondolier shirt over the lower body."""
+    m, dy = cac.m, cac.dy
+    sc, sr = (0, 1.95 + dy, 0), (2.28, 1.8, 2.2)
+    m.E(sr, sc, WHITE, m="Fabric")
+    m.stripes(sc, sr, [1.38 + dy, 1.72 + dy, 2.06 + dy, 2.4 + dy], RIBBON, thickness=0.2, paint=False)
 
 
-def _guitar(m):
-    f = Frame(m, (0, 0, 0))
-    wood, wood2, dark = "#e7ad62", "#a8692e", "#4e2e18"
-    f.E((1.28, 1.16, 0.32), (0, 0, 0), wood)
-    f.E((0.98, 0.9, 0.32), (0, 0.8, 0), wood)
-    f.E((1.34, 1.22, 0.26), (0, 0, 0.05), wood2)                                           # darker sides
-    f.C(0.04, 0.48, (0, 0.6, -0.15), "#ffc93a", axis="z")                                  # rosette
-    f.C(0.05, 0.36, (0, 0.6, -0.16), "#1a0f08", axis="z")                                  # sound hole
-    f.B((0.46, 0.1, 0.07), (0, -0.22, -0.17), dark)                                         # bridge
-    f.B((0.2, 1.35, 0.12), (0, 1.85, -0.08), dark)                                          # neck
-    f.B((0.3, 0.42, 0.12), (0, 2.7, -0.06), wood2)                                          # headstock
-    for sx in (-1, 1):
-        for k in (0, 1):
-            f.E((0.12, 0.1, 0.1), (sx * 0.2, 2.6 + k * 0.18, -0.06), "#e8eef5", m="Metal")
-    for k in (-1, 0, 1):
-        f.B((0.025, 2.5, 0.025), (k * 0.06, 1.05, -0.17 if abs(k) else -0.175), "#f2f2f2")
+def sleeves(cac):
+    """Short striped sleeves where the arms leave the body."""
+    m, dy = cac.m, cac.dy
+    for (sx, sy), ex in (((0.8, 2.05), 1.6), ((-0.8, 1.85), -1.5)):
+        sh = (sx * 0.95, sy + dy, 0.0)
+        d = _norm((ex - sh[0], 0.0, 0.0))
+        e = [sh[i] + d[i] * 0.42 for i in range(3)]
+        m.seg(sh, e, 0.74, WHITE, m="Fabric")
+        e2 = [sh[i] + d[i] * 0.47 for i in range(3)]
+        m.seg(e, e2, 0.76, RIBBON, m="Fabric")
+
+
+def oar(cac, hand):
+    m = cac.m
+    top = (hand[0] + 0.05, hand[1] + 1.25, hand[2] + 0.1)
+    low = (hand[0] - 0.5, 0.92, hand[2] - 0.3)
+    m.seg(top, low, 0.14, "#b8834a", m="Wood")
+    d = _norm([low[i] - top[i] for i in range(3)])
+    bc = [low[i] + d[i] * 0.4 for i in range(3)]
+    m.add("B", (0.95, 0.42, 0.08), bc, "#c9925a", euler(d, (0, 0, 1)), m="Wood")          # blade
+    m.E(0.2, top, GOLDM, m="Metal")
 
 
 def build(stage=1):
     m = Model()
-    mega = stage == 2
-    pot(m, mega)
-    cactus(m, mega)
-    arms(m, mega)
-    face(m, mega)
-    sombrero(m, mega)
-    if mega:
-        charro_jacket(m)
-        bow_tie(m)
-        guitar(m)
-        m.fx.append("sparkle")
+    if stage != 2:
+        pot(m)
+        cac = Cactus(m, 0.0)
+        cac.body()
+        tips = cac.arms()
+        cac.flower((tips[0][0], tips[0][1] + 0.33, tips[0][2]))
+        cac.face()
+        cac.scarf()
+        cac.boater()
+        return m
+
+    # ---------------------------------------------------------------- Mega: Gondoliere Spikolini
+    gondola(m)
+    cac = Cactus(m, 0.0, mega=True)
+    cac.body()
+    striped_shirt(cac)
+    tips = cac.arms()
+    sleeves(cac)
+    cac.flower((tips[0][0], tips[0][1] + 0.33, tips[0][2]), glow=True)
+    oar(cac, tips[1])
+    cac.face()
+    cac.scarf()
+    cac.boater(mega=True)
+    m.fx.append("sparkle")
     return m

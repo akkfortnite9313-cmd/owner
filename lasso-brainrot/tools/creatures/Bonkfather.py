@@ -114,7 +114,7 @@ class Xf:
 # ------------------------------------------------------------------ palette
 K, K2 = "#202028", "#2c2c36"
 SILVER, SILVER2 = "#d3d6df", "#aeb3c0"
-LAPEL, HAT, HAT2 = "#4a4a5c", "#30303b", "#1d1d25"
+LAPEL, HAT, HAT2 = "#3c3c4c", "#30303b", "#1d1d25"
 RED, RED2, ROSE, ROSE2 = "#c1121f", "#8e0c18", "#e0213a", "#a50f28"
 GOLDC, LEAF = "#f2c230", "#3f9d48"
 VELVET, VELVET2 = "#9b1020", "#7a0b18"
@@ -150,7 +150,7 @@ def body_and_face(m, b, mega):
     ey = cy + 0.8
     for sd in (-1, 1):
         x = sd * 0.72
-        m.eye(x, ey, b.fz(x, ey) + 0.1, 0.85, iris="#6b3a1e", look=(0, 0.55), blink=K)
+        m.eye(x, ey, b.fz(x, ey) + 0.1, 0.85, iris="#6b3a1e", look=(0, 0.3), blink=K)
     gy, w = cy + 0.5, 0.95
     zl = b.fz(0.72, gy) - 0.17
     for sd in (-1, 1):
@@ -163,7 +163,7 @@ def body_and_face(m, b, mega):
     m.B((0.62, 0.09, 0.09), (0, gy + 0.14, b.fz(0, gy + 0.14) - 0.05), GOLDC, m="Metal")
     # bushy silver brows (inner ends down = stern)
     for sd in (-1, 1):
-        b.on(m, "E", (0.8, 0.22, 0.26), sd * 0.7, cy + 1.36, "#a4aab8", spin=-sd * 26, lift=0.0)
+        b.on(m, "E", (0.88, 0.24, 0.3), sd * 0.66, cy + 1.2, "#c3c8d4", spin=-sd * 22, lift=0.2)
 
     # curled silver mustache
     my = cy + 0.15
@@ -186,21 +186,23 @@ def body_and_face(m, b, mega):
 
 def suit(m, b, mega):
     cy = b.cy
-    # white shirt front + collar wings
-    decal(m, "E", (1.36, 0.7, 1.78), b.BC, BR, fdir(b.BC, BR, 0, cy - 1.05), "#f6f6f6", sink=0.25)
+    # white shirt front between the lapels (a soft oval hugging the chest)
+    ty = cy - 0.36
+    top = (0, ty, b.fz(0, ty) + 0.02)
+    b.on(m, "E", (0.95, 0.4, 1.35), 0, cy - 0.92, "#f7f7f7", lift=-0.08)
+    # satin lapels along the V
     for sd in (-1, 1):
-        b.on(m, "E", (0.38, 0.12, 0.24), sd * 0.2, cy - 0.33, WHITE, spin=sd * 35, lift=0.1)
-    # satin lapels (long strip + peak)
+        b.on(m, "E", (0.3, 0.18, 1.3), sd * 0.45, cy - 0.9, LAPEL, spin=sd * 20, lift=0.03, m="Foil")
+    # little gold shirt studs
+    for yy in (cy - 0.78, cy - 1.06):
+        b.on(m, "E", (0.12, 0.1, 0.12), 0, yy, GOLDC, lift=0.11, m="Metal")
+    # red bow tie (gold in Mega)
+    bt = GOLDC if mega else RED
+    bz = top[2] - 0.08
+    m.E((0.2, 0.2, 0.16), (0, ty - 0.02, bz - 0.04), RED2 if not mega else "#d9a21a",
+        m="Metal" if mega else "Fabric")
     for sd in (-1, 1):
-        b.on(m, "E", (0.46, 0.16, 1.4), sd * 0.5, cy - 1.0, LAPEL, spin=sd * 18, lift=0.03)
-        b.on(m, "E", (0.36, 0.16, 0.5), sd * 0.74, cy - 0.45, LAPEL, spin=sd * 42, lift=0.04)
-    # red striped tie with a gold clip
-    b.on(m, "E", (0.3, 0.24, 0.26), 0, cy - 0.42, RED, lift=0.12)
-    b.on(m, "B", (0.28, 0.1, 0.82), 0, cy - 0.92, RED, lift=0.1)
-    b.on(m, "B", (0.25, 0.1, 0.25), 0, cy - 1.34, RED, spin=45, lift=0.1)
-    for yy in (cy - 0.72, cy - 1.12):
-        b.on(m, "B", (0.3, 0.1, 0.06), 0, yy, RED2, spin=28, lift=0.12)
-    b.on(m, "B", (0.44, 0.1, 0.07), 0, cy - 0.95, GOLDC, lift=0.15, m="Metal")
+        m.E((0.44, 0.32, 0.15), (sd * 0.25, ty - 0.02, bz), bt, (0, 0, sd * 14), m="Metal" if mega else "Fabric")
     # pocket square (wearer's right) + gold watch chain
     b.on(m, "B", (0.55, 0.1, 0.07), 0.98, cy - 0.78, "#121218", lift=0.02)
     for k in (-1, 1):
@@ -217,27 +219,27 @@ def suit(m, b, mega):
         a = math.radians(90 + k * 120)
         m.E((0.22, 0.2, 0.16), (rc[0] + math.cos(a) * 0.13, rc[1] + math.sin(a) * 0.13, rc[2] + 0.04), ROSE2)
     for sd in (-1, 1):
-        b.on(m, "E", (0.34, 0.08, 0.15), -0.82 + sd * 0.2, cy - 0.68, LEAF, spin=sd * 35, lift=0.08)
+        b.on(m, "E", (0.34, 0.1, 0.15), -0.82 + sd * 0.17, cy - 0.66, LEAF, spin=sd * 35, lift=0.07)
 
 
 def fedora(m, b, mega):
-    h = Xf(m, (0, b.cy + 1.5, 0), (-4, 0, -7))
-    h.C(0.12, 3.3, (0, 0, 0), HAT)
-    h.C(0.07, 3.38, (0, -0.02, 0), HAT2)
-    h.C(0.95, 2.22, (0, 0.475, 0), HAT)
-    for sd in (-1, 1):  # two soft lobes = the fedora's centre crease
-        h.E((1.3, 0.6, 2.12), (sd * 0.4, 0.95, 0.02), HAT, (0, 0, sd * 5))
-    h.E((0.5, 0.42, 1.8), (0, 0.98, 0.05), HAT2)
+    h = Xf(m, (0, b.cy + 1.52, 0.12), (-4, 0, -7))
+    h.C(0.1, 3.0, (0, 0, 0), HAT)                                   # brim
+    h.C(0.06, 3.06, (0, -0.03, 0), HAT2)
+    h.E((1.5, 0.1, 0.8), (0, -0.04, -1.12), HAT, (10, 0, 0))         # snap-brim dipping at the front
+    h.C(0.55, 2.1, (0, 0.3, 0), HAT)                                 # crown
+    h.E((2.1, 0.78, 1.95), (0, 0.58, 0.02), HAT)                     # rounded crown top
+    h.E((0.36, 0.22, 1.5), (0, 0.93, 0.1), HAT2)                     # centre crease
     band = GOLDC if mega else RED
-    h.C(0.3, 2.27, (0, 0.2, 0), band, m="Metal" if mega else "Fabric")
-    h.E((0.14, 0.26, 0.32), (1.14, 0.2, -0.12), band, m="Metal" if mega else "Fabric")
+    h.C(0.26, 2.15, (0, 0.18, 0), band, m="Metal" if mega else "Fabric")
+    h.E((0.14, 0.24, 0.36), (1.07, 0.18, -0.14), band, m="Metal" if mega else "Fabric")
     if mega:  # big red plume
-        h.seg((1.08, 0.25, 0.25), (1.6, 1.45, 0.7), 0.06, "#e8e8ee")
-        h.seg((1.12, 0.45, 0.32), (1.55, 1.5, 0.68), 0.34, ROSE, kind="E")
-        h.seg((1.35, 1.1, 0.55), (1.72, 1.7, 0.85), 0.2, ROSE2, kind="E")
+        h.seg((1.0, 0.25, 0.25), (1.55, 1.45, 0.7), 0.06, "#e8e8ee")
+        h.seg((1.05, 0.45, 0.32), (1.5, 1.5, 0.68), 0.34, ROSE, kind="E")
+        h.seg((1.3, 1.1, 0.55), (1.68, 1.7, 0.85), 0.2, ROSE2, kind="E")
     else:
-        h.seg((1.1, 0.25, 0.22), (1.42, 0.98, 0.45), 0.06, "#e8e8ee")
-        h.seg((1.13, 0.38, 0.25), (1.4, 1.0, 0.44), 0.22, RED2, kind="E")
+        h.seg((1.03, 0.25, 0.22), (1.36, 0.98, 0.45), 0.06, "#e8e8ee")
+        h.seg((1.06, 0.38, 0.25), (1.34, 1.0, 0.44), 0.22, RED2, kind="E")
 
 
 def glove_arm(m, b, shoulder, wrist, hand, thumb, ring=False):
@@ -273,20 +275,23 @@ def throne(m):
     m.B((5.2, 0.3, 4.4), (0, 0.15, 0.35), gold, m=gm)                         # golden stand
     m.B((4.8, 0.1, 4.0), (0, 0.33, 0.35), VELVET2, m="Fabric")               # velvet top
     m.E((4.1, 0.75, 3.6), (0, 0.66, 0.55), VELVET, m="Fabric")               # seat cushion
-    m.B((4.5, 5.5, 0.5), (0, 3.0, 2.4), gold, m=gm)                          # backrest frame
-    m.B((3.7, 4.5, 0.14), (0, 3.05, 2.12), VELVET, m="Fabric")               # tufted velvet panel
-    for x in (-1.0, 1.0):
-        m.E(0.2, (x, 4.6, 2.05), gold, m=gm)
-    m.E((2.9, 1.35, 0.45), (0, 5.75, 2.4), gold, m=gm)                       # crest
-    m.E((0.6, 0.72, 0.3), (0, 5.82, 2.16), "#ff2448", m="Neon")              # ruby
-    m.B((3.5, 4.3, 0.12), (0, 3.0, 2.66), VELVET, m="Fabric")                # velvet back inset
+    # arched backrest: gold frame, tufted velvet front, velvet back with a gold crest
+    m.B((4.5, 4.3, 0.5), (0, 2.45, 2.4), gold, m=gm)
+    m.E((4.5, 2.7, 0.56), (0, 4.6, 2.4), gold, m=gm)
+    m.B((3.7, 3.5, 0.14), (0, 2.6, 2.12), VELVET, m="Fabric")
+    m.E((3.7, 2.1, 0.22), (0, 4.35, 2.12), VELVET, m="Fabric")
+    m.B((3.6, 3.4, 0.12), (0, 2.6, 2.66), VELVET2, m="Fabric")
+    m.E((3.6, 2.0, 0.2), (0, 4.35, 2.66), VELVET2, m="Fabric")
+    m.C(0.1, 1.1, (0, 3.6, 2.74), gold, axis="z", m=gm)                    # crest on the back
+    m.E((0.42, 0.5, 0.12), (0, 3.6, 2.8), "#ff2448", m="Neon")
+    m.E((0.7, 0.82, 0.3), (0, 5.55, 2.2), "#ff2448", m="Neon")              # ruby on top of the arch
+    m.C(0.12, 1.0, (0, 5.55, 2.32), gold, axis="z", m=gm)
     # money bag on the stand
     m.E((0.85, 0.85, 0.8), (-1.62, 0.78, -1.35), "#cdb47a", m="Fabric")
     m.C(0.14, 0.42, (-1.62, 1.2, -1.35), GOLDC, axis="y", m="Metal")
     m.E((0.42, 0.3, 0.42), (-1.62, 1.38, -1.35), "#cdb47a", m="Fabric")
-    m.C(0.08, 0.38, (-1.62, 0.8, -1.76), GOLDC, axis="z", m="Metal")
     for sd in (-1, 1):
-        m.E(0.6, (sd * 2.25, 5.85, 2.4), gold, m=gm)                         # corner finials
+        m.E(0.55, (sd * 2.25, 4.75, 2.4), gold, m=gm)                        # corner finials
         x = sd * 2.25
         m.B((0.66, 0.45, 3.5), (x, 1.85, 0.55), gold, m=gm)                  # armrest
         m.E((0.6, 0.26, 3.1), (x, 2.12, 0.6), VELVET, m="Fabric")            # armrest pad
@@ -313,12 +318,13 @@ def kitten(m, base):
     x, y, z = base
     fur, pink = "#fbfbff", "#ffb3c7"
     m.E((0.62, 0.56, 0.78), (x, y + 0.27, z + 0.05), fur)
-    m.E((0.64, 0.56, 0.56), (x, y + 0.7, z - 0.25), fur)
+    m.E((0.66, 0.58, 0.58), (x, y + 0.7, z - 0.25), fur)
     for sd in (-1, 1):
-        m.W((0.14, 0.24, 0.16), (x + sd * 0.18, y + 0.99, z - 0.24), fur, (0, 180, -sd * 12))
-        m.E(0.1, (x + sd * 0.13, y + 0.74, z - 0.52), BLACK)
+        m.W((0.18, 0.3, 0.2), (x + sd * 0.2, y + 1.02, z - 0.24), fur, (0, 180, -sd * 14))
+        m.W((0.06, 0.18, 0.1), (x + sd * 0.2, y + 0.99, z - 0.35), pink, (0, 180, -sd * 14))
+        m.E((0.1, 0.13, 0.06), (x + sd * 0.13, y + 0.74, z - 0.53), BLACK)
         m.E(0.15, (x + sd * 0.12, y + 0.08, z - 0.3), fur)
-    m.E((0.08, 0.06, 0.05), (x, y + 0.66, z - 0.53), pink)
+    m.E((0.08, 0.06, 0.05), (x, y + 0.65, z - 0.54), pink)
     m.seg((x, y + 0.25, z + 0.42), (x + 0.12, y + 0.6, z + 0.62), 0.13, fur, kind="E")
     m.seg((x + 0.12, y + 0.6, z + 0.62), (x + 0.05, y + 0.85, z + 0.55), 0.12, fur, kind="E")
 

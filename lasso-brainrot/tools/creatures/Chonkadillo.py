@@ -1,11 +1,12 @@
 """Chonkadillo - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a round chonky armadillo: a big banded dome shell with raised scutes and a rim, a soft belly
-bulging underneath, a segmented tail, a big face with upright pink ears, puffy cheeks, a long snout with a
-pink nose and freckles, a buck-tooth smile, stubby clawed feet and a striped propeller beanie.
-Mega: Tank-dillo - gold-plated shell bands with gold rivets and a glowing emblem, two tank treads with gold
-wheel hubs and headlights instead of legs, a turret with a cannon, the propeller spinning on the hatch and a
-radio antenna with a pennant, and a green tanker helmet with brass goggles.
+Stage 1: a round, chonky periwinkle armadillo - a born digger on the job: banded dome shell with soft
+scute bumps and a rim, a cream belly, segmented tail, big pink-lined ears poking out under a yellow
+construction hard hat (orange safety band, headlamp), puffy cheeks, freckled snout with a pink nose, a
+buck-tooth smile, stubby clawed feet and a little shovel strapped to the side of the shell.
+Mega: Dozer-dillo - gold-plated bands with gold rivets and glowing hazard emblems, tank treads with gold
+hubs and headlights instead of legs, a yellow bulldozer blade with hazard stripes and push arms, a chrome
+exhaust stack puffing smoke on the back, and a gold hard hat with a glowing orange beacon.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -130,9 +131,10 @@ ID = "Chonkadillo"
 
 
 # ------------------------------------------------------------------ palette
-SHELL, BAND, SCUTE = "#9c7a5b", "#7a5c42", "#b8957a"
-FACE, BELLY, PINKC = "#e9c49c", "#f6dcbc", "#ffb7c5"
-NOSE, CLAW = "#ff8fab", "#4a3426"
+SHELL, BAND, SCUTE = "#8a97cf", "#6872a8", "#c9d1f2"
+FACE, BELLY, PINKC = "#f6d2b8", "#fde9d8", "#ff9fba"
+NOSE, CLAW = "#ff7fa3", "#5a4250"
+HAT, HAT2 = "#ffcc3a", "#f0a91a"
 GOLDC, GOLD2, STEEL, STEEL2 = "#ffc933", "#e0a419", "#5d6470", "#3c424c"
 
 SHELL_C, SHELL_R = (0, 2.1, 0.35), (3.5, 3.0, 3.7)
@@ -168,22 +170,20 @@ def shell(m, mega=False):
                 p, _ = surf(SHELL_C, SHELL_R, d)
                 m.E(0.2, p, GOLD2, m="Metal")
             else:
-                decal(m, "C", (0.1, 0.34, 0.34), SHELL_C, SHELL_R, d, SCUTE, sink=0.0, paint=True)
+                decal(m, "E", (0.36, 0.12, 0.3), SHELL_C, SHELL_R, d, SCUTE, sink=0.0, paint=True)
     # segmented tail
     for i, (y, z, d) in enumerate(((1.25, 2.2, 0.62), (1.0, 2.5, 0.52), (0.8, 2.76, 0.42), (0.62, 2.98, 0.32))):
         col = (GOLDC if i == 3 else BAND) if mega else (SHELL if i % 2 == 0 else BAND)
-        m.E((d, d, d * 1.15), (0, y, z), col, m="Metal" if mega and i == 3 else "SmoothPlastic", paint=not mega)
+        m.E((d, d, d * 1.15), (0, y, z), col, m="Metal" if mega and i == 3 else "SmoothPlastic",
+            paint=not (mega and i == 3))
 
 
 def head(m, mega=False):
     m.E(HEAD_R, HEAD_C, FACE, paint=True)
-    # armoured head shield on the forehead
-    decal(m, "E", (1.15, 0.22, 0.95), HEAD_C, HEAD_R, (0, 1, -0.55), GOLDC if mega else SHELL, sink=0.06,
-          m="Metal" if mega else "SmoothPlastic", paint=not mega)
     # big upright ears
     for sd in (-1, 1):
-        m.E((0.56, 0.95, 0.26), (sd * 0.82, 2.78, -1.55), FACE, (0, sd * 10, -sd * 20), paint=True)
-        m.E((0.32, 0.62, 0.12), (sd * 0.84, 2.78, -1.68), PINKC, (0, sd * 10, -sd * 20))
+        m.E((0.56, 0.95, 0.26), (sd * 1.02, 2.55, -1.5), FACE, (0, sd * 10, -sd * 52), paint=True)
+        m.E((0.32, 0.62, 0.12), (sd * 1.04, 2.55, -1.63), PINKC, (0, sd * 10, -sd * 52))
     # puffy cheeks, snout, pink nose
     for sd in (-1, 1):
         m.E((0.72, 0.6, 0.5), (sd * 0.62, 1.38, -2.25), FACE, paint=True)
@@ -213,23 +213,39 @@ def legs(m):
                 m.E((0.14, 0.12, 0.24), (x + t * 0.22, 0.17, z - 0.47 + abs(t) * 0.06), CLAW)
 
 
-def beanie(m, x, y, z, w):
-    """Striped propeller beanie with a little visor."""
-    m.E((w * 1.06, w * 0.72, w * 1.06), (x, y, z), "#3c78ff")
-    for col, dy in (("#ff4d4d", 0.06), ("#ffd23f", 0.2)):
-        k = math.sqrt(max(0.02, 1 - (dy / 0.36) ** 2))
-        m.E((w * 1.06 * k + 0.06, w * 0.12, w * 1.06 * k + 0.06), (x, y + w * dy, z), col)
-    m.C(0.12, w * 1.12, (x, y - w * 0.1, z), "#ffd23f")
-    m.E((w * 0.55, 0.1, w * 0.38), (x, y - w * 0.06, z - w * 0.52), "#ffd23f", (-14, 0, 0))
-    m.C(w * 0.32, 0.14, (x, y + w * 0.47, z), "#9aa0aa", m="Metal")
-    for yaw, col in ((25, "#ff4d4d"), (115, "#3cc8ff")):
-        m.B((w * 1.5, 0.07, w * 0.27), (x, y + w * 0.64, z), col, (0, yaw, 6))
-    m.E(0.22, (x, y + w * 0.68, z), "#ffd23f")
+def hard_hat(m, x, y, z, w, mega=False):
+    """Construction hard hat with a top ridge, a brim and a headlamp (Mega: gold with a hazard beacon)."""
+    main, dark = (GOLDC, GOLD2) if mega else (HAT, HAT2)
+    mat = "Metal" if mega else "SmoothPlastic"
+    dc, dr = (x, y, z), (w * 1.08, w * 0.74, w * 1.1)
+    m.E(dr, dc, main, m=mat)
+    m.E((w * 0.24, w * 0.78, w * 1.16), (x, y + 0.01, z), dark, m=mat)                       # ridge
+    m.E((w * 1.3, 0.12, w * 1.36), (x, y - w * 0.12, z - w * 0.1), main, m=mat)               # brim
+    m.C(0.05 + w * 0.1, w * 1.1, (x, y - w * 0.05, z), "#ff7a1a", axis="y")                  # orange safety band
+    ly = y + w * 0.12
+    lz = Model.front(dc, dr, x, ly) - 0.02
+    m.C(0.2, 0.42, (x, ly, lz), "#c9ced8", axis="z", m="Metal")                              # headlamp
+    m.C(0.06, 0.3, (x, ly, lz - 0.11), "#fff6b0", axis="z", m="Neon")
+    if mega:                                                                                   # spinning beacon
+        m.C(0.16, 0.44, (x, y + w * 0.38, z + 0.05), "#3c424c", axis="y")
+        m.E((0.4, 0.42, 0.4), (x, y + w * 0.5, z + 0.05), "#ff8a1a", m="Neon")
+
+
+def shovel(m):
+    """Little shovel strapped along the side of the shell (an armadillo is a born digger)."""
+    a, b = (1.68, 1.72, -0.5), (1.66, 2.62, 1.05)
+    m.seg(a, b, 0.14, "#b5793e", m="Wood")
+    ax = _norm([b[i] - a[i] for i in range(3)])
+    m.add("C", (0.42, 0.13, 0.13), [b[i] + ax[i] * 0.04 for i in range(3)], "#7a4422",
+          euler((0, -ax[2], ax[1]), (1, 0, 0)))                                                  # T-grip
+    m.add("E", (0.7, 0.1, 0.52), [a[i] - ax[i] * 0.3 for i in range(3)], "#c3cad6", euler(ax, (1, 0, 0)))
+    m.add("C", (0.08, 0.2, 0.2), (1.72, 2.17, 0.27), "#7a4422", euler((1, 0, 0), (0, 1, 0)))   # strap rivet
 
 
 # ------------------------------------------------------------------ Mega pieces
 def treads(m):
     """Two tank tracks instead of legs: rounded track belts, gold wheel hubs, glowing headlights."""
+    m.B((2.2, 0.36, 2.3), (0, 0.72, 0.3), STEEL)                                               # chassis / axles
     for sd in (-1, 1):
         x = sd * 1.25
         m.B((0.8, 0.84, 2.7), (x, 0.42, 0.3), STEEL2)
@@ -243,41 +259,34 @@ def treads(m):
         m.E((0.32, 0.26, 0.12), (x, 0.52, -1.48), "#fff3a0", m="Neon")
 
 
-def turret(m):
-    top = SHELL_C[1] + SHELL_R[1] / 2
-    m.C(0.5, 1.5, (0, top + 0.08, 0.45), STEEL, axis="y", m="Metal")
-    m.C(0.14, 1.62, (0, top + 0.36, 0.45), GOLDC, axis="y", m="Metal")
-    m.E((1.1, 0.5, 1.1), (0, top + 0.42, 0.45), STEEL, m="Metal")
-    # cannon pointing forward over the head
-    a, b = (0, top + 0.3, -0.1), (0, top + 0.62, -1.75)
-    m.seg(a, b, 0.32, STEEL2, m="Metal")
-    ax = _norm([b[i] - a[i] for i in range(3)])
-    m.add("C", (0.3, 0.44, 0.44), [b[i] - ax[i] * 0.1 for i in range(3)], GOLDC, euler(ax, (0, 1, 0)), m="Metal")
-    # propeller hatch on top (the beanie's propeller moved up here)
-    m.C(0.3, 0.14, (0, top + 0.8, 0.45), "#9aa0aa", m="Metal")
-    for yaw, col in ((25, "#ff4d4d"), (115, "#3cc8ff")):
-        m.B((1.9, 0.08, 0.32), (0, top + 0.96, 0.45), col, (0, yaw, 6))
-    m.E(0.26, (0, top + 1.0, 0.45), "#ffd23f")
-    # radio antenna with a pennant
-    m.C(1.2, 0.06, (0.5, top + 0.9, 0.9), STEEL2, axis="y")
-    m.W((0.04, 0.32, 0.5), (0.5, top + 1.3, 0.64), "#ff4d4d")
+def exhaust(m):
+    """Chrome exhaust stack on the back of the shell puffing smoke rings."""
+    x, z = 0.75, 1.25
+    y0 = SHELL_C[1] + SHELL_R[1] / 2 * math.sqrt(max(0, 1 - (x / (SHELL_R[0] / 2)) ** 2 - ((z - SHELL_C[2]) / (SHELL_R[2] / 2)) ** 2))
+    m.C(0.3, 0.62, (x, y0, z), STEEL2, axis="y", m="Metal")
+    m.C(1.0, 0.36, (x, y0 + 0.6, z), "#c9ced8", axis="y", m="Metal")
+    m.C(0.14, 0.46, (x, y0 + 1.1, z), GOLDC, axis="y", m="Metal")
+    for k, (dy, d) in enumerate(((1.45, 0.5), (1.85, 0.64), (2.3, 0.8))):
+        m.E(d, (x + k * 0.12, y0 + dy, z + k * 0.18), "#d9dde6", tr=0.25 + k * 0.12)
 
 
-def tanker_helmet(m):
-    hc, hr = (0, 2.2, -1.7), (2.24, 1.6, 1.74)
-    m.E(hr, hc, "#5f7d3a")
-    m.E((2.3, 0.2, 1.8), (0, 2.25, -1.7), "#465d2a", (-8, 0, 0))
+def dozer_blade(m):
+    """Bulldozer blade in front of the treads with hazard stripes and push arms."""
+    zb = -2.05
+    m.B((3.4, 1.0, 0.2), (0, 0.62, zb), "#ffc933", (-12, 0, 0))
+    m.B((3.46, 0.14, 0.3), (0, 0.1, zb - 0.1), STEEL, m="Metal")
+    m.B((3.46, 0.12, 0.28), (0, 1.12, zb + 0.1), GOLD2, m="Metal")
+    for x in (-1.2, -0.4, 0.4, 1.2):
+        m.B((0.16, 0.7, 0.05), (x, 0.62, zb - 0.12), "#23232b", (-12, 0, 35))
     for sd in (-1, 1):
-        f = Frame(m, (sd * 0.5, 2.62, Model.front(hc, hr, sd * 0.5, 2.62) - 0.02), (-30, -sd * 12, 0))
-        f.C(0.18, 0.52, (0, 0, 0), GOLDC, axis="z", m="Metal")
-        f.C(0.08, 0.4, (0, 0, -0.07), "#8fd7ff", axis="z", m="Glass", tr=0.2)
+        m.seg((sd * 1.25, 0.55, zb + 0.15), (sd * 1.25, 0.5, -1.0), 0.24, STEEL2, m="Metal")
 
 
 def emblem(m):
     for sd in (-1, 1):
         d = (sd * 1.0, 0.25, -0.1)
         decal(m, "C", (0.08, 0.8, 0.8), SHELL_C, SHELL_R, d, GOLDC, sink=-0.06, m="Metal")
-        decal(m, "C", (0.08, 0.5, 0.5), SHELL_C, SHELL_R, d, "#ff3d6e", sink=-0.1, m="Neon")
+        decal(m, "C", (0.08, 0.5, 0.5), SHELL_C, SHELL_R, d, "#ff8a1a", sink=-0.1, m="Neon")
 
 
 def grow(m, k):
@@ -294,16 +303,17 @@ def build(stage=1):
         shell(m)
         head(m)
         legs(m)
-        beanie(m, 0, 2.66, -1.68, 1.35)
+        shovel(m)
+        hard_hat(m, 0, 2.72, -1.68, 1.4)
         grow(m, 1.08)
         return m
 
-    # ---------------------------------------------------------------- Mega: Tank-dillo
+    # ---------------------------------------------------------------- Mega: Dozer-dillo
     shell(m, mega=True)
     head(m, mega=True)
-    tanker_helmet(m)
+    hard_hat(m, 0, 2.72, -1.68, 1.45, mega=True)
     emblem(m)
-    turret(m)
+    exhaust(m)
     # rivets along the shell rim
     for k in range(10):
         a = math.radians(k * 36 + 18)
@@ -314,6 +324,7 @@ def build(stage=1):
     for p in m.parts:
         p["p"][1] += 0.55
     treads(m)
+    dozer_blade(m)
     grow(m, 1.08)
     m.fx.append("sparkle")
     return m

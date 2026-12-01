@@ -98,7 +98,7 @@ MOSS, MOSS2 = "#58b334", "#3f8f2a"
 
 def palette(mega):
     if mega:
-        return "#77718f", "#5d5874", "#8f89a8"   # purple-tinted granite
+        return "#7c70b4", "#5f5596", "#9a8fd0"   # amethyst-tinted granite
     return "#9a9ca6", "#7d7f8a", "#b2b4bd"
 
 
@@ -142,9 +142,9 @@ def face(m, mega):
         m.eye(x, ey, z, 0.92, iris="#8a4dff" if mega else "#3a7bd5", look=(0, -0.25), lid=g, blink=g)
     # sleepy little "o" mouth and a drool drop
     zm = Model.front(BODY_C, BODY_R, 0.05, 1.33)
-    m.E((0.36, 0.26, 0.2), (0.05, 1.33, zm + 0.02), MOUTH)
-    m.E((0.22, 0.12, 0.12), (0.05, 1.29, zm - 0.04), TONGUE)
-    m.E((0.09, 0.14, 0.08), (0.23, 1.22, Model.front(BODY_C, BODY_R, 0.23, 1.22) - 0.02), "#bfefff", m="Glass",
+    m.E((0.46, 0.34, 0.2), (0.05, 1.33, zm + 0.02), MOUTH)
+    m.E((0.28, 0.14, 0.12), (0.05, 1.27, zm - 0.04), TONGUE)
+    m.E((0.1, 0.16, 0.08), (0.29, 1.2, Model.front(BODY_C, BODY_R, 0.29, 1.2) - 0.02), "#bfefff", m="Glass",
         tr=0.2)
     for sd in (-1, 1):
         decal(m, "C", (0.06, 0.5, 0.5), BODY_C, BODY_R, fdir(BODY_C, BODY_R, sd * 1.1, 1.68), BLUSH, tr=0.2)
@@ -237,7 +237,9 @@ def crystal(m, base, dirv, L, w, glass, core):
     dv = _norm(dirv)
     ref = (0, 0, 1) if abs(dv[2]) < 0.9 else (1, 0, 0)
     xa = _norm(_cross(dv, ref))
-    body_len = L * 0.72
+    xb = _cross(dv, xa)
+    xa = _norm([xa[i] + xb[i] for i in range(3)])          # turn 45 deg so an edge faces outward
+    body_len = L * 0.64
     c = [base[i] + dv[i] * body_len / 2 for i in range(3)]
     m.add("B", (w, body_len, w), c, glass, euler(xa, dv), m="Glass", tr=0.1)
     m.add("B", (w * 0.45, body_len * 0.9, w * 0.45), c, core, euler(xa, dv), m="Neon")
@@ -262,25 +264,25 @@ def cluster(m, base, n, spec, glass, core):
 
 
 def geode(m):
-    purple, core = "#9b5cff", "#e3c2ff"
+    purple, core = "#9b5cff", "#b57bff"
     gd = (0, 0.65, 1)
     p, n = surf(TOP_C, TOP_R, gd)
-    decal(m, "E", (1.9, 0.3, 1.6), TOP_C, TOP_R, gd, "#a59fbf", sink=0.08)   # broken rim
+    decal(m, "E", (1.9, 0.3, 1.6), TOP_C, TOP_R, gd, "#b3a9e6", sink=0.08)   # broken rim
     decal(m, "E", (1.55, 0.3, 1.3), TOP_C, TOP_R, gd, "#2d2540", sink=0.04)  # dark cavity
     decal(m, "E", (1.1, 0.25, 0.9), TOP_C, TOP_R, gd, "#7b2ff7", sink=0.0, m="Neon")
     base = [p[i] - n[i] * 0.1 for i in range(3)]
-    cluster(m, base, n, [(0.0, 0.05, 2.4, 0.5), (0.55, 0.15, 1.85, 0.44), (-0.55, 0.12, 1.9, 0.44),
-                         (0.3, 0.6, 1.4, 0.36), (-0.3, 0.6, 1.35, 0.36), (1.0, 0.35, 1.3, 0.34),
-                         (-1.0, 0.35, 1.3, 0.34)], purple, core)
+    up = _norm([n[0], n[1] + 0.9, n[2]])
+    cluster(m, base, up, [(0.0, 0.0, 2.7, 0.56), (0.6, 0.1, 2.0, 0.46), (-0.6, 0.1, 2.0, 0.46),
+                          (0.25, 0.65, 1.5, 0.38), (-0.3, 0.6, 1.45, 0.38)], purple, core)
 
 
 def shoulder_crystals(m):
     p, n = surf(LEFT_C, LEFT_R, (-1, 0.55, -0.1))
     cluster(m, [p[i] - n[i] * 0.08 for i in range(3)], n, [(0.0, 0.0, 1.35, 0.4), (0.45, 0.3, 1.0, 0.32),
-                                                           (-0.4, 0.35, 0.95, 0.3)], "#5ec8ff", "#d6f6ff")
+                                                           (-0.4, 0.35, 0.95, 0.3)], "#5ec8ff", "#5fe3ff")
     p, n = surf((1.05, 2.0, 0.75), (1.6, 1.3, 1.6), (1, 0.6, 0.2))
     cluster(m, [p[i] - n[i] * 0.08 for i in range(3)], n, [(0.0, 0.0, 1.25, 0.38), (-0.4, 0.3, 0.95, 0.3),
-                                                           (0.45, -0.3, 0.9, 0.28)], "#ff6bd5", "#ffd6f3")
+                                                           (0.45, -0.3, 0.9, 0.28)], "#ff6bd5", "#ff7ee0")
 
 
 def held_gem(m):
@@ -308,7 +310,8 @@ def build(stage=1):
             crack(m, c, r, dirs, "#55575f")
     face(m, mega)
     arms_feet(m, mega)
-    moss(m, mega)
+    if not mega:
+        moss(m, mega)
     pebbles(m, mega)
     if not mega:
         top_hat(m, (-0.1, 3.55, 0.2), 1.25, 10)

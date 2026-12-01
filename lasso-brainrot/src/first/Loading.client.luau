@@ -270,7 +270,7 @@ pct.ZIndex = 3
 local skip = Instance.new("TextButton")
 skip.Name = "Skip"
 skip.AnchorPoint = Vector2.new(1, 1)
-skip.Position = UDim2.new(1, -18, 1, -18)
+skip.Position = UDim2.new(1, -26, 1, -24) -- clear of rounded phone corners
 skip.Size = UDim2.fromOffset(110, 40)
 skip.BackgroundColor3 = Color3.fromRGB(40, 32, 70)
 skip.BackgroundTransparency = 0.25
@@ -327,6 +327,9 @@ task.delay(0.12, function()
 	}))
 end)
 
+local finished = false
+local conn: RBXScriptConnection? = nil
+
 local tipIndex = math.random(1, #TIPS)
 tip.Text = "💡 " .. TIPS[tipIndex]
 local function nextTip()
@@ -335,7 +338,8 @@ local function nextTip()
 	tween(tip, info, { TextTransparency = 1 })
 	tween(tipStroke, info, { Transparency = 1 })
 	task.wait(0.24)
-	if not tip.Parent then
+	-- the fade-out may have started meanwhile: never bring the tip back on top of it
+	if finished or not tip.Parent then
 		return
 	end
 	tip.Text = "💡 " .. TIPS[tipIndex]
@@ -344,7 +348,7 @@ local function nextTip()
 end
 
 local skipped = false
-skip.MouseButton1Click:Connect(function()
+skip.Activated:Connect(function()
 	skipped = true
 end)
 
@@ -352,8 +356,7 @@ local t0 = os.clock()
 local shown = 0
 local tipAt = TIP_EVERY
 local lastStatus = ""
-local finished = false
-local conn: RBXScriptConnection? = nil
+local lastPct = -1
 
 local function fadeOut()
 	local info = TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -432,7 +435,11 @@ conn = RunService.RenderStepped:Connect(function(dt)
 		shown = 1
 	end
 	fill.Size = UDim2.fromScale(shown, 1)
-	pct.Text = math.floor(shown * 100 + 0.5) .. "%"
+	local p = math.floor(shown * 100 + 0.5)
+	if p ~= lastPct then
+		lastPct = p
+		pct.Text = p .. "%"
+	end
 
 	local s = ready and "Ready!" or (loaded and "Building the world..." or "Loading brainrots...")
 	if s ~= lastStatus then
@@ -450,5 +457,23 @@ conn = RunService.RenderStepped:Connect(function(dt)
 
 	if skipped or timedOut or (ready and elapsed >= MIN_TIME and shown >= 1) then
 		finish()
+	end
+end)
+
+-- Failsafe: if the frame loop above ever errors (it would then error every frame and never call
+-- finish), the player must still not be locked behind the loading screen.
+task.delay(MAX_TIME + 2, function()
+	if not finished and gui.Parent then
+		warn("[Loading] frame loop stalled; closing the loading screen")
+		pcall(finish)
+	end
+end)
+task.delay(MAX_TIME + 5, function()
+	if gui.Parent then
+		if conn then
+			conn:Disconnect()
+			conn = nil
+		end
+		gui:Destroy()
 	end
 end)

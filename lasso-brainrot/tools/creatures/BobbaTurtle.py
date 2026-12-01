@@ -2,11 +2,12 @@
 
 Stage 1: a chubby mint-green turtle whose shell is a bubble-tea cup: clear cup walls full of milk tea with
 brown-sugar streaks and tapioca pearls settled at the bottom, a translucent glass dome lid with a heap of
-pearls inside, a fat striped pink straw, a big spotted head with huge eyes and a happy open mouth, stubby
-legs with toenails and a little tail.
+pearls inside, a fat striped pink straw, pink heart stickers on the cup, a big spotted head with huge eyes
+and a happy open mouth, stubby legs with toenails and a little tail.
 Mega: Boba Fortress - the cup becomes a castle keep with gold rim bands and sugar-cube battlements, two
-mini boba-cup turrets with pennants on neon straws, a glowing neon straw, and pearl armour: a gold helmet
-studded with tapioca pearls (pearl crest on top, pink gem) and gold leg cuffs.
+mini boba-cup turrets with pennants on neon straws, a glowing neon straw, glowing popping boba (pink,
+yellow, mint) heaped between the pearls under the dome, a little gold knight helmet with a pink gem and a
+plume of popping boba, and gold leg cuffs.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -168,7 +169,7 @@ def cup(m, mega=False):
         x, _, z = cyl_pt(CX, CZ, TEA_R + 0.01, ang, y)
         m.E((0.16, L, 0.16), (x, y, z), SYRUP, (0, -ang, 0))
     # pearls pressed against the cup wall (front hidden by the head)
-    rows = [(0.96, (-45, 45, -75, 75, -105, 105, -138, 138, 180)), (1.36, (-60, 60, -90, 90, -122, 122, -158, 158))]
+    rows = [(0.96, (-50, 50, -88, 88, -126, 126, 180)), (1.38, (-68, 68, -106, 106, -150, 150))]
     if mega:
         rows = [(0.98, (-50, 50, -82, 82, -114, 114, -150, 150, 180)), (1.38, (-66, 66, -98, 98))]
     for y, angs in rows:
@@ -180,11 +181,23 @@ def cup(m, mega=False):
            [(1.36, a, 0.44) for a in (-10, 40, 95, 150, 205, 255, 305)]
     if mega:
         heap = [(0, 0, 0.5)] + [(0.82, a, 0.48) for a in (0, 72, 144, 216, 288)] + [(1.38, a, 0.44) for a in (36, 108, 180, 252, 324)]
-    for r, a, d in heap:
+    pop = ("#ff5fb8", "#ffe14d", "#6dffb5")
+    for i, (r, a, d) in enumerate(heap):
         x, _, z = cyl_pt(CX, CZ, r, a, 0)
         y = MOUND_C[1] + MOUND_R[1] / 2 * math.sqrt(max(0, 1 - (r / (MOUND_R[0] / 2)) ** 2)) + 0.06
-        pearl(m, (x, y, z), d)
+        if mega and i % 2 == 1:                              # glowing popping boba between the pearls
+            m.E(d, (x, y, z), pop[(i // 2) % 3], m="Neon")
+        else:
+            pearl(m, (x, y, z), d)
     m.E(DOME_R, DOME_C, "#eef9ff", m="Glass", tr=0.66)
+
+
+def heart_sticker(m, ang, y, s, color):
+    """Flat heart sticker on the outside of the cup wall at angle ang (0 = front)."""
+    f = Frame(m, cyl_pt(CX, CZ, CUP_R + 0.03, ang, y), (0, -ang, 0))
+    for sd in (-1, 1):
+        f.C(0.06, s * 0.6, (sd * s * 0.2, s * 0.1, 0), color, axis="z")
+    f.B((s * 0.5, s * 0.5, 0.06), (0, -s * 0.12, 0), color, (0, 0, 45))
 
 
 def straw(m, mega=False):
@@ -225,10 +238,10 @@ def head(m, mega=False):
     for sd in (-1, 1):
         decal(m, "E", (0.11, 0.05, 0.08), HEAD_C, HEAD_R, on_head(sd * 0.13, 2.04), "#2e5a24", sink=-0.01)
     # wide "D" smile: dark mouth, upper lip line, tongue, and two cheek dimples
-    decal(m, "E", (0.86, 0.2, 0.52), HEAD_C, HEAD_R, on_head(0, 1.8), MOUTH, sink=0.07)
-    decal(m, "E", (0.46, 0.14, 0.24), HEAD_C, HEAD_R, on_head(0, 1.68), TONGUE, sink=0.0)
+    decal(m, "E", (1.0, 0.2, 0.44), HEAD_C, HEAD_R, on_head(0, 1.8), MOUTH, sink=0.07)
+    decal(m, "E", (0.5, 0.14, 0.2), HEAD_C, HEAD_R, on_head(0, 1.7), TONGUE, sink=0.0)
     for sd in (-1, 1):
-        decal(m, "E", (0.12, 0.06, 0.12), HEAD_C, HEAD_R, on_head(sd * 0.62, 1.94), "#2e5a24", sink=-0.01)
+        decal(m, "E", (0.12, 0.06, 0.12), HEAD_C, HEAD_R, on_head(sd * 0.56, 1.9), "#2e5a24", sink=-0.01)
 
 
 LEGS = [(-1, -0.95, 1.0), (1, -0.95, 1.0), (-1, 1.75, 0.95), (1, 1.75, 0.95)]
@@ -247,7 +260,8 @@ def legs(m, mega=False):
         for t in (-1, 0, 1):
             m.E((0.2, 0.16, 0.2), (fx + t * 0.26, 0.11, fz - 0.5 + abs(t) * 0.07), NAIL)
     # stubby tail and the plastron peeking out under the cup
-    m.seg((0, 0.8, 2.3), (0.08, 0.5, 3.15), 0.55, SKIN, kind="E", paint=True)
+    m.seg((0, 0.62, 2.3), (0.12, 0.34, 3.05), 0.62, SKIN, kind="E", paint=True)
+    m.E((0.34, 0.3, 0.36), (0.15, 0.26, 3.14), SKIN, paint=True)                              # tail tip
     m.E((3.6, 0.5, 3.7), (CX, 0.62, CZ), BELLY, paint=True)
 
 
@@ -261,7 +275,7 @@ def merlons(m):
 
 def tower(m, sd):
     """Mini boba-cup turret on the side of the fortress, with crenellations and a neon flag straw."""
-    ang = sd * 118
+    ang = sd * 152
     x, _, z = cyl_pt(CX, CZ, CUP_R + 0.32, ang, 0)
     y0, y1 = 0.3, 3.35
     h = y1 - y0
@@ -280,16 +294,17 @@ def tower(m, sd):
 
 
 def armour(m):
-    # gold helmet studded with tapioca pearls, a pink gem and a crest of big pearls
-    hc, hr = (0, 2.62, -2.2), (2.86, 2.0, 2.5)
+    """Little gold knight helmet on the top of the head (forehead plate, crest) with a plume of glowing
+    popping boba, and gold cuffs on the legs."""
+    hc, hr = (0, 3.32, -2.18), (2.3, 1.2, 2.1)
     m.E(hr, hc, GOLDC, m="Metal")
-    m.E((0.36, 0.36, 0.14), (0, 3.28, Model.front(hc, hr, 0, 3.28) - 0.02), "#ff4fd8", (-35, 0, 0), m="Neon")
-    for x, y in ((-0.85, 3.2), (0.85, 3.2), (-1.12, 2.9), (1.12, 2.9)):
-        pearl(m, (x, y, Model.front(hc, hr, x, y) + 0.08), 0.28)
-    for k, z in enumerate((-2.95, -2.45, -1.95, -1.45)):
-        y = hc[1] + hr[1] / 2 * math.sqrt(max(0, 1 - ((z - hc[2]) / (hr[2] / 2)) ** 2)) + 0.06
-        pearl(m, (0, y, z), (0.42, 0.52, 0.48, 0.38)[k])
-    # shoulder plates on the front legs, gold cuffs on every leg
+    m.E((2.38, 0.2, 2.18), (0, 3.0, -2.18), GOLD2, m="Metal")                                   # rim band
+    m.E((0.3, 1.3, 2.2), hc, GOLD2, m="Metal")                                                  # crest ridge
+    fy = 3.2
+    m.E((0.5, 0.34, 0.14), (0, fy, Model.front(hc, hr, 0, fy) - 0.02), "#ff4fd8", (-20, 0, 0), m="Neon")
+    for k, (z, d, col) in enumerate(((-2.6, 0.4, "#ff5fb8"), (-2.18, 0.48, "#ffe14d"), (-1.76, 0.42, "#6dffb5"))):
+        y = hc[1] + hr[1] / 2 * math.sqrt(max(0, 1 - ((z - hc[2]) / (hr[2] / 2)) ** 2)) + 0.12
+        m.E(d, (0, y, z), col, m="Neon")
     for sd, z, k in LEGS:
         front = z < 0
         m.C(0.18, 0.8, (sd * 1.86, 0.5, z - (0.25 if front else -0.1)), GOLD2, r=(0, 0, 90 + sd * 35), m="Metal")
@@ -299,6 +314,8 @@ def build(stage=1):
     m = Model()
     mega = stage == 2
     cup(m, mega)
+    for ang in (-100, 100):
+        heart_sticker(m, ang, 1.88, 0.62, "#ff6fae" if not mega else "#ff4fd8")
     head(m, mega)
     legs(m, mega)
     straw(m, mega)

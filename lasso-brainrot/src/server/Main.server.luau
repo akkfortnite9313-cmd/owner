@@ -3,6 +3,7 @@ local Lighting = game:GetService("Lighting")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -100,7 +101,9 @@ function ctx.IncomeMult(player: Player): number
 end
 
 function ctx.Notify(player: Player, text: string, kind: string?)
-	Remotes.Notify:FireClient(player, text, kind or "info")
+	if player.Parent then -- FireClient on a player who already left is useless at best
+		Remotes.Notify:FireClient(player, text, kind or "info")
+	end
 end
 
 function ctx.NotifyAll(text: string, kind: string?)
@@ -151,8 +154,14 @@ ctx.World = WorldBuilder.Build()
 workspace:SetAttribute("WorldReady", true)
 Ranch.Init(ctx)
 ctx.Ranch = Ranch
-Creatures.Init(ctx)
 ctx.Creatures = Creatures
+-- a creature bug must not take saving, income and purchases down with it
+do
+	local ok, err = pcall(Creatures.Init, ctx)
+	if not ok then
+		warn("[Main] Creatures.Init failed: " .. tostring(err))
+	end
+end
 
 ----------------------------------------------------------------------
 -- Game passes
@@ -182,6 +191,9 @@ MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passI
 	end
 end)
 
+-- Grants a developer product once per PurchaseId (remembered in the save), and only reports
+-- PurchaseGranted after the save holds it, so a failed save means Roblox retries instead of the
+-- player losing what they paid for, and a retry never grants twice.
 MarketplaceService.ProcessReceipt = function(info)
 	local player = Players:GetPlayerByUserId(info.PlayerId)
 	local profile = player and DataService.Get(player)
@@ -189,19 +201,31 @@ MarketplaceService.ProcessReceipt = function(info)
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 	local d = profile.Data
-	if info.ProductId == Config.Products.LuckBoost and info.ProductId ~= 0 then
-		d.LuckUntil = math.max(os.time(), d.LuckUntil) + Config.LuckBoostSeconds
-		ctx.Notify(player, "Luck Boost active! Catches can turn Gold, Diamond or Rainbow.", "rare")
-	elseif info.ProductId == Config.Products.CashPack and info.ProductId ~= 0 then
-		local amount = math.max(5000, math.floor(Ranch.Income(player) * 600))
-		d.Cash += amount
-		ctx.Notify(player, "+" .. Util.Money(amount) .. "!", "money")
-	else
-		return Enum.ProductPurchaseDecision.NotProcessedYet
+	local purchaseId = tostring(info.PurchaseId)
+	if not d.Receipts[purchaseId] then
+		if info.ProductId == Config.Products.LuckBoost and info.ProductId ~= 0 then
+			d.LuckUntil = math.max(os.time(), d.LuckUntil) + Config.LuckBoostSeconds
+			ctx.Notify(player, "Luck Boost active! Catches can turn Gold, Diamond or Rainbow.", "rare")
+		elseif info.ProductId == Config.Products.CashPack and info.ProductId ~= 0 then
+			local amount = math.max(5000, math.floor(Ranch.Income(player) * 600))
+			d.Cash += amount
+			ctx.Notify(player, "+" .. Util.Money(amount) .. "!", "money")
+		else
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		d.Receipts[purchaseId] = os.time()
+		DataService.TrimReceipts(d.Receipts)
+		ctx.Sync(player)
 	end
-	ctx.Sync(player)
-	task.spawn(DataService.Save, player)
-	return Enum.ProductPurchaseDecision.PurchaseGranted
+	if not profile.CanSave then
+		-- nothing can be stored: grant for testing in Studio, otherwise let Roblox retry next session
+		return RunService:IsStudio() and Enum.ProductPurchaseDecision.PurchaseGranted
+			or Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	if DataService.Save(player) then
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	return Enum.ProductPurchaseDecision.NotProcessedYet
 end
 
 ----------------------------------------------------------------------
@@ -225,7 +249,13 @@ local function onCharacter(player: Player, char: Model)
 	end)
 end
 
+local started: { [Player]: boolean } = {}
+
 local function onPlayerAdded(player: Player)
+	if started[player] then
+		return -- PlayerAdded and the startup loop can both see the same player
+	end
+	started[player] = true
 	local profile = DataService.Load(player)
 	if not player.Parent then
 		DataService.Save(player, true)
@@ -248,7 +278,10 @@ local function onPlayerAdded(player: Player)
 	reb.Parent = ls
 	ls.Parent = player
 
-	checkPasses(player)
+	checkPasses(player) -- yields (UserOwnsGamePassAsync)
+	if not player.Parent or DataService.Get(player) ~= profile then
+		return -- left meanwhile: PlayerRemoving already saved; don't claim a plot for them
+	end
 	local plot = Ranch.AssignPlot(player)
 	if not plot then
 		ctx.Popup(player, "Server full", "No free ranch on this server. Please join another server!")
@@ -296,11 +329,12 @@ for _, p in Players:GetPlayers() do
 end
 
 Players.PlayerRemoving:Connect(function(player)
-	Creatures.CleanupPlayer(player)
-	Ranch.ReleasePlot(player)
-	DataService.Save(player, true)
 	readyPlayers[player] = nil
 	pendingPopups[player] = nil
+	started[player] = nil
+	pcall(Creatures.CleanupPlayer, player)
+	Ranch.ReleasePlot(player)
+	DataService.Save(player, true)
 end)
 
 game:BindToClose(function()
@@ -325,10 +359,14 @@ Remotes.ClientReady.OnServerEvent:Connect(function(player)
 	readyPlayers[player] = true
 	-- wait a moment so the UI is fully built
 	task.delay(1, function()
-		for _, p in pendingPopups[player] or {} do
+		local list = pendingPopups[player]
+		pendingPopups[player] = nil
+		if not list or not player.Parent then
+			return
+		end
+		for _, p in list do
 			Remotes.Popup:FireClient(player, p[1], p[2])
 		end
-		pendingPopups[player] = nil
 	end)
 end)
 
@@ -498,8 +536,14 @@ task.spawn(function()
 		task.wait(1)
 		for player, profile in DataService.All() do
 			if player.Parent then
-				profile.Data.Cash += Ranch.Income(player)
-				ctx.Sync(player)
+				-- per player, so one broken profile can't stop everyone's income
+				local ok, err = pcall(function()
+					profile.Data.Cash += Ranch.Income(player)
+					ctx.Sync(player)
+				end)
+				if not ok then
+					warn("[Main] income tick error for " .. player.Name .. ": " .. tostring(err))
+				end
 			end
 		end
 	end
@@ -519,15 +563,20 @@ end)
 -- Golden Hour event: better spawns + mutations for everyone
 ----------------------------------------------------------------------
 task.spawn(function()
-	local cc = Lighting:FindFirstChild("GameColor") :: ColorCorrectionEffect
+	local cc = Lighting:FindFirstChild("GameColor")
+	local function tint(color: Color3)
+		if cc and cc:IsA("ColorCorrectionEffect") then
+			TweenService:Create(cc, TweenInfo.new(2), { TintColor = color }):Play()
+		end
+	end
 	while true do
 		task.wait(Config.GoldenHour.Interval)
 		goldenUntil = os.time() + Config.GoldenHour.Duration
 		workspace:SetAttribute("GoldenUntil", goldenUntil)
 		ctx.NotifyAll("GOLDEN HOUR! Rare brainrots and mutations x" .. Config.GoldenHour.Luck .. " for " .. Config.GoldenHour.Duration .. "s!", "rare")
-		TweenService:Create(cc, TweenInfo.new(2), { TintColor = Color3.fromRGB(255, 225, 160) }):Play()
+		tint(Color3.fromRGB(255, 225, 160))
 		task.wait(Config.GoldenHour.Duration)
-		TweenService:Create(cc, TweenInfo.new(2), { TintColor = Color3.fromRGB(255, 255, 255) }):Play()
+		tint(Color3.fromRGB(255, 255, 255))
 	end
 end)
 

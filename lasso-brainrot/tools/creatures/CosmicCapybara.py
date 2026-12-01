@@ -5,8 +5,9 @@ nebula clouds, a blunt muzzle with buck teeth and whiskers, an orange balanced o
 a golden costume halo on a springy wire and a Saturn ring (with its own little moon) around
 its belly.
 Mega: Galaxy Capybara - purple galaxy fur swirling with brighter nebulae and stars, loafing on
-top of its own banded mini planet that floats on a puff of stardust, with a beaded orbit
-around it carrying three moons; the orange and the halo came along (the halo grew bigger).
+top of its own banded mini planet (all four paws hugging it, a tiny pink "claimed!" flag planted
+in it) that floats on a puffy stardust cloud, with a beaded orbit carrying three moons; the
+orange now glows like a little sun and the halo grew bigger.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -101,14 +102,15 @@ def twinkle(m, pos, s, color, n=(0, 0, -1)):
 
 
 # ------------------------------------------------------------------ palette
-FUR, FUR2, FURD = "#2b2f78", "#3f479c", "#20235a"
-TOE, NOSE, NOST = "#5a63c9", "#171a42", "#090a20"
+FUR, FUR2, FURD = "#3a40a6", "#5862cc", "#2c3184"
+TOE, NOSE, NOST = "#8a93f0", "#1b1e4d", "#090a20"
 STAR = "#e3f8ff"
 NEB = ("#c86bff", "#ff6bd5", "#5ad1ff")
 ORANGE, ORANGE2, LEAF = "#ff9a1f", "#e8780c", "#4fbf4a"
 HALO, WIRE = "#ffc629", "#e0b84a"
 INNER = "#8b7bff"
-MEGA_FUR, MEGA_FUR2 = "#33227e", "#4b3aa8"
+MEGA_FUR, MEGA_FUR2 = "#4630a6", "#6a56d0"
+PLANET, PLANET_D, PLANET_L = "#3fc7c0", "#1f97a1", "#b8fff0"
 
 
 # ------------------------------------------------------------------ capybara parts
@@ -178,7 +180,7 @@ def halo(m, x, y, z, rad, hook, k=10):
     """Glowing halo centred at (x, y, z) on a springy golden wire coming up from the back of the head at hook."""
     c = (x, y, z)
     bead_ring(m, c, (0, 1, 0.3), rad, k, 0.13, HALO, m="Neon")
-    back = (x, y + 0.02, z + rad)
+    back = max((ring_pt(c, (0, 1, 0.3), rad, i * math.tau / k) for i in range(k)), key=lambda p: p[2])
     mid = (x, (hook[1] + back[1]) / 2 + 0.05, (hook[2] + back[2]) / 2 + 0.22)
     m.seg(hook, mid, 0.07, WIRE, m="Metal")
     m.seg(mid, back, 0.07, WIRE, m="Metal")
@@ -208,10 +210,10 @@ def build_stage1(m):
     # stubby legs (front ones with toes)
     for x in (-0.95, 0.95):
         for zl in (-0.75, 1.65):
-            m.E((0.86, 1.25, 0.9), (x, 0.7, zl), FUR, paint=True)
-            m.E((0.92, 0.32, 1.02), (x, 0.16, zl - 0.1), FURD, paint=True)
+            m.E((0.95, 1.2, 1.0), (x, 0.78, zl), FUR, paint=True)
+            m.E((0.86, 0.42, 1.06), (x, 0.21, zl - 0.14), FUR2, paint=True)
             if zl < 0:
-                m.toes(x, 0.13, zl - 0.6, 0.46, TOE, n=3, d=0.24)
+                m.toes(x, 0.14, zl - 0.66, 0.46, TOE, n=3, d=0.26)
 
     # star speckles, twinkles and nebula clouds on the back and head
     stars_on(m, c.B_C, c.B_R, 15, seed=12, ymin=0.15, size=(0.1, 0.2))
@@ -239,37 +241,43 @@ def build_stage1(m):
 
 # ------------------------------------------------------------------ Mega
 def build_mega(m):
-    # banded mini planet floating on a puff of stardust
-    P_C, P_D = (0, 1.95, 0.3), 3.1
+    # puffy stardust cloud the planet floats on
+    for (x, y, z, w, h, d) in ((0, 0.4, 0.4, 2.3, 0.8, 2.0), (-1.05, 0.38, 0.1, 1.2, 0.76, 1.1),
+                               (1.0, 0.4, 0.75, 1.2, 0.8, 1.1), (0.25, 0.32, -0.62, 1.0, 0.64, 0.9),
+                               (-0.35, 0.34, 1.42, 1.0, 0.68, 0.9)):
+        m.E((w, h, d), (x, y, z), "#d9c6ff", m="Neon", tr=0.3)
+    for (x, z) in ((-1.35, -0.2), (1.3, 1.25), (0.5, -0.95)):
+        m.E(0.16, (x, 0.5, z), STAR, m="Neon")
+    # banded mini planet with craters, a ring and a tiny "claimed!" flag
+    P_C, P_D = (0, 1.95, 0.4), 3.3
     P_R = (P_D, P_D, P_D)
-    m.E((2.1, 0.4, 2.1), (0, 0.2, 0.3), "#a58bff", tr=0.35)
-    m.E((1.1, 0.75, 1.1), (0.0, 0.4, 0.3), "#c9b3ff", m="Neon", tr=0.5)
-    for a in (20, 140, 260):
-        m.E(0.14, (math.cos(math.radians(a)) * 0.95, 0.3, 0.3 + math.sin(math.radians(a)) * 0.95), STAR, m="Neon")
-    m.E(P_R, P_C, "#45cbbf")
-    m.stripes(P_C, P_R, (1.05, 2.75), "#2ea89f", thickness=0.42, paint=False)
-    m.stripes(P_C, P_R, (1.9,), "#9ff0dd", thickness=0.36, paint=False)
-    for d, s in (((-0.6, -0.15, -0.8), 0.55), ((0.75, 0.25, -0.6), 0.38), ((0.2, -0.55, -0.85), 0.3)):
-        decal(m, "C", (0.08, s, s), P_C, P_R, d, "#2a978f")
-    pn = _norm((-0.35, 1, -0.12))
-    disc(m, (0, 2.0, 0.3), pn, 4.7, "#ff8fd8", m="Neon", tr=0.55)
-    disc(m, (0, 2.0, 0.3), pn, 4.0, "#9ef0ff", th=0.06, m="Neon", tr=0.5)
+    m.E(P_R, P_C, PLANET)
+    m.stripes(P_C, P_R, (1.32, 2.5), PLANET_D, thickness=0.5, paint=False)
+    m.stripes(P_C, P_R, (1.92,), PLANET_L, thickness=0.3, paint=False)
+    for d, sz in (((-0.6, -0.12, -0.8), 0.55), ((0.72, 0.28, -0.62), 0.4), ((0.25, -0.5, -0.85), 0.3)):
+        decal(m, "C", (0.08, sz, sz), P_C, P_R, d, PLANET_D)
+    pn = _norm((-0.3, 1, -0.12))
+    disc(m, P_C, pn, 5.3, "#ff8fd8", m="Neon", tr=0.55)
+    disc(m, P_C, pn, 4.5, "#9ef0ff", th=0.06, m="Neon", tr=0.5)
+    fp, fn = surf(P_C, P_R, (-0.95, 0.42, 0.25))
+    ftop = [fp[i] + fn[i] * 0.85 + (0, 0.35, 0)[i] for i in range(3)]
+    m.seg(fp, ftop, 0.07, "#e8e8f0", m="Metal")
+    m.B((0.05, 0.36, 0.5), (ftop[0], ftop[1] - 0.18, ftop[2] - 0.25), "#ff5fa8", (0, 0, 0))
 
-    # beaded orbit with three moons
-    oc, on = (0, 2.4, 0.3), _norm((0.45, 1, 0.3))
-    bead_ring(m, oc, on, 2.75, 14, 0.09, "#fff1a8", m="Neon", tr=0.15)
-    for a, d, col, crater in ((200, 0.6, "#c3c8de", "#8f95b0"), (330, 0.48, "#ff9bd2", "#e06aa9"),
+    # beaded orbit with three moons (crosses the planet's ring)
+    on = _norm((0.5, 1, 0.35))
+    bead_ring(m, P_C, on, 2.42, 14, 0.09, "#fff1a8", m="Neon", tr=0.15)
+    for a, d, col, crater in ((200, 0.56, "#c3c8de", "#8f95b0"), (330, 0.46, "#ff9bd2", "#e06aa9"),
                               (95, 0.42, "#8ff0ff", "#4fc3dc")):
-        p = ring_pt(oc, on, 2.75, math.radians(a))
+        p = ring_pt(P_C, on, 2.42, math.radians(a))
         m.E(d, p, col)
         decal(m, "C", (0.06, d * 0.36, d * 0.36), p, (d, d, d), (-0.5, 0.6, -0.6), crater)
-        decal(m, "C", (0.06, d * 0.22, d * 0.22), p, (d, d, d), (0.5, 0.2, -0.8), crater)
 
-    # the capybara loafing on top of the planet (head and front paws hang over its front)
-    by, bz = 1.82, 0.5
+    # the capybara loafing on top of the planet, all four paws hugging it
+    by, bz = 2.12, 0.55
     c = Capy(by, bz, MEGA_FUR, MEGA_FUR2)
-    c.B_R = (2.9, 2.35, 3.6)
-    c.B_C = (0, by + 2.03, bz + 0.6)
+    c.B_R = (2.95, 2.3, 3.7)
+    c.B_C = (0, by + 2.03, bz + 0.55)
     m.E(c.B_R, c.B_C, MEGA_FUR, paint=True)
     head(m, c)
     orange(m, 0, by + 4.14, bz - 1.75, glow=True)
@@ -277,18 +285,18 @@ def build_mega(m):
 
     rp = P_D / 2
     for sd in (-1, 1):
-        dn = _norm((sd * 0.42, 0.5, -0.76))
-        pad = [P_C[i] + dn[i] * (rp + 0.1) for i in range(3)]
-        p0 = (sd * 0.8, by + 1.75, bz - 0.95)
-        m.seg(p0, pad, 0.66, MEGA_FUR, kind="E", paint=True)
-        fwd = _norm(_cross((1, 0, 0), dn))  # along the surface, pointing forward/down
-        m.add("E", (0.72, 0.34, 0.86), pad, FURD, euler((1, 0, 0), dn), paint=True)
-        for k in (-1, 0, 1):
-            tp = [pad[i] + fwd[i] * 0.4 for i in range(3)]
-            tp[0] += k * 0.2
-            m.add("E", (0.22, 0.18, 0.22), tp, TOE, euler((1, 0, 0), dn))
-        m.E((1.0, 1.15, 1.5), (sd * 1.1, by + 1.55, bz + 1.5), MEGA_FUR, paint=True)
-        m.E((0.6, 0.3, 0.75), (sd * 1.2, by + 1.02, bz + 1.15), FURD, paint=True)
+        for front, sh, dn0 in ((True, (sd * 0.82, by + 1.7, bz - 0.95), (sd * 0.5, 0.42, -0.76)),
+                               (False, (sd * 0.98, by + 1.55, bz + 1.45), (sd * 0.55, 0.42, 0.72))):
+            dn = _norm(dn0)
+            pad = [P_C[i] + dn[i] * (rp + 0.1) for i in range(3)]
+            m.seg(sh, pad, 0.64 if front else 0.72, MEGA_FUR, kind="E", paint=True)
+            m.add("E", (0.7, 0.32, 0.84), pad, MEGA_FUR2, euler((1, 0, 0), dn), paint=True)
+            if front:
+                fwd = _norm(_cross((1, 0, 0), dn))
+                for k in (-1, 0, 1):
+                    tp = [pad[i] + fwd[i] * 0.4 for i in range(3)]
+                    tp[0] += k * 0.2
+                    m.add("E", (0.22, 0.18, 0.22), tp, TOE, euler((1, 0, 0), dn))
 
     # galaxy fur: nebula swirls, lots of stars, a twinkle on the forehead
     for d, size, col, tr in (((0.3, 1.0, 0.1), (2.0, 0.1, 1.0), NEB[0], 0.45),
@@ -297,7 +305,7 @@ def build_mega(m):
                              ((-0.85, 0.35, -0.1), (1.2, 0.1, 0.6), NEB[1], 0.55),
                              ((0.3, 1.0, 0.95), (1.0, 0.1, 0.55), "#ffd36b", 0.55)):
         decal(m, "E", size, c.B_C, c.B_R, d, col, spin=35, m="Neon", tr=tr)
-    stars_on(m, c.B_C, c.B_R, 16, seed=31, ymin=0.1, size=(0.1, 0.22))
+    stars_on(m, c.B_C, c.B_R, 14, seed=31, ymin=0.1, size=(0.1, 0.22))
     stars_on(m, c.H_C, c.H_R, 4, seed=8, ymin=0.45, zmax=bz - 1.2, size=(0.09, 0.15))
     p, n = surf(c.H_C, c.H_R, (0, 0.62, -1.0))
     twinkle(m, p, 0.5, "#fff3a8", n)

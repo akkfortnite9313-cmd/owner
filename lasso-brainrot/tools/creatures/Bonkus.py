@@ -89,10 +89,12 @@ def star(m, pos, s, color, normal=(0, 0, -1), mat="Neon"):
             m.add("W", (0.1, h, w / 2), c, color, euler(xa, dirv), m=mat)
 
 # ------------------------------------------------------------------ design
-YEL, YEL2, PALE = "#ffd21f", "#f2b705", "#ffe692"
+YEL, YEL2, PALE = "#ffd526", "#f2b705", "#fff0b3"
 LEAF, LEAF2, STEM = "#5ccb52", "#3a9a40", "#3fa34d"
 RED, RED2, BLUE, GOLDC = "#e8283c", "#b5142b", "#2b59d9", "#ffc61a"
 BODY_C, BODY_R = (0, 2.1, 0), (3.7, 3.4, 3.4)
+BUMP_D = (0.5, 0.86, -0.22)          # direction of the bonk bump on the head
+BUMP_R = 0.42                         # bump radius
 
 
 def on_body(x, y):
@@ -102,8 +104,14 @@ def on_body(x, y):
 def body(m, mega=False):
     m.E(BODY_R, BODY_C, YEL, paint=True)
     if not mega:
-        # soft belly patch (bulges a little in the middle, sinks into the body at the edges) + belly button
-        m.E((2.2, 1.6, 1.0), (0, 1.38, -1.16), PALE, paint=True)
+        # soft belly patch + belly button
+        m.E((2.0, 1.35, 1.0), (0, 1.3, -1.12), PALE, paint=True)
+        decal(m, "E", (0.16, 0.06, 0.12), BODY_C, BODY_R, on_body(0, 1.12), YEL2, sink=0.0, paint=True)
+    if not mega:
+        # a few soft freckles on the back, matching the ones on his cheeks
+        for d, sz in (((0.4, 0.5, 1.0), 0.17), ((0.25, 0.32, 1.0), 0.13), ((0.5, 0.3, 1.0), 0.12),
+                      ((-0.45, 0.2, 1.0), 0.16), ((-0.3, 0.05, 1.0), 0.12)):
+            decal(m, "E", (sz, 0.06, sz), BODY_C, BODY_R, d, "#e8a33a", sink=-0.01)
     # little round tail puff with a curl
     m.E((0.62, 0.56, 0.5), (0, 1.25, 1.66), YEL, paint=True)
     m.seg((0, 1.42, 1.86), (0.12, 1.72, 1.9), 0.18, YEL2, kind="E", paint=True)
@@ -117,14 +125,21 @@ def face(m, mega=False):
         z = Model.front(BODY_C, BODY_R, x, ey) + 0.12
         m.eye(x, ey, z, 1.1, iris="#2d5bd7", look=(0, -0.1), blink=YEL)
     if mega:
-        # confident grin with a row of teeth
+        # confident grin with a row of teeth + determined brows over the mask
         m.E((0.86, 0.48, 0.3), (0, 1.98, -1.69), MOUTH)
         m.B((0.6, 0.13, 0.06), (0, 2.12, -1.815), WHITE)
         m.E((0.5, 0.22, 0.2), (0, 1.86, -1.77), TONGUE)
+        for sd in (-1, 1):
+            decal(m, "B", (0.66, 0.1, 0.17), BODY_C, BODY_R, on_body(sd * 0.74, 3.3), "#1c2c6e", spin=sd * 16,
+                  sink=0.0)
     else:
-        # open "O" mouth with two buck teeth
-        m.open_mouth(0, 1.95, -1.70, 0.62)
-        m.sym(lambda sd: m.B((0.13, 0.14, 0.06), (sd * 0.075, 2.06, -1.835), WHITE))
+        # big happy "O" mouth with two buck teeth
+        m.open_mouth(0, 1.96, -1.70, 0.74)
+        m.sym(lambda sd: m.B((0.15, 0.16, 0.06), (sd * 0.085, 2.1, -1.84), WHITE))
+        # little worried brows (he just got bonked)
+        for sd in (-1, 1):
+            decal(m, "B", (0.48, 0.08, 0.13), BODY_C, BODY_R, on_body(sd * 0.72, 3.28), "#8a5a00", spin=-sd * 14,
+                  sink=0.0)
     # blush + freckles
     for sd in (-1, 1):
         decal(m, "C", (0.06, 0.62, 0.62), BODY_C, BODY_R, on_body(sd * 1.25, 2.02), BLUSH, tr=0.2)
@@ -183,11 +198,25 @@ def sprout(m):
     ladybug(m, (0.68, 4.85, 0.02), yaw=-20)
 
 
-def bandaid(m):
-    d = (0.55, 0.85, -0.3)
-    decal(m, "B", (0.95, 0.07, 0.28), BODY_C, BODY_R, d, "#ffc7a1", spin=40, sink=0.01)
-    decal(m, "B", (0.95, 0.07, 0.28), BODY_C, BODY_R, d, "#ffc7a1", spin=-50, sink=0.005)
-    decal(m, "B", (0.3, 0.09, 0.3), BODY_C, BODY_R, d, "#f39b86", spin=-5, sink=-0.01)
+def bonk_bump(m):
+    """Cartoon bonk bump on the head with a crossed band-aid hugging its curve."""
+    p, n = surf(BODY_C, BODY_R, BUMP_D)
+    bc = [p[i] + n[i] * 0.06 for i in range(3)]
+    m.E(BUMP_R * 2, bc, YEL, paint=True)
+    m.E(BUMP_R * 1.2, [bc[i] + n[i] * 0.2 - 0.05 * (1 if i == 0 else 0) for i in range(3)], "#ffe066", paint=True)
+    ref = _norm(_cross(n, (0, 0, 1)))
+    ref2 = _cross(n, ref)
+    for k, ang in enumerate((40, -50)):
+        a = math.radians(ang)
+        u = [ref[i] * math.cos(a) + ref2[i] * math.sin(a) for i in range(3)]
+        for sg in (-1, 1):
+            th = math.radians(19)
+            dv = [n[i] * math.cos(th) + sg * u[i] * math.sin(th) for i in range(3)]
+            tg = [(-n[i] * math.sin(th) + sg * u[i] * math.cos(th)) * sg for i in range(3)]
+            pos = [bc[i] + dv[i] * (BUMP_R + 0.025 + 0.012 * k) for i in range(3)]
+            m.add("B", (0.34, 0.06, 0.22), pos, "#ffc7a1", euler(tg, dv))
+    m.add("B", (0.22, 0.08, 0.22), [bc[i] + n[i] * (BUMP_R + 0.05) for i in range(3)], "#f39b86",
+          euler(ref, n))
 
 
 def sneakers(m):
@@ -222,76 +251,103 @@ def mega_belt(m):
     star(m, [p[i] + n[i] * 0.2 for i in range(3)], 0.35, "#fff06a", n)
 
 
-def spike(m, base, dv, h, w, color, th=0.1, mat="SmoothPlastic"):
-    """Pointed spike: two crossed flat triangles (4 wedges) rising from base along dv."""
-    dv = _norm(dv)
-    n1 = _norm(_cross(dv, (0, 0, 1) if abs(dv[2]) < 0.9 else (1, 0, 0)))
-    n2 = _cross(dv, n1)
-    for nn in (n1, n2):
-        for sg in (1, -1):
-            xa = [sg * v for v in nn]
-            zl = _cross(xa, dv)
-            c = [base[i] + dv[i] * h / 2 - zl[i] * w / 4 for i in range(3)]
-            m.add("W", (th, h, w / 2), c, color, euler(xa, dv), m=mat)
-
-
-def mega_hair(m):
-    """Spiky golden hair swept up and back around the sprout, which grew into a blooming golden flower."""
-    gold, deep = "#ffc400", "#ffa600"
-    spikes = [(0.0, -0.55, 0, -14, 1.35), (0.55, -0.3, 28, -6, 1.15), (-0.55, -0.3, -28, -6, 1.15),
-              (0.95, 0.1, 55, 12, 0.95), (-0.95, 0.1, -55, 12, 0.95), (0.45, 0.55, 24, 40, 1.15),
-              (-0.45, 0.55, -24, 40, 1.15)]
-    for i, (x, z, lean_x, lean_z, h) in enumerate(spikes):
-        yb = BODY_C[1] + BODY_R[1] / 2 * math.sqrt(max(0, 1 - (x / 1.85) ** 2 - (z / 1.7) ** 2)) - 0.12
-        lx, lz = math.radians(lean_x), math.radians(lean_z)
-        dv = (math.sin(lx), math.cos(lx) * math.cos(lz), math.sin(lz))
-        spike(m, (x, yb, z), dv, h, 0.62, gold if i % 2 == 0 else deep)
-    # the sprout, grown up: taller stem, two leaf pairs and a golden flower
+def mega_flower(m):
+    """The sprout, grown up: taller stem, two leaf pairs and a big glowing golden flower."""
+    m.E((0.5, 0.2, 0.5), (0, 3.78, 0.05), YEL2, paint=True)
     m.seg((0, 3.75, 0.05), (0.05, 4.5, 0.0), 0.17, STEM)
     m.seg((0.05, 4.5, 0.0), (-0.02, 5.05, 0.02), 0.15, STEM)
     for sd in (-1, 1):
         m.E((1.25, 0.14, 0.6), (sd * 0.6, 5.0, 0.0), LEAF, (0, sd * 8, sd * 26))
-        m.E((0.9, 0.12, 0.45), (sd * 0.42, 4.55, 0.0), LEAF, (0, 90 + sd * 8, sd * 30))
-    fc = (-0.02, 5.2, -0.02)
-    for k in range(5):
-        a = math.radians(90 + k * 72)
-        d = (math.cos(a), math.sin(a) * 0.6, -0.35)
+        d = (sd * 0.62, 0.45, 0.62)
         dn = _norm(d)
-        m.add("E", (0.36, 0.1, 0.24), [fc[i] + dn[i] * 0.2 for i in range(3)], "#ffd84a", euler(dn, (0, 0.5, 1)))
-    m.E(0.24, (fc[0], fc[1], fc[2] - 0.06), "#ff9a1a", m="Neon")
+        m.add("E", (0.88, 0.12, 0.42), (0.05 + dn[0] * 0.42, 4.35 + dn[1] * 0.42, dn[2] * 0.42), LEAF,
+              euler(d, (0, 1, 0)))
+    fc = (-0.02, 5.32, -0.05)
+    for k in range(6):
+        a = math.radians(90 + k * 60)
+        d = (math.cos(a), math.sin(a), -0.25)
+        dn = _norm(d)
+        m.add("E", (0.5, 0.12, 0.3), [fc[i] + dn[i] * 0.28 for i in range(3)], "#ffd84a" if k % 2 else "#ffbf1f",
+              euler(dn, (0, 0.25, 1)))
+    m.E((0.34, 0.34, 0.24), (fc[0], fc[1], fc[2] - 0.06), "#ff9a1a", m="Neon")
+
+
+def _body_r(y, a):
+    k2 = 1 - ((y - BODY_C[1]) / (BODY_R[1] / 2)) ** 2
+    if k2 <= 0:
+        return 0.0
+    s, c = math.sin(a), math.cos(a)
+    return math.sqrt(k2) / math.sqrt((s / (BODY_R[0] / 2)) ** 2 + (c / (BODY_R[2] / 2)) ** 2)
+
+
+def _cpt(a, y, r):
+    return (math.sin(a) * r, y, BODY_C[2] + math.cos(a) * r)
 
 
 def mega_cape(m):
-    """Trapezoid cape: a narrow drape over the back of the head + a flaring lower sheet (boxes + wedges)."""
-    def frame(tilt):
-        t = math.radians(tilt)
-        return (0, math.cos(t), -math.sin(t)), (0, math.sin(t), math.cos(t))
+    """Red cape gathered at a gold brooch on the back of the head and fanning out over the round back:
+    pleated fabric strips that hug the head, then hang free and flare, with a gold hem and a star emblem."""
+    G = _cpt(0, 3.18, _body_r(3.18, 0) + 0.04)               # gather point (brooch)
+    cols = (-46, -23, 0, 23, 46)
+    centre_lower = None
+    for ad in cols:
+        a = math.radians(ad)
+        e = a * 0.72
+        tx = (math.cos(a), 0, -math.sin(a))
+        # upper strip: from the brooch over the back of the head down to the equator
+        g = (G[0] + math.sin(a) * 0.12, G[1], G[2])
+        E = _cpt(e, 1.98, _body_r(1.98, e) + 0.08)
+        mid = [(g[i] + E[i]) / 2 for i in range(3)]
+        rc = math.hypot(mid[0], mid[2] - BODY_C[2])
+        ang = math.atan2(mid[0], mid[2] - BODY_C[2])
+        push = max(0.0, _body_r(mid[1], ang) + 0.08 - rc)
+        mid = [mid[0] + math.sin(ang) * push, mid[1], mid[2] + math.cos(ang) * push]
+        up = _norm([g[i] - E[i] for i in range(3)])
+        L = math.dist(g, E)
+        txu = _norm([math.cos(e), 0, -math.sin(e)])
+        m.add("B", (0.62, L + 0.16, 0.11), mid, RED, euler(txu, up), m="Fabric")
+        # lower strip: hangs free and flares out
+        B = _cpt(a, 0.4, _body_r(BODY_C[1], a) + 0.5)
+        up2 = _norm([E[i] - B[i] for i in range(3)])
+        L2 = math.dist(E, B)
+        c2 = [(E[i] + B[i]) / 2 for i in range(3)]
+        m.add("B", (0.82, L2 + 0.1, 0.11), c2, RED, euler(tx, up2), m="Fabric")
+        hem = [B[i] + up2[i] * 0.06 for i in range(3)]
+        m.add("B", (0.84, 0.2, 0.15), hem, GOLDC, euler(tx, up2), m="Fabric")
+        if ad == 0:
+            centre_lower = (c2, up2, tx)
+    # gold brooch where the cape is gathered
+    n = _norm([G[0], G[1] - BODY_C[1], G[2]])
+    m.add("C", (0.16, 0.5, 0.5), [G[i] + n[i] * 0.06 for i in range(3)], GOLDC, euler(n, (0, 1, 0)))
+    m.add("C", (0.1, 0.28, 0.28), [G[i] + n[i] * 0.12 for i in range(3)], RED2, euler(n, (0, 1, 0)))
+    # star emblem on the back
+    c2, up2, tx = centre_lower
+    nrm = _norm(_cross(tx, up2))
+    if nrm[2] < 0:
+        nrm = [-v for v in nrm]
+    pc = [c2[i] + up2[i] * 0.05 for i in range(3)]
+    m.add("C", (0.08, 0.9, 0.9), [pc[i] + nrm[i] * 0.07 for i in range(3)], GOLDC, euler(nrm, up2))
+    star(m, [pc[i] + nrm[i] * 0.12 for i in range(3)], 0.34, "#fff06a", nrm)
 
-    def sheet(top, bot, w_top, w_bot, color, th=0.12):
-        up = _norm([top[i] - bot[i] for i in range(3)])
-        n = _norm(_cross((1, 0, 0), up))  # points backwards (+Z)
-        L = math.sqrt(sum((top[i] - bot[i]) ** 2 for i in range(3)))
-        c = [(top[i] + bot[i]) / 2 for i in range(3)]
-        m.add("B", (w_top, L, th), c, color, euler((1, 0, 0), up), m="Fabric")
-        wx = (w_bot - w_top) / 2
-        if wx > 0.02:
-            for sd in (-1, 1):
-                xa = [sd * v for v in n]
-                cc = [c[0] + sd * (w_top / 2 + wx / 2), c[1], c[2]]
-                m.add("W", (th, L, wx), cc, color, euler(xa, up), m="Fabric")
-        return up, n
 
-    top, mid, bot = (0, 3.55, 1.02), (0, 2.45, 1.8), (0, 0.16, 2.3)
-    sheet(top, mid, 1.3, 2.0, RED2)
-    up, n = sheet(mid, bot, 2.0, 4.5, RED)
-    m.E((1.5, 0.34, 0.36), (0, 3.52, 1.0), RED2, (-34, 0, 0), m="Fabric")   # rolled collar
-    m.add("B", (4.52, 0.18, 0.16), [bot[i] + up[i] * 0.07 + n[i] * 0.02 for i in range(3)], GOLDC,
-          euler((1, 0, 0), up))
-    # star on the back
-    up2, n2 = up, n
-    c = [mid[i] + (bot[i] - mid[i]) * 0.36 for i in range(3)]
-    m.add("C", (0.08, 1.0, 1.0), [c[i] + n2[i] * 0.08 for i in range(3)], GOLDC, euler(n2, up2))
-    star(m, [c[i] + n2[i] * 0.13 for i in range(3)], 0.36, "#fff06a", n2)
+def mega_mallet(m):
+    """Giant squeaky toy mallet held upright in the right fist: the signature 'BONK'."""
+    base, top = (2.3, 0.28, -0.62), (2.48, 3.45, -0.62)
+    hd = _norm([top[i] - base[i] for i in range(3)])
+    m.seg(base, top, 0.24, "#c98a4b")                                   # wooden handle
+    for t, col in ((0.06, RED), (0.62, WHITE), (0.75, RED)):
+        p = [base[i] + hd[i] * 3.17 * t for i in range(3)]
+        m.add("C", (0.12, 0.29, 0.29), p, col, euler(hd, (0, 0, 1)))
+    m.add("E", (0.36, 0.36, 0.36), [base[i] - hd[i] * 0.06 for i in range(3)], RED)   # pommel
+    # head: red barrel with yellow squeaky end caps and bellows rings, across the top of the handle
+    hc = [top[i] + hd[i] * 0.42 for i in range(3)]
+    ax = _norm(_cross(hd, (0, 0, 1)))
+    ax = [-v for v in ax] if ax[0] < 0 else ax
+    m.add("C", (1.5, 0.98, 0.98), hc, RED, euler(ax, hd))
+    for sg in (-1, 1):
+        m.add("C", (0.16, 1.06, 1.06), [hc[i] + ax[i] * sg * 0.78 for i in range(3)], "#ffd84a", euler(ax, hd))
+        m.add("C", (0.08, 0.6, 0.6), [hc[i] + ax[i] * sg * 0.87 for i in range(3)], "#ff9a1a", euler(ax, hd))
+        m.add("C", (0.08, 1.02, 1.02), [hc[i] + ax[i] * sg * 0.32 for i in range(3)], RED2, euler(ax, hd))
 
 
 def mega_boots(m):
@@ -313,7 +369,7 @@ def build(stage=1):
     if not mega:
         arms(m)
         sprout(m)
-        bandaid(m)
+        bonk_bump(m)
         sneakers(m)
         return m
 
@@ -321,10 +377,11 @@ def build(stage=1):
     mega_mask(m)
     mega_belt(m)
     arms(m, cuff=GOLDC)
-    mega_hair(m)
+    mega_flower(m)
     mega_cape(m)
     mega_boots(m)
-    bandaid(m)
+    mega_mallet(m)
+    bonk_bump(m)
     ladybug(m, (-2.36, 3.6, -0.55), yaw=25, s=1.7, cape=True)
     m.fx.append("sparkle")
     return m

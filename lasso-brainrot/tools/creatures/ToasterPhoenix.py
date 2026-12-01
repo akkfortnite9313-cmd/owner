@@ -201,8 +201,9 @@ def crest(m, mega=False):
     f = Frame(m, (0, TOP + 0.35, -0.35), (0, 0, -6))
     toast(f, (0, 0.0, 0), 1.45, 1.5, 0.2, GCRUST if mega else CRUST, GCRUMB if mega else CRUMB)
     if not mega:
-        m.seg((0.3, TOP - 0.05, 0.35), (0.5, TOP + 0.8, 0.45), 0.48, FLAME_O, kind="E", m="Neon")
-        m.seg((0.32, TOP + 0.0, 0.35), (0.44, TOP + 0.55, 0.4), 0.26, FLAME_Y, kind="E", m="Neon")
+        for x, tx, h, col in ((0.0, 0.05, 1.15, FLAME_O), (-0.55, -0.8, 0.8, FLAME_R), (0.55, 0.8, 0.85, FLAME_R)):
+            m.seg((x, TOP - 0.05, 0.38), (tx, TOP + h, 0.5), 0.46, col, kind="E", m="Neon")
+        m.seg((0.0, TOP + 0.0, 0.38), (0.05, TOP + 0.7, 0.45), 0.26, FLAME_Y, kind="E", m="Neon")
 
 
 def wings(m, mega=False):
@@ -217,12 +218,19 @@ def wings(m, mega=False):
             L = 0.75 + (0.08 if mega else 0.0)
             p = (sd * (0.25 + math.sin(a) * L), math.cos(a) * L - 0.1 - t * 0.15, 0.12 * i)
             w_, h_ = (1.15, 1.35) if not mega else (1.2 + 0.1 * t, 1.45 + 0.1 * t)
-            if mega:
-                g = Frame(m, f.pt(p), (0, 0, 0))
-                g.R = mm(f.R, _rot((0, 0, -sd * ang)))
-                g.B((w_ * 1.1, h_ * 0.64, 0.12), (0, -h_ * 0.2, 0), FLAME_O, m="Neon")  # glowing rim
-                g.E((w_ * 1.26, h_ * 0.7, 0.12), (0, h_ * 0.19, 0), FLAME_O, m="Neon")
             toast(f, p, w_, h_, 0.18, crust, crumb, rz=-sd * ang, marks=i == 0)
+        # flame flight feathers fanning out behind the toast slices (they make the toast read as wings)
+        feathers = (((22, 2.0), (48, 1.85), (74, 1.5)) if not mega else
+                    ((6, 2.5), (24, 2.8), (42, 2.65), (60, 2.3), (76, 1.7)))
+        for j, (phi, L) in enumerate(feathers):
+            a = math.radians(phi)
+            root = (sd * 0.15, -0.05, -0.12)
+            d = (sd * math.sin(a), math.cos(a), 0)
+            c = [root[k] + d[k] * L / 2 for k in range(3)]
+            f.E((0.5 if mega else 0.42, L, 0.14), c, FLAME_R if j % 2 else FLAME_O, (0, 0, -sd * phi), m="Neon")
+            if mega and j in (1, 2, 3):
+                c2 = [root[k] + d[k] * L * 0.4 for k in range(3)]
+                f.E((0.26, L * 0.6, 0.18), c2, FLAME_Y, (0, 0, -sd * phi), m="Neon")
 
 
 def tail(m, mega=False):
@@ -246,7 +254,7 @@ def legs(m):
         for k in (-1, 0, 1):
             a = math.radians(k * 32)
             m.E((0.15, 0.12, 0.55), (x + math.sin(a) * 0.24, 0.07, -0.05 - 0.24 * math.cos(a)), LEG, (0, -k * 32, 0))
-        m.E((0.13, 0.1, 0.34), (x, 0.06, 0.18), LEG)
+        m.E((0.13, 0.1, 0.34), (x, 0.06, 0.14), LEG)
 
 
 def cord(m):
@@ -273,7 +281,7 @@ def flame_crown(m):
         m.seg(base, mid, 0.28, FLAME_Y, kind="E", m="Neon")
     for sz in (-1, 1):
         m.C(W - 2 * R + 0.02, 0.18, (0, TOP - 0.02, sz * (D / 2 - 0.12)), GOLD, axis="x", m="Metal")
-    m.E(0.24, (0, TOP + 0.04, -(D / 2 - 0.12)), "#ff2a6a", m="Neon")
+    m.E(0.24, (0, TOP + 0.04, -(D / 2 - 0.12)), FLAME_O, m="Neon")
 
 
 def build(stage=1):

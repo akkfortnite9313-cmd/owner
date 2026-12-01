@@ -228,7 +228,9 @@ local function dot(parent: Instance, text: string, color: Color3, size: number, 
 	d.ZIndex = 5
 	d.Visible = false
 	gradient(d, color)
-	corner(d, math.floor(size / 2))
+	local round = Instance.new("UICorner")
+	round.CornerRadius = UDim.new(0.5, 0) -- stays round while the size pulses
+	round.Parent = d
 	stroke(d, 2.5)
 	stroke(d, 1.5, Enum.ApplyStrokeMode.Contextual)
 	local pad = Instance.new("UIPadding")
@@ -321,14 +323,12 @@ local function getBuilder(): any
 	if builderMod or builderFailed then
 		return builderMod
 	end
-	local ok, mod = pcall(function()
-		local shared = ReplicatedStorage:FindFirstChild("Shared")
-		local ms = shared and shared:FindFirstChild("CreatureBuilder")
-		if ms and ms:IsA("ModuleScript") then
-			return require(ms)
-		end
-		return nil
-	end)
+	local shared = ReplicatedStorage:FindFirstChild("Shared")
+	local ms = shared and shared:FindFirstChild("CreatureBuilder")
+	if not (ms and ms:IsA("ModuleScript")) then
+		return nil -- not replicated yet: try again next time instead of giving up for the session
+	end
+	local ok, mod = pcall(require, ms)
 	if ok and type(mod) == "table" and type(mod.Build) == "function" then
 		builderMod = mod
 	else
@@ -336,6 +336,19 @@ local function getBuilder(): any
 		warn("[Hud] CreatureBuilder unavailable: " .. tostring(mod))
 	end
 	return builderMod
+end
+
+-- Index data comes from the save: the server answers GetIndex with an empty book until the profile
+-- is loaded, and it sets the IndexBonus attribute (ctx.Sync) once it is. Wait for that first.
+local function waitForSave(timeout: number): boolean
+	local t0 = os.clock()
+	while player:GetAttribute("IndexBonus") == nil do
+		if os.clock() - t0 >= timeout then
+			return false
+		end
+		task.wait(0.25)
+	end
+	return true
 end
 
 -- GetIndex result -> { Found = {[id]=true}, Mega = {[id]=true}, Claimed = {[zoneId:number]=true} }
@@ -370,6 +383,7 @@ local function normalizeIndex(raw: any): any
 	return out
 end
 
+local FETCH_TIMEOUT = 12 -- seconds to wait for GetIndex
 local CARD_W, CARD_H, VP_H = 142, 168, 104
 local FOV = 30
 local TAN_V = math.tan(math.rad(FOV / 2))
@@ -677,6 +691,7 @@ local function buildIndex(gui: ScreenGui, indexBtn: TextButton, hooks: any): any
 	-- phones: 30 Hz rotation is plenty for a slow turntable and halves viewport re-renders
 	local spinStep = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and (1 / 30) or 0
 	local claimTween: Tween? = nil
+	local claimPulsing = false
 	local dotTween: Tween? = nil
 	local lastHint = -math.huge
 
@@ -775,6 +790,10 @@ local function buildIndex(gui: ScreenGui, indexBtn: TextButton, hooks: any): any
 	end
 
 	local function setClaimPulse(on: boolean)
+		if on == claimPulsing then
+			return -- refreshes must not restart (and re-create) the looping tween
+		end
+		claimPulsing = on
 		if claimTween then
 			claimTween:Cancel()
 			claimTween = nil
@@ -1016,14 +1035,30 @@ local function buildIndex(gui: ScreenGui, indexBtn: TextButton, hooks: any): any
 			warn("[Hud] GetIndex remote missing")
 			return nil
 		end
-		local ok, res = pcall(function()
-			return (rf :: RemoteFunction):InvokeServer()
+		-- InvokeServer never returns if the server has no OnServerInvoke (e.g. its script broke):
+		-- give up after a while so the panel and the CLAIM button can never hang on "..."
+		local done = false
+		local result: any = nil
+		task.spawn(function()
+			local ok, res = pcall(function()
+				return (rf :: RemoteFunction):InvokeServer()
+			end)
+			if ok then
+				result = normalizeIndex(res)
+			else
+				warn("[Hud] GetIndex failed: " .. tostring(res))
+			end
+			done = true
 		end)
-		if not ok then
-			warn("[Hud] GetIndex failed: " .. tostring(res))
-			return nil
+		local t0 = os.clock()
+		while not done do
+			if os.clock() - t0 > FETCH_TIMEOUT then
+				warn("[Hud] GetIndex timed out")
+				return nil
+			end
+			task.wait(0.05)
 		end
-		return normalizeIndex(res)
+		return result
 	end
 
 	local function refetchQuiet()
@@ -1044,6 +1079,10 @@ local function buildIndex(gui: ScreenGui, indexBtn: TextButton, hooks: any): any
 		updateTabs()
 		selectTab(currentTab)
 		task.spawn(function()
+			waitForSave(10)
+			if my ~= session then
+				return
+			end
 			local fresh = fetchIndex()
 			if my ~= session then
 				return
@@ -1096,6 +1135,9 @@ local function buildIndex(gui: ScreenGui, indexBtn: TextButton, hooks: any): any
 		local zoneId = currentTab
 		if claimPending[zoneId] then
 			return
+		end
+		if not loaded or not data then
+			return -- still loading: zoneStatus would wrongly say "find N more"
 		end
 		local found, total, claimed, claimable = zoneStatus(zoneId)
 		local zone = zoneById(zoneId)
@@ -1173,8 +1215,14 @@ local function buildIndex(gui: ScreenGui, indexBtn: TextButton, hooks: any): any
 			end)
 		end
 	end)
-	-- first fetch in the background so the menu dot can show claimable rewards
-	task.delay(5, refetchQuiet)
+	-- first fetch in the background (once the save is loaded) so the menu dot can show claimable rewards
+	task.spawn(function()
+		waitForSave(90)
+		task.wait(1)
+		if not data then
+			refetchQuiet()
+		end
+	end)
 
 	updateHeader()
 	updateTabs()
@@ -1696,20 +1744,32 @@ function Hud.Build()
 		table.insert(pulseTweens, tween(pingStroke, ringInfo, { Transparency = 1 }))
 	end
 
-	local lastAction = ""
+	-- Main.client calls this every frame: only touch instances when something changed, and
+	-- allocate nothing (no string building) on the unchanged path.
+	local lastActionText: string? = nil
+	local lastActionColor: Color3? = nil
+	local lastIsPull = false
+	local lastHint: string? = nil
 	-- pulse: optional; when nil it is inferred (in-range hint mentions "Tap", or the button says PULL)
 	function api.SetAction(text: string, color: Color3, hint: string?, pulse: boolean?)
-		local key = text .. tostring(color)
-		if key ~= lastAction then
-			lastAction = key
-			actionBtn.Text = text
+		if text ~= lastActionText then
+			lastActionText = text
+			lastIsPull = string.find(tostring(text), "PULL", 1, true) ~= nil
+			actionBtn.Text = tostring(text)
+		end
+		if color ~= lastActionColor and typeof(color) == "Color3" then
+			lastActionColor = color
 			paint(actionBtn, color)
 		end
-		actionHint.Text = hint or ""
-		local isPull = string.find(text, "PULL", 1, true) ~= nil
+		local h = hint or ""
+		if h ~= lastHint then
+			lastHint = h
+			actionHint.Text = h
+		end
+		local isPull = lastIsPull
 		local on = pulse
 		if on == nil then
-			on = isPull or (hint ~= nil and string.find(hint, "Tap", 1, true) ~= nil)
+			on = isPull or string.find(h, "Tap", 1, true) ~= nil
 		end
 		setPulse(on and (isPull and "pull" or "lasso") or "none")
 	end
@@ -1849,11 +1909,38 @@ function Hud.Build()
 	scale.Parent = gui
 	local function rescale()
 		local cam = workspace.CurrentCamera
-		local y = cam and cam.ViewportSize.Y or 720
+		local y = cam and cam.ViewportSize.Y or 0
+		if y <= 1 then
+			y = 720 -- camera not ready yet
+		end
 		scale.Scale = math.clamp(y / 720, 0.6, 1.2)
 	end
-	rescale()
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	-- CurrentCamera can be nil for a moment or get replaced: never index it blindly (an error
+	-- here would abort Hud.Build and leave the whole client without UI)
+	local camConn: RBXScriptConnection? = nil
+	local function bindCamera()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+		local cam = workspace.CurrentCamera
+		if cam then
+			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+		end
+		rescale()
+	end
+	bindCamera()
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+
+	-- load the big creature model table now, while the loading screen still covers the game,
+	-- so the first INDEX open does not hitch
+	task.spawn(function()
+		if not game:IsLoaded() then
+			game.Loaded:Wait()
+		end
+		task.wait(0.5)
+		getBuilder()
+	end)
 
 	return api
 end

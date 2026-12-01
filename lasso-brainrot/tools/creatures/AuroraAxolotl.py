@@ -1,11 +1,14 @@
 """AuroraAxolotl - brainrot design. build(stage): 1 = normal, 2 = Mega (evolved).
 
-Stage 1: a pastel-pink chibi axolotl standing on stubby legs: wide round head with a huge happy smile, big
-glossy violet eyes, blush and freckles, six feathery gill fronds that glow in aurora colours (neon green /
-purple / pink filaments with glowing tips), lavender spots, a creamy belly, a waving four-fingered hand and a
-long tail with a translucent glowing aurora fin running from the head down the back to the tail tip.
-Mega: Cosmic Axolotl - a gold star crown with a big glowing star, longer star-tipped gills, a starry violet
-cosmic body with neon star freckles, a nebula fin, and two floating aurora ribbons swirling around it.
+Stage 1: a pastel-pink chibi axolotl standing on stubby legs: a wide round head with a sweet little smile,
+big glossy violet eyes, blush and freckles, six feathery gill fronds that glow in aurora colours (neon green /
+purple / pink filaments with glowing tips), soft lavender spots, a creamy belly, a waving hand, a glowing
+aurora crest of fin scallops running down the spine (green -> teal -> purple -> pink) and a translucent glowing
+paddle fin on the tail. A tiny icy snowflake hair clip.
+Mega: Moon Rider Axolotl - lilac skin with glowing star freckles, standing in a big glowing crescent moon
+(craters, twinkle stars on its horns), a gold circlet with a glowing teardrop moonstone, longer aurora
+gills tipped with twinkle stars, a taller aurora crest, a big nebula tail fin with sparkles and a glowing
+wish-star cradled in both hands.
 """
 import math  # noqa: F401
 import random  # noqa: F401
@@ -78,36 +81,17 @@ def disc(md, pos, n, d, th, color, **kw):
     md.add("C", (th, d, d), list(pos), color, euler(n, up), **kw)
 
 
-def star(m, pos, s, color, normal=(0, 0, -1), mat="Neon"):
-    """5-point star (centre disc + 10 half-point wedges) lying on a plane with the given normal."""
-    n = _norm(normal)
-    ref = [0, 1, 0] if abs(n[1]) < 0.9 else [0, 0, -1]
-    t = _norm(_cross(n, ref))
-    u = _cross(n, t)
-    if u[1] < 0:
-        u = [-v for v in u]
-        t = [-v for v in t]
-    m.add("C", (0.1, s * 0.9, s * 0.9), list(pos), color, euler(n, u), m=mat)
-    h, w = s * 0.62, s * 0.5
-    for k in range(5):
-        a = math.radians(90 + k * 72)
-        dirv = [t[i] * math.cos(a) + u[i] * math.sin(a) for i in range(3)]
-        ray = [pos[i] + dirv[i] * (s * 0.36 + h / 2) for i in range(3)]
-        for sg in (1, -1):
-            xa = [sg * v for v in n]
-            zl = _cross(xa, dirv)
-            c = [ray[i] - zl[i] * w / 4 for i in range(3)]
-            m.add("W", (0.1, h, w / 2), c, color, euler(xa, dirv), m=mat)
-
-
 # ------------------------------------------------------------------ palette + body frame
-PINK, PINK2, BELLY, SPOT = "#ffa3cf", "#f27fb8", "#ffdcec", "#b98cff"
+PINK, PINK2, BELLY, SPOT = "#ffa3cf", "#f27fb8", "#ffdcec", "#c49bff"
 IRIS = "#6a2fa8"
 AUR = ("#2bff8f", "#a45bff", "#ff4fc8")          # aurora neon: green, purple, pink
 AUR_D = ("#12c96b", "#7b35f0", "#f0309f")        # deeper versions for the frond stalks
-COSMIC, COSMIC2 = "#c39bff", "#a77cf2"
+CREST = ("#19e57a", "#14d6b4", "#1fb3ff", "#5a6bff", "#9446ff", "#d23cf0", "#ff3dbb")
+LILAC, LILAC2, LBELLY = "#d7a6ff", "#b783f2", "#f8e4ff"
+STARC, MOON, CRATER = "#fff3b0", "#ffeb99", "#f2c552"
+LIFT = 0.85                                      # Mega stands in the crescent moon
 
-HEAD_C, HEAD_R = (0, 3.95, -0.25), (3.7, 2.5, 2.8)
+HEAD_C, HEAD_R = (0, 4.0, -0.25), (3.6, 2.65, 2.7)
 BODY_C, BODY_R = (0, 1.7, 0.2), (2.5, 2.7, 2.3)
 
 
@@ -119,115 +103,144 @@ def hz(x, y):
     return Model.front(HEAD_C, HEAD_R, x, y)
 
 
+def skin(mega):
+    return (LILAC, LILAC2, LBELLY) if mega else (PINK, PINK2, BELLY)
+
+
 def body(m, mega=False):
-    skin = COSMIC if mega else PINK
-    m.E(HEAD_R, HEAD_C, skin, paint=True)
-    m.E(BODY_R, BODY_C, skin, paint=True)
-    m.E((1.45, 1.75, 1.0), (0, 1.55, -0.66), BELLY, paint=True)
-    # tail: three tapering segments sweeping back and up
-    m.seg((0, 1.15, 0.9), (0, 0.75, 2.2), 1.15, skin, kind="E", paint=True)
-    m.seg((0, 0.75, 2.1), (0, 0.85, 3.0), 0.78, skin, kind="E", paint=True)
-    m.seg((0, 0.85, 2.9), (0, 1.25, 3.65), 0.46, skin, kind="E", paint=True)
+    sk, sk2, bel = skin(mega)
+    m.E(HEAD_R, HEAD_C, sk, paint=True)
+    m.E(BODY_R, BODY_C, sk, paint=True)
+    m.E((1.45, 1.75, 1.0), (0, 1.55, -0.66), bel, paint=True)
+    # tail: two tapering segments sweeping back, ending in a glowing paddle fin
+    m.seg((0, 1.2, 0.9), (0, 0.8, 2.25), 1.1, sk, kind="E", paint=True)
+    m.seg((0, 0.82, 2.1), (0, 1.0, 3.25), 0.7, sk, kind="E", paint=True)
+    fin_up = _norm((0, 1, -0.22))
+    if mega:
+        m.add("E", (0.08, 1.75, 2.75), (0, 1.12, 2.95), "#7b6bff", euler((1, 0, 0), fin_up), m="Neon", tr=0.3)
+        m.add("E", (0.12, 1.1, 1.85), (0, 1.1, 3.0), "#ff6fd8", euler((1, 0, 0), fin_up), m="Neon", tr=0.25)
+        for (y, z, s) in ((1.62, 3.55, 0.36), (0.72, 3.35, 0.28)):
+            twinkle(m, (0, y, z), s, STARC, (1, 0, 0))
+    else:
+        m.add("E", (0.08, 1.3, 2.25), (0, 1.0, 2.85), AUR[2], euler((1, 0, 0), fin_up), m="Neon", tr=0.3)
+        m.add("E", (0.12, 0.75, 1.45), (0, 1.0, 2.95), "#ffb3e6", euler((1, 0, 0), fin_up), m="Neon", tr=0.2)
     # stubby hind legs with four toes
     for sd in (-1, 1):
         x = sd * 0.92
-        m.E((0.85, 0.9, 1.05), (x, 0.45, -0.15), skin, paint=True)
+        m.E((0.88, 0.92, 1.05), (x, 0.46, -0.15), sk, paint=True)
         for t in range(4):
             a = math.radians(-sd * (t - 1.5) * 22)
-            m.E((0.2, 0.18, 0.32), (x + math.sin(a) * 0.42 + sd * 0.05, 0.1, -0.15 - math.cos(a) * 0.5),
-                COSMIC2 if mega else PINK2,
-                (0, math.degrees(a), 0))
+            m.E((0.2, 0.18, 0.32), (x + math.sin(a) * 0.42 + sd * 0.05, 0.1, -0.15 - math.cos(a) * 0.5), sk2,
+                (0, math.degrees(a), 0), paint=True)
+
+
+def twinkle(m, pos, s, color, n=(0, 0, -1)):
+    """4-point twinkle star: two crossed slim ellipsoids lying in the plane perpendicular to n."""
+    n = _norm(n)
+    ref = (0, 1, 0) if abs(n[1]) < 0.9 else (0, 0, 1)
+    u = _norm(_cross(ref, n))
+    v = _cross(n, u)
+    m.add("E", (s, s * 0.26, 0.07), list(pos), color, euler(u, v), m="Neon")
+    m.add("E", (s * 1.35, s * 0.26, 0.07), list(pos), color, euler(v, [-a for a in u]), m="Neon")
 
 
 def face(m, mega=False):
+    sk = skin(mega)[0]
     for sd in (-1, 1):
-        x = sd * 0.95
-        m.eye(x, 4.15, hz(x, 4.15) + 0.13, 1.08, iris=IRIS, look=(-0.15, -0.05), blink=COSMIC if mega else PINK)
-        decal(m, "C", (0.06, 0.55, 0.55), HEAD_C, HEAD_R, on_head(sd * 1.45, 3.6), BLUSH, sink=-0.02, tr=0.15)
-        for (fx, fy) in ((1.3, 3.85), (1.62, 3.82)):
-            decal(m, "C", (0.05, 0.1, 0.1), HEAD_C, HEAD_R, on_head(sd * fx, fy), "#e0609a", sink=-0.025)
-    # huge axolotl smile hugging the curved face, with a little open middle and tongue
-    n = 7
+        x = sd * 0.92
+        m.eye(x, 4.12, hz(x, 4.12) + 0.14, 1.14, iris=IRIS, look=(-0.15, -0.05), blink=sk)
+        decal(m, "C", (0.06, 0.5, 0.5), HEAD_C, HEAD_R, on_head(sd * 1.38, 3.62), BLUSH, sink=-0.02, tr=0.15)
+        for (fx, fy) in ((1.22, 3.92), (1.55, 3.86)):
+            if mega:
+                decal(m, "C", (0.05, 0.12, 0.12), HEAD_C, HEAD_R, on_head(sd * fx, fy), STARC, sink=-0.025, m="Neon")
+            else:
+                decal(m, "C", (0.05, 0.1, 0.1), HEAD_C, HEAD_R, on_head(sd * fx, fy), "#e0609a", sink=-0.025)
+    # sweet axolotl smile hugging the curved face, with a little open middle and tongue
+    n = 5
     for i in range(n):
         t = (i - (n - 1) / 2) / ((n - 1) / 2)
-        x = t * 0.85
-        y = 3.32 + t * t * 0.2
-        m.B((0.3, 0.075, 0.1), (x, y, hz(x, y) + 0.02), MOUTH, (0, -t * 28, t * 26))
-    m.E((0.42, 0.26, 0.2), (0, 3.26, hz(0, 3.26) + 0.04), MOUTH)
-    m.E((0.24, 0.12, 0.12), (0, 3.21, hz(0, 3.21) - 0.0), TONGUE)
+        x = t * 0.5
+        y = 3.5 + t * t * 0.16
+        m.B((0.27, 0.075, 0.1), (x, y, hz(x, y) + 0.02), MOUTH, (0, -t * 18, t * 24))
+    m.E((0.34, 0.22, 0.2), (0, 3.45, hz(0, 3.45) + 0.04), MOUTH)
+    m.E((0.2, 0.1, 0.12), (0, 3.41, hz(0, 3.41) - 0.005), TONGUE)
 
 
-def spots(m):
-    for (x, y) in ((-0.55, 5.0), (0.75, 4.95), (0.1, 5.15), (-1.25, 4.6), (1.3, 4.55)):
-        d = (x - HEAD_C[0], y - HEAD_C[1], 0.25)
-        decal(m, "C", (0.06, 0.3, 0.3), HEAD_C, HEAD_R, (d[0], d[1], 0.2), SPOT, sink=-0.01)
-    for (x, y, z) in ((0.75, 2.4, 1.0), (-0.85, 1.9, 1.05)):
-        decal(m, "C", (0.06, 0.32, 0.32), BODY_C, BODY_R, (x, y - BODY_C[1], z), SPOT, sink=-0.01)
+def back_pt(c, r, deg):
+    """Point + normal on the back (+Z) of an ellipsoid in the x = 0 plane, deg measured from +Z toward +Y."""
+    a = math.radians(deg)
+    return surf(c, r, (0, math.sin(a), math.cos(a)))
+
+
+def crest(m, mega=False):
+    """Glowing aurora fin scallops running down the spine from the crown of the head to the tail."""
+    pts = [back_pt(HEAD_C, HEAD_R, d) for d in (74, 50, 26)] + [back_pt(BODY_C, BODY_R, d) for d in (58, 34, 10)]
+    pts.append(((0, 1.62, 1.55), _norm((0, 1, 0.25))))          # on top of the tail root
+    k = 1.2 if mega else 1.0
+    for i, (p, n) in enumerate(pts):
+        h = (1.05 if i < 3 else 0.95 if i < 6 else 0.75) * k
+        L = 1.05 if i < 6 else 0.9
+        m.add("E", (0.1, h, L), _add(p, n, h * 0.24), CREST[i], euler((1, 0, 0), n), m="Neon", tr=0.05)
+
+
+def spots(m, mega=False):
+    if mega:
+        return
+    for (x, y) in ((-0.55, 5.05), (0.7, 4.98), (-1.3, 4.62), (1.32, 4.55)):
+        decal(m, "E", (0.32, 0.08, 0.3), HEAD_C, HEAD_R, (x, y - HEAD_C[1], 0.25), SPOT, sink=-0.0, paint=True)
+    for (x, y, z) in ((0.78, 2.4, 0.9), (-0.85, 1.95, 0.95), (0.95, 1.2, 0.6)):
+        decal(m, "E", (0.34, 0.08, 0.32), BODY_C, BODY_R, (x, y - BODY_C[1], z), SPOT, sink=-0.0, paint=True)
 
 
 def arms(m, mega=False):
-    # right arm resting on the belly, left arm waving
-    for sd, (p0, p1) in ((1, ((1.0, 2.55, -0.25), (1.4, 1.75, -0.75))), (-1, ((-1.0, 2.6, -0.25), (-1.75, 3.25, -0.6)))):
-        skin = COSMIC if mega else PINK
-        m.seg(p0, p1, 0.52, skin, kind="E", paint=True)
+    sk, sk2, _ = skin(mega)
+    if mega:   # both hands cradle a glowing wish-star in front of the belly
+        poses = ((1, ((0.95, 2.6, -0.3), (0.55, 2.0, -1.1))), (-1, ((-0.95, 2.6, -0.3), (-0.55, 2.0, -1.1))))
+    else:      # right arm resting on the belly, left arm waving
+        poses = ((1, ((1.0, 2.55, -0.25), (1.4, 1.75, -0.75))), (-1, ((-1.0, 2.6, -0.25), (-1.75, 3.25, -0.6))))
+    for sd, (p0, p1) in poses:
+        m.seg(p0, p1, 0.52, sk, kind="E", paint=True)
         hand = [p1[i] + (p1[i] - p0[i]) * 0.12 for i in range(3)]
-        m.E((0.5, 0.46, 0.44), hand, skin, paint=True)
+        m.E((0.5, 0.46, 0.44), hand, sk, paint=True)
         ax = _norm([p1[i] - p0[i] for i in range(3)])
         side = _norm(_cross(ax, (0, 0, 1)))
         for f in (-1, 0, 1):
             tipd = _norm([ax[i] + side[i] * f * 0.55 for i in range(3)])
-            m.seg(hand, [hand[i] + tipd[i] * 0.42 for i in range(3)], 0.15, COSMIC2 if mega else PINK2, kind="E")
+            m.seg(hand, [hand[i] + tipd[i] * 0.4 for i in range(3)], 0.15, sk2, kind="E", paint=True)
 
 
 GILLS = (  # (base y, base z, direction, length, colour index)
-    (4.85, 0.1, (0.55, 0.83, 0.05), 1.7, 0),
-    (4.3, 0.15, (0.93, 0.36, 0.06), 1.72, 1),
-    (3.7, 0.1, (0.95, -0.25, 0.08), 1.5, 2),
+    (4.9, 0.05, (0.66, 0.75, 0.08), 1.65, 0),
+    (4.32, 0.12, (0.95, 0.3, 0.1), 1.72, 1),
+    (3.72, 0.08, (0.93, -0.32, 0.1), 1.5, 2),
 )
 
 
 def gills(m, mega=False):
+    sk2 = skin(mega)[1]
     for sd in (-1, 1):
         for (by, bz, d, L, ci) in GILLS:
-            L = L * (1.18 if mega else 1.0)
+            L = L * (1.2 if mega else 1.0)
             p, n = surf(HEAD_C, HEAD_R, (sd * 1.0, by - HEAD_C[1], bz - HEAD_C[2]))
             base = _add(p, n, -0.12)
             dv = _norm((sd * d[0], d[1], d[2]))
             tip = _add(base, dv, L)
             col = AUR[ci]
-            m.seg(base, _add(base, dv, L * 0.4), 0.42, COSMIC2 if mega else PINK2, kind="E", paint=True)
+            m.seg(base, _add(base, dv, L * 0.4), 0.44, sk2, kind="E", paint=True)
             m.seg(_add(base, dv, L * 0.3), tip, 0.3, AUR_D[ci], kind="E")
-            # feathery glowing filaments along the upper side of the stalk
+            # feathery glowing filaments, alternating sides of the stalk
             side = _norm(_cross(dv, (0, 0, 1)))
             if side[1] < 0:
                 side = [-v for v in side]
-            for k, t in enumerate((0.4, 0.62, 0.84)):
+            for k, t in enumerate((0.42, 0.62, 0.82)):
                 q = _add(base, dv, L * t)
-                fd = _norm([side[i] * 0.8 + dv[i] * 0.6 for i in range(3)])
-                m.seg(q, _add(q, fd, 0.5 - k * 0.07), 0.2, col, kind="E", m="Neon")
-            m.E(0.3 if mega else 0.28, _add(tip, dv, 0.05), "#fff2a8" if mega else col, m="Neon")
-
-
-def aurora_fin(m, mega=False):
-    """Translucent glowing crest from the back of the head down the back to the tail tip."""
-    tr = 0.18
-    if mega:
-        cols = ("#3fd2ff", "#a45bff", "#ff4fc8")
-    else:
-        cols = AUR
-    segs = (((0, 4.9, 0.85), (0, 2.9, 1.45), 0.85), ((0, 3.1, 1.4), (0, 1.35, 2.25), 0.8),
-            ((0, 1.5, 2.1), (0, 1.45, 3.75), 0.7))
-    for i, (a, b, h) in enumerate(segs):
-        d = _norm([b[k] - a[k] for k in range(3)])
-        c = [(a[k] + b[k]) / 2 for k in range(3)]
-        L = math.sqrt(sum((b[k] - a[k]) ** 2 for k in range(3)))
-        up = _norm(_cross((1, 0, 0), d))
-        if up[1] < 0:
-            up = [-v for v in up]
-        m.add("E", (0.1, h * (1.25 if mega else 1.0), L + 0.5), _add(c, up, 0.18), cols[i],
-              euler((1, 0, 0), up), m="Neon", tr=tr)
-    # tail underside fin
-    m.add("E", (0.1, 0.5, 1.6), (0, 0.55, 3.1), cols[2], euler((1, 0, 0), _norm((0, 1, 0.35))), m="Neon", tr=tr)
+                sg = 1 if k % 2 == 0 else -1
+                fd = _norm([side[i] * 0.8 * sg + dv[i] * 0.6 for i in range(3)])
+                m.seg(q, _add(q, fd, (0.5 - k * 0.06) * (1.15 if mega else 1.0)), 0.2, col, kind="E", m="Neon")
+            if mega:
+                twinkle(m, _add(tip, dv, 0.12), 0.62, STARC, (0, 0, -1))
+            else:
+                m.E(0.28, _add(tip, dv, 0.05), col, m="Neon")
 
 
 def snow_clip(m):
@@ -244,55 +257,59 @@ def snow_clip(m):
 
 
 # ------------------------------------------------------------------ Mega pieces
-def star_crown(m):
-    c = (0, 5.0, -0.3)
-    m.C(0.3, 1.75, c, GOLD, axis="y", m="Metal")
-    m.C(0.1, 1.82, (c[0], c[1] - 0.12, c[2]), "#e8a92a", axis="y", m="Metal")
-    for k in (0, 1, 3, 4):
-        a = math.radians(-90 + (k - 2) * 42)
-        b = (math.cos(a) * 0.8, 5.1, math.sin(a) * 0.8 - 0.3)
-        t = (math.cos(a) * 1.02, 5.62 - abs(k - 2) * 0.1, math.sin(a) * 1.02 - 0.3)
-        m.seg(b, t, 0.3, GOLD, kind="E", m="Metal")
-        m.E(0.2, t, "#ff7ad6" if k in (1, 3) else "#7dfcff", m="Neon")
-    # big glowing star at the front of the crown
-    m.seg((0, 5.1, -1.12), (0, 5.42, -1.15), 0.26, GOLD, m="Metal")
-    star(m, (0, 5.78, -1.15), 0.78, "#ffe14d", normal=(0, 0.12, -1))
+def moon_circlet(m):
+    """Gold circlet hugging the head with a glowing teardrop moonstone over the forehead."""
+    y = 4.98
+    k = math.sqrt(1 - ((y - HEAD_C[1]) / (HEAD_R[1] / 2)) ** 2)
+    m.E((HEAD_R[0] * k + 0.24, 0.26, HEAD_R[2] * k + 0.24), (0, y, HEAD_C[2]), GOLD, m="Metal")
+    zf = hz(0, y)
+    m.E((0.56, 0.5, 0.24), (0, y + 0.02, zf - 0.14), GOLD, m="Metal")              # setting
+    m.E((0.36, 0.52, 0.22), (0, y - 0.08, zf - 0.24), "#7dfcff", m="Neon")         # teardrop moonstone
+    m.E((0.24, 0.24, 0.2), (0, y - 0.38, zf - 0.04), "#7dfcff", m="Neon")
+    for sd in (-1, 1):                                                         # small side gems
+        x = sd * 0.75
+        m.E((0.2, 0.2, 0.12), (x, y, hz(x, y) - 0.16), "#ff7ad6", m="Neon")
+
+
+def crescent_moon(m):
+    """Big glowing crescent moon (horns up) lying on the ground; the axolotl stands in its hollow."""
+    cx, cy, cz, R = 0.0, 3.03, -0.1, 2.7
+    a0, a1, n = 198.0, 342.0, 9
+
+    def th(deg):                                   # thickness profile: fat middle, pointed horns
+        return 0.22 + 0.8 * math.sin(math.pi * (deg - a0) / (a1 - a0))
+
+    def pt(deg, dz=0.0):
+        a = math.radians(deg)
+        return (cx + math.cos(a) * R, cy + math.sin(a) * R, cz + dz)
+
+    step = (a1 - a0) / n
+    for i in range(n):
+        ov = step * 0.8
+        d0, d1 = a0 + i * step - (0 if i == 0 else ov), a0 + (i + 1) * step + (0 if i == n - 1 else ov)
+        m.seg(pt(d0), pt(d1), th((d0 + d1) / 2), MOON, kind="E")
+        m.parts[-1]["s"][2] *= 1.35                     # deeper moon (local Z = world Z for arcs in the XY plane)
+    for (deg, d) in ((236, 0.3), (262, 0.42), (298, 0.3), (318, 0.2)):     # craters on the front face
+        disc(m, pt(deg, -th(deg) * 1.35 / 2 + 0.05), (0, 0, -1), d, 0.06, CRATER)
+    for deg in (a0, a1):                                                   # twinkles on the horn tips
+        q = pt(deg)
+        twinkle(m, (q[0] * 1.03, q[1] + 0.3, q[2]), 0.7, STARC)
+
+
+def wish_star(m):
+    """Glowing wish-star cradled in both hands."""
+    c = (0, 2.08, -1.5)
+    m.E(0.66, c, "#fff6c8", m="Neon")
+    m.E(0.92, c, "#ffe14d", m="Glass", tr=0.55)
+    twinkle(m, (c[0], c[1], c[2] - 0.45), 1.0, "#ffffff")
 
 
 def cosmic_speckles(m):
-    rnd = random.Random(7)
-    pts = ((0.9, 2.3, 0.6), (-0.95, 1.6, 0.7), (0.5, 0.9, 1.0), (-0.4, 2.7, 1.0), (1.1, 1.3, -0.2),
-           (-1.15, 2.4, -0.1), (0.0, 0.85, 2.6), (0.25, 1.05, 3.2), (-0.35, 0.95, 1.9))
-    for (x, y) in ((-0.6, 5.0), (0.7, 4.98), (1.35, 4.5), (-1.3, 4.55)):
-        decal(m, "C", (0.06, 0.16, 0.16), HEAD_C, HEAD_R, (x, y - HEAD_C[1], 0.2), "#fff6c8", sink=-0.02, m="Neon")
-    for i, (x, y, z) in enumerate(pts):
-        if z > 1.5:
-            p = (x * 0.6, y + 0.32, z)
-            m.E(rnd.uniform(0.1, 0.16), p, "#fff6c8" if i % 2 else "#bff4ff", m="Neon")
-        else:
-            dd = rnd.uniform(0.13, 0.2)
-            decal(m, "C", (0.06, dd, dd), BODY_C, BODY_R,
-                  (x, y - BODY_C[1], z), "#fff6c8" if i % 2 else "#bff4ff", sink=-0.02, m="Neon")
-
-
-def ribbon(m, y0, r, tilt, a0, sweep, cols, n=10, zc=0.5, w0=0.12, w1=0.3):
-    """Floating aurora ribbon: thin glowing translucent strip along a tilted circular arc."""
-    def pt(a):
-        return (math.cos(a) * r, y0 + math.sin(a) * math.tan(math.radians(tilt)) * r, math.sin(a) * r + zc)
-    for k in range(n):
-        a, a2 = a0 + sweep * k / n, a0 + sweep * (k + 1) / n
-        p, q = pt(a), pt(a2)
-        d = _norm([q[i] - p[i] for i in range(3)])
-        c = [(p[i] + q[i]) / 2 for i in range(3)]
-        L = math.sqrt(sum((q[i] - p[i]) ** 2 for i in range(3)))
-        w = w0 + (w1 - w0) * math.sin(math.pi * (k + 0.5) / n)
-        m.add("E", (L + 0.32, w, 0.06), c, cols[k % len(cols)], euler(d, (0, 1, 0)), m="Neon", tr=0.2)
-
-
-def ribbons(m):
-    # low swirl around the legs and tail, and a high arc sweeping behind the head and gills
-    ribbon(m, 0.95, 2.3, 12, -2.4, 4.6, ("#2bff8f", "#3fd2ff"))
-    ribbon(m, 5.2, 2.45, -18, 0.15, 2.85, ("#ff4fc8", "#a45bff"), zc=0.4)
+    for (x, y) in ((-0.6, 5.2), (0.75, 5.15), (1.4, 4.62), (-1.45, 4.55)):
+        decal(m, "C", (0.06, 0.16, 0.16), HEAD_C, HEAD_R, (x, y - HEAD_C[1], 0.25), STARC, sink=-0.02, m="Neon")
+    for (x, y, z) in ((0.95, 2.2, 0.55), (-0.98, 1.55, 0.6), (1.05, 1.05, -0.2), (-1.12, 2.35, -0.1)):
+        decal(m, "C", (0.06, 0.17, 0.17), BODY_C, BODY_R, (x, y - BODY_C[1], z), "#bff4ff" if x < 0 else STARC,
+              sink=-0.02, m="Neon")
 
 
 # ------------------------------------------------------------------ build
@@ -303,15 +320,18 @@ def build(stage=1):
     face(m, mega)
     arms(m, mega)
     gills(m, mega)
-    aurora_fin(m, mega)
+    crest(m, mega)
+    spots(m, mega)
     if not mega:
-        spots(m)
         snow_clip(m)
         m.fx.append("sparkle")
         return m
-    # ---------------------------------------------------------------- Mega: Cosmic Axolotl
-    star_crown(m)
+    # ---------------------------------------------------------------- Mega: Moon Empress Axolotl
+    moon_circlet(m)
+    wish_star(m)
     cosmic_speckles(m)
-    ribbons(m)
+    for p in m.parts:                      # lift the axolotl into the hollow of the moon
+        p["p"][1] += LIFT
+    crescent_moon(m)
     m.fx.append("sparkle")
     return m
