@@ -11,7 +11,8 @@
 -- per-frame code allocates no tables. Inactive critters are parked out of sight under the map, and hidden ones
 -- (fish under water, leaves between falls) are not moved again once parked.
 -- Tumbleweeds, ducks and fish keep clear of props (lamp posts, cacti, the duck house): the Map parts near their
--- marker are scanned once, a few thousand descendants per frame (propScan), never per frame afterwards.
+-- marker are scanned once, from one shared snapshot of the Map within a per-frame budget (propScan), never per frame
+-- afterwards.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -597,15 +598,18 @@ local function stepSplash(c: any, dt: number, dur: number, rise: number, spread:
 end
 
 ----------------------------------------------------------------------
--- Props near a marker (gathered once per marker area, a few thousand Map descendants per frame, never per frame
--- afterwards). The parts' world boxes are kept as flat number lists:
+-- Props near a marker (gathered once per marker area, never per frame afterwards). All scans walk one
+-- Map:GetDescendants() snapshot per map, at most SCAN_PER_FRAME descendants per frame for all of them together, and
+-- test a part's position before anything else. The parts' world boxes are kept as flat number lists:
 --   "roll"  (tumbleweed): z ranges { z0, z1, ... } of collidable parts sticking up out of the sand in the roll strip
 --   "water" (ducks, fish): boxes { x0, x1, z0, z1, ... } of visible parts poking out of the pond (duck house, boat,
 --           dock posts), so ducks paddle around them and fish don't leap through them
 ----------------------------------------------------------------------
-local SCAN_PER_FRAME = 2500
-local frameNo = 0
+local SCAN_PER_FRAME = if IS_TOUCH then 800 else 2500 -- Map descendants looked at per frame, all scans together
+local scanLeft = SCAN_PER_FRAME -- this frame's share still unused (reset in frame())
 local scans: { [string]: any } = {} -- shared by markers over the same area (a pond's Ducks and Fish markers)
+local scanDesc: { any }? = nil -- the Map:GetDescendants() snapshot every scan of scanMap walks
+local scanMap: Instance? = nil
 
 -- returns the finished scan, or nil while it is still running (call again next frame)
 local function propScan(m: Marker, class: string): any?
@@ -615,7 +619,7 @@ local function propScan(m: Marker, class: string): any?
 		sc = scans[key]
 		if not sc or sc.map ~= map then
 			local mp = map
-			sc = { map = mp, done = mp == nil, list = {}, desc = if mp then mp:GetDescendants() else nil, i = 1, step = -1 }
+			sc = { map = mp, done = mp == nil, list = {}, i = 1 }
 			scans[key] = sc
 		end
 		m.scan = sc
@@ -623,10 +627,17 @@ local function propScan(m: Marker, class: string): any?
 	if sc.done then
 		return sc
 	end
-	if sc.step == frameNo then
-		return nil -- one chunk per frame, however many critters ask
+	if scanLeft <= 0 then
+		return nil -- this frame's budget is spent, however many scans and critters ask
 	end
-	sc.step = frameNo
+	local mp = sc.map
+	local desc = scanDesc
+	if not desc or scanMap ~= mp then
+		-- one snapshot per map, taken when its first scan starts: the map is static once built, and destroyed parts
+		-- fail the Parent test below
+		desc = mp:GetDescendants()
+		scanDesc, scanMap = desc, mp
+	end
 	local roll = class == "roll"
 	local x0, x1, z0, z1
 	if roll then
@@ -634,13 +645,19 @@ local function propScan(m: Marker, class: string): any?
 	else
 		x0, x1, z0, z1 = m.x - m.r - 2, m.x + m.r + 2, m.z - m.r - 2, m.z + m.r + 2
 	end
-	local desc, list = sc.desc, sc.list
-	local last = min(#desc, sc.i + SCAN_PER_FRAME - 1)
+	local list = sc.list
+	local last = min(#desc, sc.i + scanLeft - 1)
+	scanLeft -= last - sc.i + 1
 	for k = sc.i, last do
 		local d = desc[k]
-		if d:IsA("BasePart") and d.Transparency < 0.99 and d.Parent and (not roll or d.CanCollide) then
-			local px, py, pz, r00, r01, r02, r10, r11, r12, r20, r21, r22 = d.CFrame:GetComponents()
-			if px > x0 - 30 and px < x1 + 30 and pz > z0 - 30 and pz < z1 + 30 then
+		if d:IsA("BasePart") then
+			-- the position first: nearly every part is far from the marker, and then nothing else is read
+			local p = d.Position
+			local px, pz = p.X, p.Z
+			if px > x0 - 30 and px < x1 + 30 and pz > z0 - 30 and pz < z1 + 30 and d.Transparency < 0.99 and d.Parent
+				and (not roll or d.CanCollide)
+			then
+				local _, py, _, r00, r01, r02, r10, r11, r12, r20, r21, r22 = d.CFrame:GetComponents()
 				local sz = d.Size
 				local hx, hy, hz = sz.X * 0.5, sz.Y * 0.5, sz.Z * 0.5
 				local ex = abs(r00) * hx + abs(r01) * hy + abs(r02) * hz
@@ -671,7 +688,6 @@ local function propScan(m: Marker, class: string): any?
 	sc.i = last + 1
 	if sc.i > #desc then
 		sc.done = true
-		sc.desc = nil
 	end
 	return if sc.done then sc else nil
 end
@@ -965,35 +981,53 @@ BEH.Chickens = {
 }
 
 -- Ducks: the mother paddles between spots, dabbles (tail up) and stretches her wings; ducklings follow in a line
+-- where a duck starts paddling: behind the one in front, or open water away from the duck house
+local function placeDuck(c: any, list: { number })
+	local m = c.m
+	local L = c.leader
+	local pad = c.proto.size.Z * 0.55 + 0.05
+	local behind = false
+	if L and L.active and not L.waiting then
+		local gap = followGap(L, c, 0.15)
+		c.x, c.z = L.x + sin(L.yaw) * gap, L.z + cos(L.yaw) * gap
+		c.yaw = L.yaw
+		behind = not inBoxes(list, c.x, c.z, pad) -- not when that spot is in the duck house: swim up from open water
+	end
+	if not behind then
+		for _ = 1, 6 do
+			c.x, c.z = inDisc(m, 0.5)
+			if not inBoxes(list, c.x, c.z, pad) then
+				break
+			end
+		end
+		c.yaw = random() * TAU
+	end
+	c.y = m.y
+	duckSpot(c)
+end
+
 BEH.Ducks = {
 	init = function(c)
-		local m = c.m
-		local L = c.leader
-		if L and L.active then
-			local gap = followGap(L, c, 0.15)
-			c.x, c.z = L.x + sin(L.yaw) * gap, L.z + cos(L.yaw) * gap
-			c.yaw = L.yaw
-		else
-			local list = waterBoxes(m)
-			local pad = c.proto.size.Z * 0.55 + 0.05
-			for _ = 1, 6 do -- open water, away from the duck house
-				c.x, c.z = inDisc(m, 0.5)
-				if not inBoxes(list, c.x, c.z, pad) then
-					break
-				end
-			end
-			c.yaw = random() * TAU
-		end
-		c.y = m.y
 		c.s = 0
 		c.tm = 0
 		c.stuck = 0
-		duckSpot(c)
+		-- out of sight until the pond's prop scan is done, so no duck starts inside the duck house or the boat
+		c.waiting = true
+		c.hidden = true
 	end,
 	step = function(c, dt)
 		local m, t, P = c.m, c.t, c.proto
 		local L = c.leader
 		local wings = 0
+		if c.waiting then
+			local sc = propScan(m, "water")
+			if not sc then
+				return
+			end
+			c.waiting = false
+			c.hidden = false
+			placeDuck(c, sc.list)
+		end
 		c.pitch = 0.04 * sin(t * 2.1 + c.ph)
 		c.roll = 0.05 * sin(t * 1.7 + c.ph)
 		if L and L.active then -- duckling: follow the one in front
@@ -1066,8 +1100,8 @@ BEH.Fish = {
 		c.tm -= dt
 		if c.s == 0 then
 			c.hidden = true
-			local boxes = waterBoxes(m)
-			if c.tm <= 0 then
+			local sc = propScan(m, "water")
+			if c.tm <= 0 and sc then -- no leap before the pond's props are known (the scan runs on a per-frame budget)
 				c.sx, c.sz = inDisc(m, 0.65)
 				local a = random() * TAU
 				local L = rand(1.8, 3.0)
@@ -1080,7 +1114,7 @@ BEH.Fish = {
 				end
 				-- a leap (body and splash drops) through the duck house or the boat: stay under, try another soon
 				-- (less clearance in a small ice-fishing hole, or there would be no room left to leap at all)
-				c.s = if pathBlocked(boxes, c.sx, c.sz, c.ex, c.ez, min(1.4, 0.2 + m.r * 0.4)) then 0 else 1
+				c.s = if pathBlocked(sc.list, c.sx, c.sz, c.ex, c.ez, min(1.4, 0.2 + m.r * 0.4)) then 0 else 1
 				c.tm = 0.3
 			end
 			if c.s == 1 then
@@ -1332,7 +1366,8 @@ BEH.Tumbleweed = {
 			c.probe = 2
 			c.gyT = groundAt(c.x + dir * 2, c.z, m.y + 8, m.y)
 		end
-		c.gy += (c.gyT - c.gy) * min(1, dt * 2)
+		-- catch up faster uphill, so it rolls over a dune instead of sinking into its slope
+		c.gy += (c.gyT - c.gy) * min(1, dt * (if c.gyT > c.gy then 6 else 2))
 		c.hk += mv
 		if c.hk >= c.hd then -- landed: bounce off into the next hop
 			c.hk = min(c.hk - c.hd, 1)
@@ -2289,6 +2324,7 @@ local function detachMap()
 	end
 	map = nil
 	table.clear(scans)
+	scanDesc, scanMap = nil, nil
 	table.clear(known)
 	table.clear(recs)
 	table.clear(roots)
@@ -2420,7 +2456,7 @@ local NEAR2, MID2 = NEAR_DIST * NEAR_DIST, MID_DIST * MID_DIST
 local function frame(rawDt: number)
 	local dt = min(rawDt, 0.25)
 	now += rawDt
-	frameNo += 1
+	scanLeft = SCAN_PER_FRAME
 	playerPos = currentPlayerPos()
 	scanAcc += rawDt
 	if scanAcc >= SCAN_EVERY then

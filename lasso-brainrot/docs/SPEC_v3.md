@@ -110,6 +110,42 @@ Read `Config.Behaviors` and `def.Behavior`. Wild model attributes S1 maintains: 
 - **normal**: as today.
 - TugStart info gets `Behavior` (string) for every tug. Steals: `Behavior = "normal"` (no yanks).
 - Wander animation (server, cheap): waddle roll `sin(t*speed)*~6 deg`, small hop; fleeing = faster hop + forward lean.
+- **Decor avoidance (S1, NoWander)**: wild brainrots never walk into solid decor, pools or tall walk-through props.
+  Contract: `WorldData.NoWander = { { x, z, r }, ... }` (world space, r = footprint radius with no padding; generated
+  by `tools/design_world.py`, see `docs/MAP_v4.md` section 19). Creatures requires `script.Parent.WorldData` in a pcall
+  once at load. If it is missing or malformed, it behaves exactly as before; malformed entries are skipped. The discs are
+  binned into a 16-stud grid, so a test reads one cell. Each disc is listed in every cell its r + 5 reaches (5 = the
+  largest pad, 3, plus the longest flee step, 2). Each creature keeps a pad = half its narrower hitbox side, clamped
+  to 1.5..3, and its centre stays out of r + pad.
+  - Spawn spots and wander targets: up to 12 random tries for a free spot. A spawn spot must also be roomy: a clear
+    straight walk of 24 studs (sampled every stud) inside the zone bounds in one of 16 evenly spaced directions
+    (random start angle). A free spot in an enclosed pocket (overlapping discs, alone or with the zone edge, close
+    it off) never has one; if no try is roomy, the first free one is used. For a target, a clear straight path
+    (sampled every 3 studs) is preferred; the first 6 tries are anywhere in the zone, then 6 spots 2-24 studs
+    away (these may lie in the 8-stud edge strip, which is how a creature gets out of a pocket between decor and
+    the zone edge). Next best is the longest clear start (>= 4 studs) of a blocked path, then any free spot.
+  - Wander step: if the next step is blocked, the creature does not move. It picks a new target and pauses 0.3 s.
+  - Flee: `slide` drops the zone-edge components, then the inward component along the normal of every disc the next
+    step would enter, and repeats this until nothing changes (at most 4 passes). The creature slides round the disc
+    at full speed. A near-zero remainder counts as cornered, like a zone corner: it stays put and tires after
+    `RunTime`. That happens when it flees dead centre at a disc, or into a wedge between discs or between a disc and
+    the edge (still changing after 4 passes). The slid step is checked once more before it is taken.
+  - Dodge hop: the hop's path and landing must be clear. If not, it tries the other side, then half a hop on this
+    side, then on the other side. If all are blocked, it hops on the spot; that still counts as a dodge.
+  - A creature already inside a disc can always leave it: only steps that end in a new disc, or go deeper into one
+    it is in, are refused. After 8 refused wander steps in a row it may also cross discs it is already in, never
+    new ones, until it is out of all of them. This only helps a creature that stands inside discs, not one in a
+    free pocket that discs close off: that is the watchdog's job.
+  - Watchdog (a free pocket a creature still ends up in: the spawn fallback, or a flee step / hop across a thin
+    overlap of two discs). Every 3 s a wandering creature checks whether it stands somewhere roomy (the spawn test).
+    If it has not for 18 s, it is boxed in; time spent tugged, hopping, tired or fleeing does not count. If no player
+    is within NEAR_DIST (Tier 2), it moves to a roomy spawn spot in its zone. Otherwise it walks, crossing discs as
+    before NoWander, to the nearest roomy free spot found 2-48 studs away (24 tries; if none, any roomy spot in the
+    zone). Once it gets there it is back to normal; a tug, hop, tiredness or fleeing ends that walk. None of this
+    runs without NoWander discs.
+  - Cost per frame: one grid-cell read per moving creature (two when fleeing), with no allocations, plus one
+    roomy check (at most 16 x 24 one-stud samples, usually one 24-sample walk) per wandering creature every 3 s.
+    Replication tiers, tug, carry, throw range and golden hour are unchanged.
 - Rope Beam: brighter, slightly glowing (LightEmission ~0.4, two-tone ColorSequence, Width 0.35).
 
 ## Client effects (C1, Main.client and optional new modules)

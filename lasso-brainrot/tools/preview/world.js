@@ -369,7 +369,7 @@ function plots(ctx, world, owner) {
     for (const pl of world.plotProps[pd.variant] || []) prop(ctx, world, pl[0], pl[1], pl[2], pl[3], pl[4], pl[5], g);
     // over-the-gate ranch arch (WorldBuilder buildPlot): posts, crossbeam and frame in the farm colour, board up high
     const accent = (world.plotColors || {})[pd.variant] || '#6e4628';
-    for (const sx of [-9, 9]) lbox([0.8, 12.6, 0.8], [sx, 6.9, 26.2], '#7a5030', 'Wood');
+    for (const sx of [-9, 9]) lbox([0.8, 13.2, 0.8], [sx, 6.6, 26.2], '#7a5030', 'Wood');  // ground (y 0) to beam
     lbox([21, 0.6, 0.9], [0, 13.5, 26.2], accent, 'WoodPlanks');
     lbox([19.8, 4.4, 0.3], [0, 11.2, 26.2], accent, 'WoodPlanks');
     const name = i === 0 ? (owner || 'Empty Ranch') : (i % 3 === 1 ? 'xX_Lasso_Xx\'s Ranch' : 'Empty Ranch');

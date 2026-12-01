@@ -62,6 +62,7 @@ def t_pine(v):
     m = Model()
     h = 2.0 + v
     m.C(h, 1.0, (0, h / 2, 0), "#7a4b2a", m="Wood")
+    m.parts[-1]["flags"] = SOLID  # pine0's trunk is only 2 long: under WorldBuilder's size rule it would not collide
     cols = ["#2f7d43", "#358d4b", "#3d9c53", "#46ad5c"]
     for i in range(4):
         d = 6.2 - i * 1.35
@@ -4282,6 +4283,281 @@ def critter_density():
     return best
 
 
+# ---------------------------------------------------------------- creature avoidance discs (WorldData.NoWander)
+# Contract (docs/MAP_v4.md section 19): { x, z, r } world-space discs a wild brainrot should not walk into, for every
+# placed prop / pool that comes within NW_PAD of a zone wander rectangle. r is the horizontal footprint (no padding),
+# sorted by z, x.
+NW_X = HALF_W - 8            # Creatures.luau BX0 / BX1 (BOUNDS_MARGIN 8): the widest of its wander bounds
+NW_DZ = 8                    # ... BZ0 / BZ1 = ZMin + 8 .. ZMax - 8
+NW_RECTS = [(-NW_X, NW_X, z0 + NW_DZ, z1 - NW_DZ) for z0, z1 in ZONES]
+NW_CLEAR = 6.0               # parts whose bottom is higher (canopy tops, the lintel, the wind fan) are overhead
+NW_TALL = 3.0                # walk-through props at least this tall (half a brainrot) and r >= 1 count too
+NW_PAD = 3.0                 # Creatures.luau NW_PAD_MAX: a creature's body reaches this far past its wander rectangle
+# WorldBuilder.buildTemplate collision rules (SOLID / SOLID_ROUND / ALL_SOLID, big = sx or sy > 2.5, part flags),
+# mirrored here; the MAP-world harness checks the discs against the CanCollide of the built map
+WB_SOLID = {"fence", "barn", "rock", "sandrock", "darkrock", "icerock", "log", "cactus", "lamp", "candylamp", "oak", "pine",
+            "snowpine", "blossom", "palm", "deadtree", "igloo", "well", "windmill", "scarecrow", "haybale", "wagon",
+            "bridge", "railfence", "obsidian", "icespike", "snowman"}
+WB_SOLID_ROUND = {"rock", "sandrock", "darkrock", "icerock", "snowman"}
+WB_ALL_SOLID = {"fence", "barn", "bridge", "well", "railfence"}
+NW_WALKABLE = {"wadefloor", "woodbridge", "bridge", "steppers", "dock"}   # collide, but are walked on
+# no collision, but a brainrot must not walk through them: steam vents, geysers, lava pools, ice-fishing holes,
+# the picnic, beehives and the small cacti
+NW_ALWAYS = {"vent", "geyser", "lavapool", "icehole", "picnic", "hive", "skep", "barrelcactus", "pricklypear"}
+_nw_cache = {}
+
+
+def _prefix(name):
+    """Leading letters of a template name, like WorldBuilder's name:match("^(%a+)")."""
+    i = 0
+    while i < len(name) and name[i].isalpha():
+        i += 1
+    return name[:i]
+
+
+def wb_collides(name, p):
+    pre = _prefix(name)
+    big = p["s"][0] > 2.5 or p["s"][1] > 2.5
+    c = pre in WB_SOLID and (p["t"] != "E" or pre in WB_SOLID_ROUND) and big
+    if pre in WB_ALL_SOLID:
+        c = True
+    flags = p.get("flags", 0)
+    if flags & SOLID:
+        c = True
+    elif flags & GHOST:
+        c = False
+    return c
+
+
+def _part_rot(p):
+    rx, ry, rz = (math.radians(a) for a in p["r"])
+    return mat_mul(mat_rx(rx), mat_mul(mat_ry(ry), mat_rz(rz)))
+
+
+def _part_outline(p):
+    """Template-space outline points of a part: box / wedge corners, cylinder rims, ellipsoid surface samples."""
+    sx, sy, sz = p["s"]
+    if p["t"] in ("B", "W"):
+        pts = [(a * sx / 2, b * sy / 2, c * sz / 2) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)]
+    elif p["t"] == "C":                             # axis local X, diameter min(sy, sz) like Roblox
+        rr = min(sy, sz) / 2
+        pts = [(a * sx / 2, rr * math.cos(k * math.tau / 16), rr * math.sin(k * math.tau / 16)) for a in (-1, 1) for k in range(16)]
+    else:
+        pts = [(0.0, -sy / 2, 0.0), (0.0, sy / 2, 0.0)]
+        for i in range(1, 8):
+            la = -math.pi / 2 + i * math.pi / 8
+            pts += [(sx / 2 * math.cos(la) * math.cos(k * math.tau / 16), sy / 2 * math.sin(la),
+                     sz / 2 * math.cos(la) * math.sin(k * math.tau / 16)) for k in range(16)]
+    R = _part_rot(p)
+    px, py, pz = p["p"]
+    return [(px + R[0][0] * x + R[0][1] * y + R[0][2] * z, pz + R[2][0] * x + R[2][1] * y + R[2][2] * z) for x, y, z in pts]
+
+
+def part_half_extents(kind, size, M):
+    """Exact world AABB half extents of a part with rotation matrix M (box and wedge: the box; cylinder: axis = M
+    column 0, diameter min(sy, sz); ellipsoid: semi-axes size / 2). The MAP-world harness uses the same formulas."""
+    sx, sy, sz = size
+    if kind == "C":
+        rr = min(sy, sz) / 2
+        return [abs(M[i][0]) * sx / 2 + rr * math.sqrt(max(0.0, 1 - M[i][0] ** 2)) for i in range(3)]
+    if kind == "E":
+        return [math.sqrt(sum((M[i][j] * size[j] / 2) ** 2 for j in range(3))) for i in range(3)]
+    return [sum(abs(M[i][j]) * size[j] / 2 for j in range(3)) for i in range(3)]
+
+
+def _template_parts(name):
+    """[(part, rotation, outline xz points, collides)] per part of a template, cached."""
+    if name not in _nw_cache:
+        _nw_cache[name] = [(p, _part_rot(p), _part_outline(p), wb_collides(name, p)) for p in TEMPLATES[name].parts]
+    return _nw_cache[name]
+
+
+def prop_parts(pl):
+    """World (centre, half extents, outline xz points, collides) of every part of a placed prop (yaw, then scale
+    about the template origin, like WorldBuilder.placeProp)."""
+    t, x0, y0, z0, yaw, sc = pl[:6]
+    a = math.radians(yaw)
+    c, s = math.cos(a), math.sin(a)
+    Y = mat_ry(a)
+    out = []
+    for p, R, xz, coll in _template_parts(t):
+        px, py, pz = p["p"]
+        cen = (x0 + sc * (px * c + pz * s), y0 + sc * py, z0 + sc * (-px * s + pz * c))
+        half = [sc * h for h in part_half_extents(p["t"], p["s"], mat_mul(Y, R))]
+        out.append((cen, half, [(x0 + sc * (x * c + z * s), z0 + sc * (-x * s + z * c)) for x, z in xz], coll))
+    return out
+
+
+def _hull(pts):
+    pts = sorted(set((round(x, 4), round(z, 4)) for x, z in pts))
+    if len(pts) <= 2:
+        return pts
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, hi = [], []
+    for q in pts:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], q) <= 0:
+            lo.pop()
+        lo.append(q)
+    for q in reversed(pts):
+        while len(hi) >= 2 and cross(hi[-2], hi[-1], q) <= 0:
+            hi.pop()
+        hi.append(q)
+    return lo[:-1] + hi[:-1]
+
+
+def _mec(pts):
+    """Smallest enclosing circle (x, z, r) of 2D points (incremental, on the hull in a fixed shuffled order)."""
+    P = _hull(pts)
+    random.Random(len(P)).shuffle(P)
+
+    def circ2(a, b):
+        return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, math.hypot(a[0] - b[0], a[1] - b[1]) / 2)
+
+    def circ3(a, b, c):
+        d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]))
+        if abs(d) < 1e-12:
+            return max((circ2(a, b), circ2(a, c), circ2(b, c)), key=lambda t: t[2])
+        ux = ((a[0] ** 2 + a[1] ** 2) * (b[1] - c[1]) + (b[0] ** 2 + b[1] ** 2) * (c[1] - a[1]) + (c[0] ** 2 + c[1] ** 2) * (a[1] - b[1])) / d
+        uz = ((a[0] ** 2 + a[1] ** 2) * (c[0] - b[0]) + (b[0] ** 2 + b[1] ** 2) * (a[0] - c[0]) + (c[0] ** 2 + c[1] ** 2) * (b[0] - a[0])) / d
+        return (ux, uz, math.hypot(a[0] - ux, a[1] - uz))
+
+    def out(q, c):
+        return math.hypot(q[0] - c[0], q[1] - c[1]) > c[2] + 1e-7
+    c = (P[0][0], P[0][1], 0.0)
+    for i, a in enumerate(P):
+        if out(a, c):
+            c = (a[0], a[1], 0.0)
+            for j in range(i):
+                if out(P[j], c):
+                    c = circ2(a, P[j])
+                    for k in range(j):
+                        if out(P[k], c):
+                            c = circ3(a, P[j], P[k])
+    return (c[0], c[1], max(math.hypot(q[0] - c[0], q[1] - c[1]) for q in P))
+
+
+def _clip(poly, ux, uz, lo, hi):
+    """Clip a convex polygon to lo <= (x, z) . (ux, uz) <= hi."""
+    for sgn, lim in ((1, lo), (-1, -hi)):
+        res = []
+        for i, a in enumerate(poly):
+            b = poly[(i + 1) % len(poly)]
+            da, db = sgn * (a[0] * ux + a[1] * uz) - lim, sgn * (b[0] * ux + b[1] * uz) - lim
+            if da >= 0:
+                res.append(a)
+            if (da >= 0) != (db >= 0):
+                t = da / (da - db)
+                res.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+        poly = res
+        if not poly:
+            break
+    return poly
+
+
+def footprint_discs(hulls):
+    """One smallest enclosing disc of the part hulls; an elongated footprint (fallen column, log, ruin wall,
+    prickly pear) is cut into up to 5 slabs along its long axis, one disc each."""
+    pts = [q for h in hulls for q in h]
+    best = None
+    for k in range(36):                             # long axis: the direction of least width
+        a = k * math.pi / 36
+        ux, uz = math.cos(a), math.sin(a)
+        along = [x * ux + z * uz for x, z in pts]
+        across = [-x * uz + z * ux for x, z in pts]
+        w, L = max(across) - min(across), max(along) - min(along)
+        if best is None or w < best[0] - 1e-9:
+            best = (w, L, ux, uz, min(along))
+    w, L, ux, uz, a0 = best
+    n = 1 if L < 4.0 or L < 1.8 * w else min(5, math.ceil(L / (1.6 * max(w, 1.0))))
+    discs = []
+    for i in range(n):
+        lo, hi = a0 + L * i / n - 1e-6, a0 + L * (i + 1) / n + 1e-6
+        slab = [q for h in hulls for q in (_clip(h, ux, uz, lo, hi) if len(h) >= 3 else
+                                            [p for p in h if lo <= p[0] * ux + p[1] * uz <= hi])]
+        if slab:
+            discs.append(_mec(slab))
+    return discs
+
+
+def rect_dist(x, z, rect):
+    x0, x1, z0, z1 = rect
+    return math.hypot(x - min(max(x, x0), x1), z - min(max(z, z0), z1))
+
+
+def prop_obstacle(pl):
+    """(discs, aabb) of a placed prop a brainrot should walk around, or None. Footprint: the parts whose bottom is
+    below NW_CLEAR. Counts: anything with a colliding part (not the walk-on bridges / steppers / dock / wading floors),
+    the NW_ALWAYS props, and walk-through props at least NW_TALL tall with a footprint r of 1 or more."""
+    pre = _prefix(pl[0])
+    if pre in NW_WALKABLE or pre == "cloud":
+        return None
+    parts = prop_parts(pl)
+    low = [q for q in parts if q[0][1] - q[1][1] < NW_CLEAR]
+    if not low:
+        return None
+    hulls = [_hull(q[2]) for q in low]
+    discs = footprint_discs(hulls)
+    aabb = (min(q[0][0] - q[1][0] for q in low), max(q[0][0] + q[1][0] for q in low),
+            min(q[0][2] - q[1][2] for q in low), max(q[0][2] + q[1][2] for q in low))
+    if not (any(q[3] for q in parts) or pre in NW_ALWAYS):
+        if max(q[0][1] + q[1][1] for q in low) < NW_TALL or _mec([p for h in hulls for p in h])[2] < 1.0:
+            return None
+    return discs, aabb
+
+
+def no_wander():
+    """WorldData.NoWander: [[x, z, r], ...] rounded to 0.1 (r rounded up so the disc still covers), sorted by z, x."""
+    raw = [(px, pz, pr) for px, pz, pr in [M_POND] + OASIS]     # standing water in the wander areas (not the brook)
+    for pl in place:
+        if not (ZONES[0][0] <= pl[3] <= ZONES[-1][1]) or abs(pl[1]) > HALF_W + 30:
+            continue
+        ob = prop_obstacle(pl)
+        if not ob:
+            continue
+        discs, (ax0, ax1, az0, az1) = ob
+        # a disc counts if it comes within NW_PAD of a rectangle: a creature centred on the edge reaches that far
+        touch = [d for d in discs if any(rect_dist(d[0], d[1], r) <= d[2] + NW_PAD for r in NW_RECTS)]
+        if any(ax0 <= r[1] + NW_PAD and ax1 >= r[0] - NW_PAD and az0 <= r[3] + NW_PAD and az1 >= r[2] - NW_PAD
+               for r in NW_RECTS):
+            touch = touch or discs                  # its bounding box reaches a (grown) wander rectangle
+        raw += touch
+    keep = []
+    for i, (x, z, r) in enumerate(raw):             # drop discs that lie inside another one (a gem over its pedestal)
+        if not any(j != i and math.hypot(x - x2, z - z2) + r <= r2 + 1e-6 and (r < r2 - 1e-9 or j < i)
+                   for j, (x2, z2, r2) in enumerate(raw)):
+            keep.append((x, z, r))
+    out = []
+    for x, z, r in keep:
+        rx, rz = round(x, 1), round(z, 1)
+        rr = math.ceil((r + math.hypot(rx - x, rz - z)) * 10 - 1e-6) / 10
+        out.append([0.0 if rx == 0 else rx, 0.0 if rz == 0 else rz, rr])
+    out.sort(key=lambda d: (d[1], d[0]))
+    return out
+
+
+def nw_zone(d):
+    """Index of the wander rectangle a disc reaches (the nearest one)."""
+    return min(range(len(NW_RECTS)), key=lambda i: rect_dist(d[0], d[1], NW_RECTS[i]))
+
+
+def nw_free(discs, rect, step=4.0):
+    """Fraction of a 4-stud grid over a wander rectangle that lies outside every disc."""
+    x0, x1, z0, z1 = rect
+    near = [d for d in discs if rect_dist(d[0], d[1], rect) <= d[2]]
+    n = free = 0
+    z = z0
+    while z <= z1 + 1e-9:
+        x = x0
+        while x <= x1 + 1e-9:
+            n += 1
+            free += all((x - d[0]) ** 2 + (z - d[1]) ** 2 > d[2] ** 2 for d in near)
+            x += step
+        z += step
+    return free / n
+
+
 def lua(v):
     if isinstance(v, bool):
         return "true" if v else "false"
@@ -4315,10 +4591,13 @@ def main():
         for b in palms[i + 1:]:
             if math.hypot(a[0] - b[0], a[1] - b[1]) < 6.0 and math.hypot(a[0] - OASIS[0][0], a[1] - OASIS[0][1]) < 30:
                 raise AssertionError("oasis palms too close: %s %s" % (a, b))
+    nowander = no_wander()
+    assert nowander and all(len(d) == 3 and d[2] > 0 for d in nowander), "NoWander discs need r > 0"
 
     lines = ["-- AUTO-GENERATED by tools/design_world.py. Do not edit by hand.",
              "-- Terrain ops, decoration prop templates (same part format as CreatureModels), placements,",
-             "-- ranch plots + per-variant plot props, life markers, ambient particle volumes and signposts.",
+             "-- ranch plots + per-variant plot props, life markers, ambient particle volumes, signposts and the",
+             "-- wild brainrot avoidance discs (NoWander).",
              "local W = {}", "", "W.TerrainColors = {"]
     for k, v in TERRAIN_COLORS.items():
         lines.append('\t%s = "%s",' % (k, v))
@@ -4368,6 +4647,10 @@ def main():
     lines += ["}", "", "-- zone signposts: { x, y, z, yaw } (boards point toward +Z, text from Config.Zones)", "W.Signposts = {"]
     for s in signposts:
         lines.append("\t%s," % lua(s))
+    lines += ["}", "", "-- wild brainrot avoidance discs (docs/MAP_v4.md section 19): { x, z, r } in world space, r = horizontal",
+              "-- footprint of a prop / pool reaching a zone wander rectangle, sorted by z then x", "W.NoWander = {"]
+    for d in nowander:
+        lines.append("\t%s," % lua(d))
     lines += ["}", "", "return W", ""]
     with open(os.path.join(ROOT, "src", "server", "WorldData.luau"), "w") as f:
         f.write("\n".join(lines))
@@ -4377,7 +4660,7 @@ def main():
                    "plots": [{"x": p[0], "z": p[1], "yaw": p[2], "variant": p[3]} for p in PLOTS],
                    "plotProps": PLOT_PROPS, "plotColors": {k: VARIANTS[k]["accent"] for k in VARIANT_ORDER},
                    "life": LIFE, "ranch": RANCH, "water": WATER, "zones": ZONES, "layerStart": TERRAIN_V4_START, "zoneLayerStart": TERRAIN_V5_START,
-                   "ambient": ambient, "signposts": signposts}, f)
+                   "ambient": ambient, "signposts": signposts, "noWander": nowander}, f)
     nparts = lambda pl: len(tdata[pl[0]]["parts"])  # noqa: E731
     deco = sum(nparts(p) for p in place)
     ranch_deco = sum(nparts(p) for p in place if p[3] < ZONES[0][0] and not p[0].startswith("cloud"))
@@ -4396,6 +4679,9 @@ def main():
         print("   zone %d: props %d, parts ~%d (inside the walls %d, beyond %d)" % (
             zi + 1, len(zp), sum(nparts(p) for p in zp), sum(nparts(p) for p in zp if abs(p[1]) < HALF_W),
             sum(nparts(p) for p in zp if abs(p[1]) >= HALF_W)))
+    for zi, rect in enumerate(NW_RECTS):
+        print("   zone %d: NoWander discs %d, free %.1f%% of the wander rectangle (4-stud grid)"
+              % (zi + 1, sum(nw_zone(d) == zi for d in nowander), 100 * nw_free(nowander, rect)))
     print("life markers: %d, critters %d, most within 140 studs of one spot: %d at %s"
           % ((len(LIFE), sum(lf[5] for lf in LIFE)) + critter_density()))
     print("parts: decoration ~%d + plot decoration ~%d + functional ~%d = ~%d (budget 17000)"

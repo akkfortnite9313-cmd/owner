@@ -686,8 +686,9 @@ local function buildPlot(parent: Instance, index: number, pd: { any }, templates
 	-- The overhead parts don't collide (no head bumps when jumping at the gate, no camera pop-in).
 	local wood = Color3.fromRGB(122, 80, 48)
 	local accent = WorldData.PlotColors[variant] and hex(WorldData.PlotColors[variant]) or Color3.fromRGB(110, 70, 40)
+	-- the posts stand outside the lawn and curb, on the terrain (top y 0): they reach from the ground to the crossbeam
 	for _, sx in { -9, 9 } do
-		part({ Size = Vector3.new(0.8, 12.6, 0.8), CFrame = at(sx, 6.3 + PLOT_TOP, 26.2), Color = wood, Material = Enum.Material.Wood }, folder)
+		part({ Size = Vector3.new(0.8, 12.6 + PLOT_TOP, 0.8), CFrame = at(sx, (12.6 + PLOT_TOP) / 2, 26.2), Color = wood, Material = Enum.Material.Wood }, folder)
 	end
 	part({ Size = Vector3.new(21, 0.6, 0.9), CFrame = at(0, 12.9 + PLOT_TOP, 26.2), Color = accent, Material = Enum.Material.WoodPlanks, CanCollide = false, CanTouch = false }, folder)
 	local sign = part({ Name = "Sign", Size = Vector3.new(19, 3.6, 0.5), CFrame = at(0, 10.6 + PLOT_TOP, 26.2), Color = Color3.fromRGB(240, 205, 140), Material = Enum.Material.WoodPlanks, CanCollide = false, CanTouch = false }, folder)

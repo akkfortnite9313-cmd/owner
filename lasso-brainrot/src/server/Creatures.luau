@@ -36,6 +36,25 @@ local THROW_COOLDOWN = 0.15 -- per-player ThrowLasso throttle (the client waits 
 -- absorb replication lag (the server sees a receding target - carrier, fleeing brainrot - further away than
 -- the thrower's screen did). Checked once on arrival; the rope snaps at Range * BreakDistanceMult (>= 44.8).
 local THROW_RANGE_SLACK = 10
+-- NoWander avoidance (WorldData.NoWander: { x, z, r } discs around solid / walk-through decor, docs/MAP_v4.md s19)
+local NW_CELL = 16 -- grid cell size (studs); a disc is listed in every cell its r + NW_PAD_MAX + NW_STEP reaches
+local NW_STEP = 2 -- longest single move (flee MaxSpeed 19 x the 0.1 s dt cap): a flee step reads its start cell only
+local NW_PAD_MIN = 1.5 -- a creature's pad = half its narrower hitbox side, clamped to these
+local NW_PAD_MAX = 3
+local NW_TRIES = 12 -- random points tried for a free spawn spot / wander target
+local NW_SAMPLE = 3 -- a wander target's straight path is sampled every this many studs
+local NW_MIN_LEG = 4 -- shortest clear part of a blocked path that is still worth walking to
+local NW_NEAR = 24 -- the last half of a target's tries are spots 2..NW_NEAR studs away (a way round what is in front)
+local NW_LOOSE_AFTER = 8 -- wander steps refused in a row before a creature inside discs may cross them to get out
+-- room to wander: a clear straight walk of NW_ROOM studs (sampled every NW_ROOM_SAMPLE) in one of NW_ROOM_DIRS evenly
+-- spaced directions. A spot in an enclosed pocket of discs (alone or with the zone edge) never has one.
+local NW_ROOM = 24
+local NW_ROOM_DIRS = 16
+local NW_ROOM_SAMPLE = 1
+-- watchdog: a wandering creature checks every NW_WATCH_EVERY seconds whether it stands somewhere roomy; none for
+-- NW_WATCH_TIME seconds = boxed in
+local NW_WATCH_EVERY = 3
+local NW_WATCH_TIME = 18
 
 local RAD = math.rad
 local SIN = math.sin
@@ -71,6 +90,11 @@ type Rec = {
 	State: string, -- "wander" | "tug" | "carried"
 	Pos: Vector3, -- centre of the hitbox at rest (Y = HalfY)
 	HalfY: number,
+	Pad: number, -- horizontal half-size kept clear of NoWander discs
+	NwStuck: number, -- wander steps refused by NoWander in a row
+	NwSince: number, -- watchdog: last time it stood somewhere roomy, or was not plain wandering (os.clock)
+	NwCheckAt: number, -- watchdog: time of its next roomy check
+	NwGhost: boolean, -- watchdog: walking out of a pocket, may cross discs until it reaches its target
 	Target: Vector3,
 	PauseUntil: number,
 	TugBy: Player?,
@@ -149,9 +173,178 @@ local function humanoidOf(player: Player): Humanoid?
 	return char and char:FindFirstChildOfClass("Humanoid")
 end
 
-local function randomPointIn(zone: any): Vector3
+----------------------------------------------------------------------
+-- NoWander discs: wild brainrots never walk into solid decor, pools or tall walk-through props.
+-- Binned once into a coarse grid, so a lookup only reads the discs of one cell (no scans, no allocations).
+----------------------------------------------------------------------
+local nwGrid: { [number]: { number } } = {} -- cell key -> flat { x, z, r, x, z, r, ... }
+local nwCount = 0
+
+local function nwKey(x: number, z: number): number
+	return math.floor(z / NW_CELL) * 4096 + math.floor(x / NW_CELL) + 2048
+end
+
+do
+	local ok, data = pcall(function()
+		return require(script.Parent.WorldData)
+	end)
+	local list = ok and type(data) == "table" and data.NoWander
+	if type(list) == "table" then
+		for _, d in list do
+			local x, z, r = nil, nil, nil
+			if type(d) == "table" then
+				x, z, r = d[1], d[2], d[3]
+			end
+			-- (bounds also reject NaN / inf, which would make the cell loops below misbehave)
+			if type(x) == "number" and type(z) == "number" and type(r) == "number" and r > 0 and r < 100
+				and math.abs(x) < 1e5 and math.abs(z) < 1e5
+			then
+				nwCount += 1
+				local reach = r + NW_PAD_MAX + NW_STEP
+				for cz = math.floor((z - reach) / NW_CELL), math.floor((z + reach) / NW_CELL) do
+					for cx = math.floor((x - reach) / NW_CELL), math.floor((x + reach) / NW_CELL) do
+						local key = cz * 4096 + cx + 2048
+						local cell = nwGrid[key]
+						if not cell then
+							cell = {}
+							nwGrid[key] = cell
+						end
+						table.insert(cell, x)
+						table.insert(cell, z)
+						table.insert(cell, r)
+					end
+				end
+			end
+		end
+	end
+end
+
+-- a creature centred at (x, z) with horizontal half-size pad (<= NW_PAD_MAX) overlaps a disc
+local function blocked(x: number, z: number, pad: number): boolean
+	local cell = nwGrid[nwKey(x, z)]
+	if not cell then
+		return false
+	end
+	for i = 1, #cell, 3 do
+		local dx, dz, rr = x - cell[i], z - cell[i + 1], cell[i + 2] + pad
+		if dx * dx + dz * dz < rr * rr then
+			return true
+		end
+	end
+	return false
+end
+
+-- a step from (x0, z0) to (x1, z1) ends inside a disc it was not in, or goes deeper into one it is in
+-- (a creature that somehow stands in a disc can walk out of it). loose: only entering a new disc counts (the way
+-- out of a pocket where every direction is deeper into one of several overlapping discs)
+local function moveBlocked(x0: number, z0: number, x1: number, z1: number, pad: number, loose: boolean?): boolean
+	local cell = nwGrid[nwKey(x1, z1)]
+	if not cell then
+		return false
+	end
+	for i = 1, #cell, 3 do
+		local cx, cz, rr = cell[i], cell[i + 1], cell[i + 2] + pad
+		local rr2 = rr * rr
+		local ax, az = x1 - cx, z1 - cz
+		local d1 = ax * ax + az * az
+		if d1 < rr2 then
+			local bx, bz = x0 - cx, z0 - cz
+			local d0 = bx * bx + bz * bz
+			if d0 >= rr2 or (d1 < d0 and not loose) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- walks the straight line (x0, z0) -> (x1, z1) in NW_SAMPLE-stud (or `sample`-stud) samples: true if it stays clear,
+-- else false and the last clear sample (where that walk has to stop)
+local function walkClear(x0: number, z0: number, x1: number, z1: number, pad: number, sample: number?): (boolean, number, number)
+	local dx, dz = x1 - x0, z1 - z0
+	local n = math.max(1, math.ceil(math.sqrt(dx * dx + dz * dz) / (sample or NW_SAMPLE)))
+	local px, pz = x0, z0
+	for i = 1, n do
+		local qx, qz = x0 + dx * i / n, z0 + dz * i / n
+		if moveBlocked(px, pz, qx, qz, pad) then
+			return false, px, pz
+		end
+		px, pz = qx, qz
+	end
+	return true, x1, z1
+end
+
+-- (x, z) has room to wander: a clear NW_ROOM-stud straight walk inside the zone bounds in one of NW_ROOM_DIRS
+-- directions (random start angle)
+local function roomy(zone: any, x: number, z: number, pad: number): boolean
+	local bw = Config.MapHalfWidth - BOUNDS_MARGIN
+	local a0 = math.random() * 2 * math.pi
+	for k = 0, NW_ROOM_DIRS - 1 do
+		local a = a0 + k * 2 * math.pi / NW_ROOM_DIRS
+		local tx, tz = x + math.cos(a) * NW_ROOM, z + math.sin(a) * NW_ROOM
+		if math.abs(tx) <= bw and tz >= zone.ZMin + BOUNDS_MARGIN and tz <= zone.ZMax - BOUNDS_MARGIN
+			and walkClear(x, z, tx, tz, pad, NW_ROOM_SAMPLE)
+		then
+			return true
+		end
+	end
+	return false
+end
+
+-- Random spot in the zone. With a pad (and discs loaded) it avoids the NoWander discs. Without `from` it is a spawn
+-- spot: free and roomy (never in an enclosed pocket), else the first free one. With `from` it is a wander
+-- target: preferably one whose straight path is clear (half the tries anywhere in the zone, then nearby spots that
+-- may also lie in the BOUNDS_MARGIN strip: the way out of a pocket between decor and the zone edge), else the
+-- longest clear start of a blocked path (the creature walks up to the obstacle, pauses and turns away), else any
+-- free spot. If every try is inside a disc it is a plain random spot.
+local function randomPointIn(zone: any, pad: number?, from: Vector3?): Vector3
 	local w = Config.MapHalfWidth - 10
-	return Vector3.new(math.random() * 2 * w - w, 0, zone.ZMin + 12 + math.random() * (zone.ZMax - zone.ZMin - 24))
+	if nwCount == 0 or pad == nil then
+		return Vector3.new(math.random() * 2 * w - w, 0, zone.ZMin + 12 + math.random() * (zone.ZMax - zone.ZMin - 24))
+	end
+	local x, z = 0, 0
+	local freeX, freeZ, hasFree = 0, 0, false
+	local legX, legZ, legLen2 = 0, 0, NW_MIN_LEG * NW_MIN_LEG
+	local hasLeg = false
+	for i = 1, NW_TRIES do
+		if from and i > NW_TRIES / 2 then
+			local a, r = math.random() * 2 * math.pi, 2 + math.random() * (NW_NEAR - 2)
+			local bw = Config.MapHalfWidth - BOUNDS_MARGIN
+			x = math.clamp(from.X + math.cos(a) * r, -bw, bw)
+			z = math.clamp(from.Z + math.sin(a) * r, zone.ZMin + BOUNDS_MARGIN, zone.ZMax - BOUNDS_MARGIN)
+			local ox, oz = x - from.X, z - from.Z
+			if ox * ox + oz * oz < 4 then
+				continue -- clamped back by the zone edge to right next to it
+			end
+		else
+			x, z = math.random() * 2 * w - w, zone.ZMin + 12 + math.random() * (zone.ZMax - zone.ZMin - 24)
+		end
+		if not blocked(x, z, pad) then
+			if not from then
+				if roomy(zone, x, z, pad) then
+					return Vector3.new(x, 0, z)
+				end
+			else
+				local clear, sx, sz = walkClear(from.X, from.Z, x, z, pad)
+				if clear then
+					return Vector3.new(x, 0, z)
+				end
+				local lx, lz = sx - from.X, sz - from.Z
+				if lx * lx + lz * lz > legLen2 then
+					legX, legZ, legLen2, hasLeg = sx, sz, lx * lx + lz * lz, true
+				end
+			end
+			if not hasFree then
+				freeX, freeZ, hasFree = x, z, true
+			end
+		end
+	end
+	if hasLeg then
+		return Vector3.new(legX, 0, legZ)
+	elseif hasFree then
+		return Vector3.new(freeX, 0, freeZ)
+	end
+	return Vector3.new(x, 0, z)
 end
 
 -- model faces -Z: yaw that makes its LookVector point along (dx, dz)
@@ -167,6 +360,36 @@ end
 
 local function clampXZ(rec: Rec, x: number, z: number): (number, number)
 	return math.clamp(x, rec.BX0, rec.BX1), math.clamp(z, rec.BZ0, rec.BZ1)
+end
+
+-- NoWander watchdog: a wandering creature boxed in by discs (an enclosed free pocket, alone or with the zone edge,
+-- that it spawned in or reached with a flee step / hop across a thin overlap). Nobody near (Tier 2): it moves to a
+-- roomy spot in its zone. Else its walk may cross discs, as before NoWander, to the nearest roomy free spot of
+-- 2 x NW_TRIES tries 2..2 x NW_NEAR studs away (any roomy spot in the zone if none), and it is back to normal once it
+-- gets there.
+local function nwUnstick(rec: Rec, now: number)
+	rec.NwStuck = 0
+	if rec.Tier == 2 then
+		local spot = randomPointIn(rec.Zone, rec.Pad)
+		rec.Pos = Vector3.new(spot.X, rec.HalfY, spot.Z)
+		rec.Target = randomPointIn(rec.Zone, rec.Pad, rec.Pos)
+		rec.NwGhost = false
+	else
+		local px, pz = rec.Pos.X, rec.Pos.Z
+		local best, bestD2 = nil, math.huge
+		for _ = 1, 2 * NW_TRIES do
+			local a, r = math.random() * 2 * math.pi, 2 + math.random() * (2 * NW_NEAR - 2)
+			local x, z = clampXZ(rec, px + math.cos(a) * r, pz + math.sin(a) * r)
+			local d2 = (x - px) * (x - px) + (z - pz) * (z - pz)
+			if d2 < bestD2 and not blocked(x, z, rec.Pad) and roomy(rec.Zone, x, z, rec.Pad) then
+				best, bestD2 = Vector3.new(x, 0, z), d2
+			end
+		end
+		rec.Target = best or randomPointIn(rec.Zone, rec.Pad)
+		rec.NwGhost = true
+	end
+	rec.NwSince, rec.NwCheckAt = now, now + NW_WATCH_EVERY
+	rec.PauseUntil = now
 end
 
 local function behaviorOf(def: any): string
@@ -204,7 +427,7 @@ local function endTired(rec: Rec, now: number)
 	end
 	rec.Dodges = 0
 	rec.PauseUntil = now + 0.3
-	rec.Target = randomPointIn(rec.Zone)
+	rec.Target = randomPointIn(rec.Zone, rec.Pad, rec.Pos)
 end
 
 -- attributes every wild model carries (clients read them)
@@ -308,7 +531,8 @@ local function spawnOne(zone: any)
 	end
 
 	local halfY = root.Size.Y / 2
-	local spot = randomPointIn(zone)
+	local pad = math.clamp(math.min(root.Size.X, root.Size.Z) / 2, NW_PAD_MIN, NW_PAD_MAX)
+	local spot = randomPointIn(zone, pad)
 	local pos = Vector3.new(spot.X, halfY, spot.Z)
 	local yaw = math.random() * 2 * math.pi
 	model:PivotTo(CFrame.new(pos) * CFrame.fromOrientation(0, yaw, 0))
@@ -325,7 +549,12 @@ local function spawnOne(zone: any)
 		State = "wander",
 		Pos = pos,
 		HalfY = halfY,
-		Target = randomPointIn(zone),
+		Pad = pad,
+		NwStuck = 0,
+		NwSince = os.clock(),
+		NwCheckAt = 0,
+		NwGhost = false,
+		Target = randomPointIn(zone, pad, pos),
 		PauseUntil = 0,
 		TugBy = nil,
 		Carrier = nil,
@@ -605,18 +834,33 @@ local function startDodge(player: Player, rec: Rec, hrp: BasePart)
 	local dist = dc.HopDistance
 	local side = math.random() < 0.5 and 1 or -1
 
-	local function dest(s: number): Vector3
-		local x, z = clampXZ(rec, rec.Pos.X + px * s * dist, rec.Pos.Z + pz * s * dist)
+	local function dest(s: number, k: number): Vector3
+		local x, z = clampXZ(rec, rec.Pos.X + px * s * dist * k, rec.Pos.Z + pz * s * dist * k)
 		return Vector3.new(x, rec.HalfY, z)
 	end
-	local to = dest(side)
+	local to = dest(side, 1)
 	local got = (to - rec.Pos).Magnitude
 	if got < dist * 0.6 then
-		local alt = dest(-side)
+		local alt = dest(-side, 1)
 		local altGot = (alt - rec.Pos).Magnitude
 		if altGot > got then
 			to = alt
 			side = -side
+		end
+	end
+	-- never hop into or through a NoWander disc: the other side, then half a hop (this side, then the other), then
+	-- a hop on the spot (still a dodge)
+	if nwCount > 0 and not walkClear(rec.Pos.X, rec.Pos.Z, to.X, to.Z, rec.Pad) then
+		local found = false
+		for _, opt in { { -side, 1 }, { side, 0.5 }, { -side, 0.5 } } do
+			local cand = dest(opt[1], opt[2])
+			if walkClear(rec.Pos.X, rec.Pos.Z, cand.X, cand.Z, rec.Pad) then
+				to, side, found = cand, opt[1], true
+				break
+			end
+		end
+		if not found then
+			to = rec.Pos
 		end
 	end
 
@@ -922,26 +1166,59 @@ local function scan(now: number)
 				-- got away: calm down and wander somewhere new
 				setFleeing(rec, false)
 				rec.PauseUntil = now + 0.8
-				rec.Target = randomPointIn(rec.Zone)
+				rec.Target = randomPointIn(rec.Zone, rec.Pad, rec.Pos)
 			end
 		end
 	end
 end
 
--- direction (dx, dz) with the components that push out of the zone removed (slide along edges)
-local function slide(rec: Rec, dx: number, dz: number): (number, number)
+-- direction (dx, dz) with the components that push out of the zone removed (slide along edges) and the inward
+-- component along the normal of every disc the next `step` would enter (slide round it), repeated until neither
+-- changes it; (0, 0) = cornered (nothing left, or still pushed around after 4 passes: wedged between discs / edge)
+local function slide(rec: Rec, dx: number, dz: number, step: number): (number, number)
 	local x, z = rec.Pos.X, rec.Pos.Z
-	if (dx < 0 and x <= rec.BX0 + 0.01) or (dx > 0 and x >= rec.BX1 - 0.01) then
-		dx = 0
+	local cell = nwCount > 0 and nwGrid[nwKey(x, z)]
+	local left = 1 -- how much of the step survives all the removals so far
+	for _ = 1, 4 do
+		if (dx < 0 and x <= rec.BX0 + 0.01) or (dx > 0 and x >= rec.BX1 - 0.01) then
+			dx = 0
+		end
+		if (dz < 0 and z <= rec.BZ0 + 0.01) or (dz > 0 and z >= rec.BZ1 - 0.01) then
+			dz = 0
+		end
+		local m = math.sqrt(dx * dx + dz * dz)
+		left *= m
+		if left < 0.05 then
+			return 0, 0 -- cornered
+		end
+		dx, dz = dx / m, dz / m
+		if not cell then
+			return dx, dz
+		end
+		local slid = false
+		for i = 1, #cell, 3 do
+			local cx, cz, rr = cell[i], cell[i + 1], cell[i + 2] + rec.Pad
+			local ax, az = x + dx * step - cx, z + dz * step - cz
+			if ax * ax + az * az < rr * rr then
+				-- the next point enters (or goes deeper into) this disc: drop the step's inward part along its normal
+				local ox, oz = x - cx, z - cz
+				local om = math.sqrt(ox * ox + oz * oz)
+				if om > 1e-6 then
+					ox, oz = ox / om, oz / om
+					local dot = dx * ox + dz * oz
+					if dot < -1e-6 then -- (a tangent's rounding noise is not a push)
+						dx -= dot * ox
+						dz -= dot * oz
+						slid = true
+					end
+				end
+			end
+		end
+		if not slid then
+			return dx, dz
+		end
 	end
-	if (dz < 0 and z <= rec.BZ0 + 0.01) or (dz > 0 and z >= rec.BZ1 - 0.01) then
-		dz = 0
-	end
-	local m = math.sqrt(dx * dx + dz * dz)
-	if m < 0.05 then
-		return 0, 0 -- cornered
-	end
-	return dx / m, dz / m
+	return 0, 0 -- cornered in a wedge
 end
 
 -- One Heartbeat loop moves and animates every wild brainrot (Root.CFrame only;
@@ -967,6 +1244,9 @@ local function wanderStep(rawDt: number)
 		local t = now + rec.Phase
 		local hopY, pitch, roll, shake = 0, 0, 0, 0
 		local lean, yawOffTarget = 0, 0
+		if nwCount > 0 and (state == "tug" or rec.Hop or rec.Tired or rec.Fleeing) then
+			rec.NwSince, rec.NwGhost = now, false -- the watchdog only times plain wandering
+		end
 
 		if state == "tug" then
 			-- struggle against the rope, leaning away from the thrower
@@ -1004,12 +1284,15 @@ local function wanderStep(rawDt: number)
 			roll = SIN(t * 2.4) * RAD(6)
 			lean = -RAD(10)
 		elseif rec.Fleeing then
-			local dx, dz = slide(rec, rec.FleeX, rec.FleeZ)
+			local step = rec.FleeSpeed * dt
+			local dx, dz = slide(rec, rec.FleeX, rec.FleeZ, step)
 			if dx ~= 0 or dz ~= 0 then
-				local step = rec.FleeSpeed * dt
 				local nx, nz = clampXZ(rec, rec.Pos.X + dx * step, rec.Pos.Z + dz * step)
-				rec.Pos = Vector3.new(nx, rec.HalfY, nz)
-				rec.Yaw = turn(rec.Yaw, yawOf(dx, dz), dt * 14)
+				-- (a wedge between discs / an edge can still block the slid step: then it stays put this frame)
+				if nwCount == 0 or not moveBlocked(rec.Pos.X, rec.Pos.Z, nx, nz, rec.Pad) then
+					rec.Pos = Vector3.new(nx, rec.HalfY, nz)
+					rec.Yaw = turn(rec.Yaw, yawOf(dx, dz), dt * 14)
+				end
 			end
 			local s = SIN(t * rec.FleeFreq)
 			hopY = ABS(s) * 0.85
@@ -1022,23 +1305,47 @@ local function wanderStep(rawDt: number)
 			end
 		else
 			local walking = false
+			if nwCount > 0 then
+				if rec.NwGhost then
+					rec.NwSince = now -- (walking straight out, through discs: never boxed in)
+				elseif now >= rec.NwCheckAt then
+					rec.NwCheckAt = now + NW_WATCH_EVERY
+					if roomy(rec.Zone, rec.Pos.X, rec.Pos.Z, rec.Pad) then
+						rec.NwSince = now
+					elseif now - rec.NwSince > NW_WATCH_TIME then
+						nwUnstick(rec, now) -- boxed in
+					end
+				end
+			end
 			if now >= rec.PauseUntil then
 				local fx, fz = rec.Target.X - rec.Pos.X, rec.Target.Z - rec.Pos.Z
 				local dist = math.sqrt(fx * fx + fz * fz)
 				if dist < 1 then
-					rec.Target = randomPointIn(rec.Zone)
+					rec.NwGhost = false
+					rec.Target = randomPointIn(rec.Zone, rec.Pad, rec.Pos)
 					rec.PauseUntil = now + 0.3 + math.random() * 2.5
 				else
-					walking = true
 					local ux, uz = fx / dist, fz / dist
 					local stepLen = math.min(dist, rec.WalkSpeed * dt)
-					rec.Pos = Vector3.new(rec.Pos.X + ux * stepLen, rec.HalfY, rec.Pos.Z + uz * stepLen)
-					rec.Yaw = turn(rec.Yaw, yawOf(ux, uz), dt * 8)
-					-- waddle: hop every step, roll from foot to foot
-					local s = SIN(t * rec.StepFreq)
-					hopY = ABS(s) * rec.HopH
-					roll = s * rec.RollAmp
-					lean = -RAD(4)
+					local nx, nz = rec.Pos.X + ux * stepLen, rec.Pos.Z + uz * stepLen
+					if nwCount > 0 and not rec.NwGhost and moveBlocked(rec.Pos.X, rec.Pos.Z, nx, nz, rec.Pad, rec.NwStuck >= NW_LOOSE_AFTER) then
+						-- decor ahead: stop (never pushed through or out), pick another target and turn away
+						rec.NwStuck += 1
+						rec.Target = randomPointIn(rec.Zone, rec.Pad, rec.Pos)
+						rec.PauseUntil = now + 0.3
+					else
+						if rec.NwStuck > 0 and not blocked(nx, nz, rec.Pad) then
+							rec.NwStuck = 0 -- (stays loose until it is out of every disc)
+						end
+						walking = true
+						rec.Pos = Vector3.new(nx, rec.HalfY, nz)
+						rec.Yaw = turn(rec.Yaw, yawOf(ux, uz), dt * 8)
+						-- waddle: hop every step, roll from foot to foot
+						local s = SIN(t * rec.StepFreq)
+						hopY = ABS(s) * rec.HopH
+						roll = s * rec.RollAmp
+						lean = -RAD(4)
+					end
 				end
 			end
 			if not walking then
