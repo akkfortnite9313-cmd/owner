@@ -282,6 +282,7 @@ local function givePlotToWaiting()
 					return -- still none free
 				end
 				waitingForPlot[p] = nil
+				p:SetAttribute("WaitingForPlot", nil)
 				Ranch.Rebuild(p)
 				ctx.Sync(p)
 				ctx.Notify(p, "A ranch is free now and it's yours! Follow the YOUR RANCH marker.", "good")
@@ -332,6 +333,7 @@ local function onPlayerAdded(player: Player)
 	local plot = Ranch.AssignPlot(player)
 	if not plot then
 		waitingForPlot[player] = true -- gets the next plot that frees up (see PlayerRemoving)
+		player:SetAttribute("WaitingForPlot", true) -- Creatures: "server full" vs. still joining
 		ctx.Popup(
 			player,
 			"Server full",
@@ -350,6 +352,9 @@ local function onPlayerAdded(player: Player)
 			ctx.Popup(player, "Welcome back!", "Your brainrots earned " .. Util.Money(earned) .. " while you were away (" .. Util.Time(away) .. ").")
 		end
 	end
+	-- from now on saves move LastOnline to now (a save before this point kept the loaded value, so the
+	-- time away read above was never overwritten by a write during the join)
+	profile.Started = true
 
 	-- daily reward
 	local today = math.floor(os.time() / 86400)

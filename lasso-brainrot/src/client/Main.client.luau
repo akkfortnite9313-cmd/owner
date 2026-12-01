@@ -77,6 +77,8 @@ local function hrp(): BasePart?
 	return char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+-- Throws (and the green highlight) go up to myRange() + 4. The server accepts up to range + 10
+-- (Creatures THROW_RANGE_SLACK): the extra studs absorb replication lag on a target moving away.
 local function myRange(): number
 	return Config.RangeStuds(player:GetAttribute("Range") or 1)
 end
@@ -155,11 +157,12 @@ local function throwBlocker(model: Model): string?
 	if player:GetAttribute("PlotIndex") == nil then
 		return "Waiting for a free ranch" -- the server refuses throws without one (nowhere to bring it)
 	end
-	if not canCatchZone(model) then
-		return "Need Lasso Power " .. zoneRequirement(model)
-	end
+	-- roped before zone Power: the server answers "already lassoing" for a tugged one whatever your Power
 	if isRoped(model) then
 		return "Someone is already lassoing it!"
+	end
+	if not canCatchZone(model) then
+		return "Need Lasso Power " .. zoneRequirement(model)
 	end
 	if not canWinTug(model) then
 		return "Too strong! Upgrade Lasso Power"

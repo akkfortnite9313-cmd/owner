@@ -34,6 +34,9 @@ getStore()
 -- SessionId: this session's id in the stored Lock. Releasing: the player left (the next write frees the
 -- lock). Released: nothing of this profile is pending any more. Lost: another session took the save over.
 -- Freed: a release write (Lock cleared) has landed, so this session wrote its last save.
+-- Started: Main paid this join's offline earnings; only from then on do saves move LastOnline to now (an
+-- earlier save - early leave, autosave or receipt during the join - keeps the loaded value, so the time away
+-- is still paid, now or on the next join). Lives on the profile only, never stored.
 export type Profile = {
 	Data: any,
 	CanSave: boolean,
@@ -46,6 +49,7 @@ export type Profile = {
 	Released: boolean?,
 	Lost: boolean?,
 	Freed: boolean?,
+	Started: boolean?,
 }
 local profiles: { [Player]: Profile } = {}
 local inFlight = 0 -- saves still running (BindToClose waits for these)
@@ -281,7 +285,9 @@ local function writeProfile(player: Player, profile: Profile): boolean
 					return nil -- cancel: never overwrite a save another session owns
 				end
 				local d = profile.Data
-				d.LastOnline = os.time()
+				if profile.Started then
+					d.LastOnline = os.time()
+				end
 				-- the leave save frees the lock, so the next session can load right away
 				d.Lock = if profile.Releasing then nil else { Job = game.JobId, Id = profile.SessionId, Time = os.time() }
 				freed = profile.Releasing == true

@@ -31,10 +31,31 @@ New:
 | `Evolve` | RemoteEvent | C->S `(slot: number)` - request evolving the brainrot in that ranch slot (the ProximityPrompt also works without it) |
 | `Evolved` | RemoteEvent | S->all clients `(plotIndex: number, slot: number, creatureId: string, mutation: string, ownerUserId: number)` |
 | `Dodged` | RemoteEvent | S->thrower `(uid: string)` - the brainrot dodged the lasso |
+| `ThrowRejected` | RemoteEvent | S->thrower `(uid: string)` - the server refused that ThrowLasso (fired on every refusal except throttled spam: no plot, carrying, too far, zone Power, already roped, tug not doable, unknown uid, ...); the client drops its local lasso-loop projectile |
 | `Yank` | RemoteEvent | not used (yanks are simulated on the client, see Heavy) - do not create |
 | `GetIndex` | RemoteFunction | C->S `()` returns `{ Found = {[id]=true}, Mega = {[id]=true}, Claimed = {[zoneId]=true} }` (zone ids as numbers) |
 | `ClaimIndex` | RemoteEvent | C->S `(zoneId: number)` - claim the zone reward if every creature of that zone is in `Found` |
 `Caught` stays S->C `(creatureId, mutation)` fired to the catcher when the brainrot is deposited on the ranch.
+
+### Throw refusals (S1 server, C1 client mirror)
+- Server (`Creatures` onThrow) checks, in order: throttle (< 0.15 s since the last throw: dropped silently, no
+  ThrowRejected), thrower already tugging, no profile, no plot, unknown uid / own carried brainrot, carrying, no
+  character, range, then per state: wander -> zone Power, doability, dodge; carried -> steal already under way,
+  steal cooldown, carrier safe at home, doability; anything else (being tugged) -> "already lassoing". Every
+  refusal fires `ThrowRejected(uid)`; a toast says why only where there is something to tell.
+- Range: the client throws (and highlights green) only within `Config.RangeStuds(Range) + 4`; the server accepts up
+  to `RangeStuds + 10` (`THROW_RANGE_SLACK`): the extra 6 studs absorb replication lag on a receding target (carrier,
+  fleeing brainrot), so a throw the client showed as in range is not refused as "Too far!". Checked once on arrival;
+  the rope snaps at `Range * Config.Tug.BreakDistanceMult`.
+- No plot: the "No free ranch on this server" toast only goes to a player queued for a plot (player attribute
+  `WaitingForPlot = true`, set by S2 while every plot is taken, cleared when a freed plot is handed over); a
+  player who is still joining is refused silently.
+- Client mirror (`Main.client` throwBlocker, same order as the server where it can see it; carrying and no plot
+  can't both be true): carrying, no plot
+  (player attribute `PlotIndex` is nil while the player has no ranch), already roped (the server parents the rope
+  Beam named `LassoRope` to the creature Root for the whole tug or steal), zone Power, doability (`canWinTug` is a
+  hand copy of `Creatures.tugParams`, incl. heavy GainMult/DecayMult and the yank drain - change both together).
+  When it predicts a refusal it still sends ThrowLasso (the server toasts why) but plays no lasso loop.
 
 ## Data (S2, DataService)
 Ranch entries become `{ Id = string, Mut = string, Stage = 1|2, ReadyAt = unix seconds }`.
@@ -44,6 +65,13 @@ Ranch entries become `{ Id = string, Mut = string, Stage = 1|2, ReadyAt = unix s
   stored as **strings** in the DataStore, e.g. `["1"] = true`, because DataStores reject mixed key tables; convert
   to numbers when returning from GetIndex).
 - Growth keeps running while offline (ReadyAt is absolute time).
+- Session lock: top-level `Lock = { Job = game.JobId, Id = <session GUID>, Time = unix seconds }`, written by
+  every load and save (all writes are UpdateAsync) and cleared by the leave save. A write only goes through while
+  the stored `Lock.Id` is the session's own; otherwise that server stops saving the profile and kicks the player.
+  A load waits while another live server holds a fresh lock (< 300 s old; retries every 4 s, takes it over after
+  ~24 s). A rejoin on the same server waits up to 30 s for that server's own leave save.
+- `LastOnline` is moved to now by saves only after the join's offline earnings were paid (profile flag `Started`,
+  not stored), so a save during the join (early leave, autosave, receipt) never erases the time away.
 
 ## Evolution (S2: Ranch + Main)
 - Income of an entry: `def.Income * MutationMult * (Stage == 2 and Config.Evolution.MegaIncomeMult or 1) * ctx.IncomeMult(player)`.

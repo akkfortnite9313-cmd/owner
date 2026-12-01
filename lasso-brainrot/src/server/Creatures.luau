@@ -32,6 +32,10 @@ local FLEE_REGEN_TIME = 8 -- seconds of calm to refill a flee creature's full Ru
 local HOP_TIME = 0.35 -- dodge hop duration
 local HOP_HEIGHT = 2.4 -- dodge hop arc height
 local THROW_COOLDOWN = 0.15 -- per-player ThrowLasso throttle (the client waits 0.3 s, so jitter never trips it)
+-- ThrowLasso is accepted up to Lasso Range + this. The client only throws within range + 4; the extra 6 studs
+-- absorb replication lag (the server sees a receding target - carrier, fleeing brainrot - further away than
+-- the thrower's screen did). Checked once on arrival; the rope snaps at Range * BreakDistanceMult (>= 44.8).
+local THROW_RANGE_SLACK = 10
 
 local RAD = math.rad
 local SIN = math.sin
@@ -666,8 +670,15 @@ local function onThrow(player: Player, uid: any)
 		return
 	end
 	if not ctx.Ranch.GetPlot(player) then
-		-- no ranch on this server (all plots taken): a catch could never be brought home
-		refuse(player, uid, "No free ranch on this server yet, so you can't keep brainrots here. Join another server!")
+		-- no ranch (a catch could never be brought home). Only a player queued for one (server full, Main sets
+		-- WaitingForPlot) hears why; one who is still joining gets their plot in a moment
+		refuse(
+			player,
+			uid,
+			if player:GetAttribute("WaitingForPlot") == true
+				then "No free ranch on this server yet, so you can't keep brainrots here. Join another server!"
+				else nil
+		)
 		return
 	end
 	local rec = wild[uid]
@@ -685,7 +696,7 @@ local function onThrow(player: Player, uid: any)
 		return
 	end
 	local range = Config.RangeStuds(profile.Data.Range)
-	if (rec.Root.Position - hrp.Position).Magnitude > range + 4 then
+	if (rec.Root.Position - hrp.Position).Magnitude > range + THROW_RANGE_SLACK then
 		refuse(player, uid, "Too far! Get closer or upgrade Lasso Range.")
 		return
 	end
