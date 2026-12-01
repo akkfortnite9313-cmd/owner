@@ -91,7 +91,8 @@ type Rec = {
 	Lean: number,
 	TugYaw: number,
 	Tier: number, -- 0 = a player within FULL_DIST, 1 = within NEAR_DIST, 2 = nobody near
-	FarAcc: number,
+	WritePhase: number, -- fixed random time offset of this creature's CFrame writes (0..FAR_INTERVAL)
+	WriteSlot: number, -- write interval it last wrote in
 	-- behaviors
 	Tired: boolean,
 	TiredUntil: number,
@@ -342,7 +343,9 @@ local function spawnOne(zone: any)
 		Lean = 0,
 		TugYaw = yaw,
 		Tier = 0,
-		FarAcc = math.random() * FULL_INTERVAL, -- random phase: spreads the writes over frames
+		-- random phase over the longest interval (a multiple of the shorter ones): spreads the writes over frames
+		WritePhase = math.random() * FAR_INTERVAL,
+		WriteSlot = -1,
 		Tired = false,
 		TiredUntil = 0,
 		Fleeing = false,
@@ -1048,20 +1051,19 @@ local function wanderStep(rawDt: number)
 		rec.Lean += (lean - rec.Lean) * k
 		rec.YawOff += (yawOffTarget - rec.YawOff) * k
 
-		-- a struggling (tugged) brainrot animates every frame for its thrower; everything else is capped
-		-- (FarAcc starts at a random phase, so the writes of different creatures fall on different frames)
+		-- a struggling (tugged) brainrot animates every frame for its thrower; everything else is capped.
+		-- Each creature writes once per interval of its own clock (now + WritePhase): the random phase is fixed,
+		-- so the writes of different creatures stay on different frames in every tier and across tier changes
+		-- (an accumulator reset on a tier change would line them all up on the same frame).
 		local write = state == "tug"
 		if not write then
 			local tier = rec.Tier
 			local interval = if tier == 0 then FULL_INTERVAL elseif tier == 1 then MID_INTERVAL else FAR_INTERVAL
-			local acc = rec.FarAcc + dt
-			if acc >= interval then
-				-- keep the remainder so 1/30 s really means 30 writes per second at 60 fps,
-				-- but never bank more than one interval (after a tier change or a long frame)
-				acc = math.min(acc - interval, interval)
+			local slot = math.floor((now + rec.WritePhase) / interval) * 3 + tier
+			if slot ~= rec.WriteSlot then
+				rec.WriteSlot = slot
 				write = true
 			end
-			rec.FarAcc = acc
 		end
 		if write then
 			-- pivot around the feet: yaw, then lean/pitch, then roll

@@ -44,7 +44,8 @@ local BAR_DIST = 80
 local EMIT_DIST = if IS_TOUCH then 60 else 80
 local LIGHT_DIST = 70
 local LIGHT_MAX = if IS_TOUCH then 6 else 12
-local LIGHT_KEEP_BONUS = 6 -- studs of hysteresis at the light cut-off
+local LIGHT_KEEP_BONUS = 6 -- studs of hysteresis at the light cut-offs (rank and LIGHT_DIST)
+local EMIT_KEEP_BONUS = 6 -- studs of hysteresis at EMIT_DIST (a bobbing ranch model must not flicker there)
 local MARKER_DIST = 120
 local CASH_EVERY = 2.5
 local CASH_DIST = 140
@@ -701,6 +702,14 @@ local function unregister(model: Instance)
 	end
 	releaseBar(rec)
 	releaseMarker(rec)
+	-- hand the glow back as the server built it: a model that comes back (re-parented) is registered
+	-- again with EmitOn/LightOn = true and would otherwise stay dark forever
+	if not rec.EmitOn then
+		setEmit(rec, true)
+	end
+	if not rec.LightOn then
+		setLight(rec, true)
+	end
 	if rec.Uid and wildByUid[rec.Uid] == rec then
 		wildByUid[rec.Uid] = nil
 	end
@@ -792,12 +801,12 @@ local function scan()
 		local d = (root.Position - camPos).Magnitude
 		rec.Dist = d
 
-		local emit = d < EMIT_DIST
+		local emit = d < (if rec.EmitOn then EMIT_DIST + EMIT_KEEP_BONUS else EMIT_DIST)
 		if emit ~= rec.EmitOn then
 			setEmit(rec, emit)
 		end
 		rec.WantLight = false
-		if #rec.Lights > 0 and d < LIGHT_DIST then
+		if #rec.Lights > 0 and d < (if rec.LightOn then LIGHT_DIST + LIGHT_KEEP_BONUS else LIGHT_DIST) then
 			nLight += 1
 			lightCand[nLight] = rec
 			rec.LightKey = if rec.LightOn then d - LIGHT_KEEP_BONUS else d

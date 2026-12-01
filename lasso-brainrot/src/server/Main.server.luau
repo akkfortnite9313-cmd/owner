@@ -399,16 +399,22 @@ end)
 
 game:BindToClose(function()
 	local threads = 0
-	for player in DataService.All() do
-		threads += 1
-		task.spawn(function()
-			DataService.Save(player, true)
-			threads -= 1
-		end)
+	-- Save(player, true) takes the profile out of All() at once, so calling this again only picks up
+	-- profiles whose load finished meanwhile (their lock must be freed too)
+	local function releaseAll()
+		for player in DataService.All() do
+			threads += 1
+			task.spawn(function()
+				DataService.Save(player, true)
+				threads -= 1
+			end)
+		end
 	end
+	releaseAll()
 	local t0 = os.clock()
 	while (threads > 0 or DataService.Pending() > 0) and os.clock() - t0 < 25 do
 		task.wait(0.2)
+		releaseAll()
 	end
 end)
 

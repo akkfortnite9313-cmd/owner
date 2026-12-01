@@ -33,6 +33,7 @@ getStore()
 -- Saving: a write for this profile is running. SaveAgain: someone asked for another save meanwhile.
 -- SessionId: this session's id in the stored Lock. Releasing: the player left (the next write frees the
 -- lock). Released: nothing of this profile is pending any more. Lost: another session took the save over.
+-- Freed: a release write (Lock cleared) has landed, so this session wrote its last save.
 export type Profile = {
 	Data: any,
 	CanSave: boolean,
@@ -44,9 +45,13 @@ export type Profile = {
 	Releasing: boolean?,
 	Released: boolean?,
 	Lost: boolean?,
+	Freed: boolean?,
 }
 local profiles: { [Player]: Profile } = {}
 local inFlight = 0 -- saves still running (BindToClose waits for these)
+-- loads still running: one may still take the lock (its write may land even if the server closes), so
+-- BindToClose waits for these too and then releases what they loaded
+local loading = 0
 local MAX_RECEIPTS = 50 -- remembered developer-product purchase ids (stops double grants)
 
 function DataService.Default()
@@ -189,6 +194,7 @@ end
 
 function DataService.Load(player: Player): Profile
 	local userId = player.UserId
+	loading += 1
 	-- a rejoin on this server: let the previous session's leave save land first
 	local t0 = os.clock()
 	while (busy[userId] or 0) > 0 and player.Parent and os.clock() - t0 < SAME_SERVER_WAIT do
@@ -214,6 +220,9 @@ function DataService.Load(player: Player): Profile
 						return nil -- cancel: another live server still has this save open
 					end
 					local d = current or DataService.Default()
+					-- write it back cleaned up: a raw old save may hold keys the DataStore refuses to store
+					-- again (e.g. mixed tables), and a refused write would fail every load of this player
+					reconcile(d)
 					d.Lock = { Job = game.JobId, Id = sessionId, Time = os.time() }
 					loaded = d
 					return d, userIds
@@ -248,6 +257,7 @@ function DataService.Load(player: Player): Profile
 		warn("[Data] Not saving in Studio. Turn on Game Settings -> Security -> Enable Studio Access to API Services to test saving.")
 	end
 	profiles[player] = profile
+	loading -= 1
 	return profile
 end
 
@@ -261,10 +271,10 @@ local function writeProfile(player: Player, profile: Profile): boolean
 	-- the userIds list (GDPR tagging) only takes real accounts; Studio test players have ids <= 0
 	local userIds = if profile.UserId > 0 then { profile.UserId } else nil
 	for attempt = 1, 3 do
-		local lost = false
+		local lost, freed = false, false
 		local ok, err = pcall(function()
 			(store :: DataStore):UpdateAsync(key(player), function(old)
-				lost = false
+				lost, freed = false, false
 				local lock = if type(old) == "table" then old.Lock else nil
 				if type(lock) ~= "table" or lock.Id ~= profile.SessionId then
 					lost = true
@@ -274,6 +284,7 @@ local function writeProfile(player: Player, profile: Profile): boolean
 				d.LastOnline = os.time()
 				-- the leave save frees the lock, so the next session can load right away
 				d.Lock = if profile.Releasing then nil else { Job = game.JobId, Id = profile.SessionId, Time = os.time() }
+				freed = profile.Releasing == true
 				return d, userIds
 			end)
 		end)
@@ -283,6 +294,9 @@ local function writeProfile(player: Player, profile: Profile): boolean
 				profile.Lost = true
 				warn("[Data] " .. player.Name .. "'s save was opened by another session; this server stops saving it.")
 				return false
+			end
+			if freed then
+				profile.Freed = true
 			end
 			return true
 		end
@@ -340,7 +354,9 @@ function DataService.Save(player: Player, release: boolean?): boolean
 			profile.SaveAgain = false
 			local done, result = pcall(writeProfile, player, profile)
 			ok = done and result == true
-		until not profile.SaveAgain or profile.Lost
+		-- once the lock is freed the session is over: another write would find no lock and look "lost"
+		-- (a player who leaves while an autosave waits for its value: that autosave already wrote the release)
+		until not profile.SaveAgain or profile.Lost or profile.Freed
 		profile.LastSaveOk = ok
 		profile.Saving = false
 		inFlight -= 1
@@ -355,8 +371,9 @@ function DataService.Save(player: Player, release: boolean?): boolean
 	return ok
 end
 
+-- Saves and loads still running.
 function DataService.Pending(): number
-	return inFlight
+	return inFlight + loading
 end
 
 function DataService.All(): { [Player]: Profile }
