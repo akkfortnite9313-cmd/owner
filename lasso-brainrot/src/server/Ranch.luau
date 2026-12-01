@@ -45,14 +45,14 @@ local function setSign(plot: any, text: string)
 	end
 end
 
--- unlocked slots glow mint green, locked ones are plain grey
+-- unlocked slots glow mint green, locked ones are warm stone (matches WorldBuilder's pad colour)
 function Ranch.StylePad(pad: BasePart, unlocked: boolean)
 	if unlocked then
 		pad.Color = Color3.fromRGB(110, 255, 170)
 		pad.Material = Enum.Material.Neon
 		pad.Transparency = 0.25
 	else
-		pad.Color = Color3.fromRGB(150, 150, 158)
+		pad.Color = Color3.fromRGB(222, 214, 196)
 		pad.Material = Enum.Material.SmoothPlastic
 		pad.Transparency = 0
 	end

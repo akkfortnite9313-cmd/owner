@@ -4,7 +4,9 @@ Tiny ambient critters for the map (butterflies, bees, birds, chickens, ducks, fi
 tumbleweeds, lizards, lava bubbles, embers, penguins, snowbirds, snow puffs).
 
 Same modelling kit as the brainrots (tools/creatures/kit.py: E ellipsoid, B box, C cylinder, W wedge; the face
-looks toward -Z), but every critter is only 3-14 parts and sized for the world (a chicken is ~1.6 studs tall).
+looks toward -Z), but every critter is only 3-14 parts (the tumbleweed 22) and sized to be seen next to 3-6 stud
+brainrots and 5 stud avatars from the default camera, also on a phone: a chicken is ~2.4 studs tall, a duck ~3 long,
+a penguin ~2.5 tall, butterflies and bees ~1.4 across.
 The client (src/client/Ambience.client.luau) builds them from the generated data and animates them at the
 life markers that WorldBuilder places in workspace.Map.Life.
 
@@ -38,7 +40,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 from design_creatures import Model, fmt  # noqa: E402
-from kit import mat_xyz, mul  # noqa: E402  (design_creatures put tools/creatures on sys.path)
+from kit import mat_xyz, mm, mul  # noqa: E402  (design_creatures put tools/creatures on sys.path)
 
 GLOW, SHADOW, DROP, DISC = 4, 8, 16, 32
 WHITE = "#ffffff"
@@ -118,7 +120,7 @@ def butterfly(wing, wing2, spot, body="#3a2a55"):
             m.E((0.42, 0.05, 0.34), (sd * 0.24, 0, -0.08), wing, r=(0, -sd * 18, 0))
             m.E((0.3, 0.05, 0.26), (sd * 0.17, -0.004, 0.13), wing2, r=(0, sd * 24, 0))
             m.E((0.13, 0.06, 0.11), (sd * 0.3, 0.012, -0.1), spot)
-    return m.scaled(1.0)
+    return m.scaled(1.42)  # ~1.4 studs across
 
 
 def bee():
@@ -137,7 +139,7 @@ def bee():
         j = m.joint(name, (sd * 0.06, 0.17, 0.0), "Z", sd)
         with m.on(j):
             m.E((0.32, 0.05, 0.2), (sd * 0.2, 0.24, 0.03), "#eaf7ff", r=(0, 0, sd * 22), tr=0.3)
-    return m.scaled(1.25)
+    return m.scaled(1.95)  # ~1.4 studs across the wings
 
 
 def bird(body, belly, wing, beak="#ffb22e"):
@@ -190,7 +192,7 @@ def chicken():
             m.seg((sd * 0.22, 0.42, 0.05), (sd * 0.22, 0.06, 0.03), 0.09, OR)
             m.E((0.26, 0.08, 0.34), (sd * 0.22, 0.04, -0.07), OR)
     m.shadow(1.0, 1.15, 0, 0.05)
-    return m.scaled(0.9)
+    return m.scaled(1.32)  # ~2.4 studs tall
 
 
 def chick():
@@ -212,7 +214,7 @@ def chick():
         with m.on(j):
             m.E((0.14, 0.06, 0.2), (sd * 0.12, 0.03, -0.05), OR)
     m.shadow(0.62, 0.66, 0, 0.02)
-    return m.scaled(0.8)
+    return m.scaled(1.16)  # ~1.2 studs tall
 
 
 def duck():
@@ -230,7 +232,7 @@ def duck():
         j = m.joint(name, (sd * 0.38, 0.36, 0.05), "Z", sd)
         with m.on(j):
             m.E((0.14, 0.34, 0.8), (sd * 0.4, 0.24, 0.12), "#a08566")
-    return m
+    return m.scaled(1.58)  # ~3 studs long
 
 
 def duckling():
@@ -246,7 +248,7 @@ def duckling():
         with m.on(j):
             m.E((0.07, 0.17, 0.3), (sd * 0.2, 0.1, 0.06), "#ffd21f")
     m.E((0.14, 0.1, 0.16), (0, 0.18, 0.3), Y, r=(-30, 0, 0))
-    return m
+    return m.scaled(1.57)  # ~1.4 studs long
 
 
 def fish(body, belly, fin):
@@ -266,7 +268,7 @@ def fish(body, belly, fin):
     m.E((0.3, 0.05, 0.3), (0, 0, 0), "#eefaff", tr=0.25, fl=DISC)
     for i in range(3):
         m.E(0.13, (0, 0, -0.1 + 0.1 * i), "#d6f3ff", fl=DROP)
-    return m
+    return m.scaled(1.35)  # ~1.85 studs long
 
 
 def bunny(fur, inner="#ffb3c8", tail=WHITE):
@@ -285,7 +287,7 @@ def bunny(fur, inner="#ffb3c8", tail=WHITE):
     m.E((0.1, 0.07, 0.06), (0, 0.74, front(hc, hr, 0, -0.04) + 0.005), inner)
     m.E(0.26, (0, 0.42, 0.5), tail)
     m.shadow(0.8, 0.95, 0, 0.05)
-    return m.scaled(0.78)
+    return m.scaled(1.26)  # ~2 studs tall (ears up)
 
 
 # ------------------------------------------------------------------------------------------------ leaves
@@ -308,24 +310,47 @@ def blossom():
 
 # ------------------------------------------------------------------------------------------------ desert
 def tumbleweed():
-    """Airy tangle: a see-through tan shell, a darker heart and twig chords strung between points on the shell."""
+    """A tangled ball of dry twigs, all opaque, about 2.6 studs across: three crossed loops (5 slim twig segments
+    each, tilted against each other and bent out of their plane, each segment a stretched ellipsoid so the corners
+    blend like bent twigs), 5 stick chords through the inside and a small dense heart, in two browns, plus a blob
+    shadow that stays on the ground while it bounces."""
+    DARK, LIGHT = "#96693c", "#be8c50"  # (150,105,60) / (190,140,80)
     m = Critter()
-    m.E(1.3, (0, 0, 0), "#dcbd80", m="Fabric", tr=0.45)
-    m.E((0.72, 0.68, 0.76), (0.04, 0.02, -0.03), "#9a7444", m="Fabric")
-    rnd = random.Random(11)
+    R, SEG = 1.3, 5  # loop radius (segment centre line) and segments per loop
+    rnd = random.Random(5)
+    for k, (tilt, spin, col) in enumerate(((12, 0, DARK), (78, 40, LIGHT), (48, 125, LIGHT))):
+        # loop k lies roughly in its local XY plane, turned about X by tilt and then about Y by spin
+        Rt = mm(mat_xyz(0, math.radians(spin), 0), mat_xyz(math.radians(tilt), 0, 0))
+        pts = []
+        for i in range(SEG):
+            a = (i + 0.3 * k) * math.tau / SEG
+            r = R * rnd.uniform(0.9, 1.0)
+            w = (0.3 if i % 2 else -0.3) * rnd.uniform(0.6, 1.0)  # bend out of the plane: a loop, not a frame
+            q = (r * math.cos(a), r * math.sin(a), w)
+            n = math.sqrt(sum(v * v for v in q))
+            pts.append(mul(Rt, [v / n * r for v in q]))  # keep it on the ball
+        for i in range(SEG):
+            p0, p1 = pts[i], pts[(i + 1) % SEG]
+            # overshoot both ends a little so neighbouring segments overlap into one bent twig
+            p0e = [p0[j] + (p0[j] - p1[j]) * 0.1 for j in range(3)]
+            p1e = [p1[j] + (p1[j] - p0[j]) * 0.1 for j in range(3)]
+            m.seg(p0e, p1e, 0.14, col, kind="E", m="Wood")
 
-    def on_shell(r):
+    def on_ball(r):
         while True:
             v = [rnd.uniform(-1, 1) for _ in range(3)]
             n = math.sqrt(sum(a * a for a in v))
-            if 0.2 < n <= 1:
+            if 0.3 < n <= 1:
                 return [a / n * r for a in v]
-    for i in range(11):
-        a, b = on_shell(0.66), on_shell(0.66)
-        if math.dist(a, b) < 0.7:
-            b = [-v for v in a]
-        m.seg(a, b, 0.06, ("#8a6a3a", "#b08a52", "#6f5230")[i % 3], m="Wood")
-    return m.scaled(1.2)
+    for i in range(5):  # twig chords ending on the loops' sphere, so the ball keeps its round outline
+        while True:
+            a, b = on_ball(R * 0.95), on_ball(R * 0.95)
+            if 1.4 < math.dist(a, b) < 2.1:
+                break
+        m.seg(a, b, 0.11, (DARK, LIGHT)[i % 2], kind="E", m="Wood")
+    m.E((1.1, 1.0, 1.05), (0.05, -0.03, 0.04), DARK, m="Wood")  # the dense heart of the tangle
+    m.shadow(2.1, 2.1)
+    return m
 
 
 def lizard(skin, spot, belly):
@@ -344,7 +369,7 @@ def lizard(skin, spot, belly):
     m.E((0.13, 0.05, 0.13), (0, 0.27, -0.04), spot)
     m.E((0.11, 0.05, 0.11), (0, 0.25, 0.17), spot)
     m.shadow(0.5, 1.0, 0, 0.1)
-    return m.scaled(1.1)
+    return m.scaled(1.87)  # ~3 studs long
 
 
 # ------------------------------------------------------------------------------------------------ volcano
@@ -385,7 +410,7 @@ def penguin():
     for sd in (-1, 1):
         m.E((0.26, 0.08, 0.36), (sd * 0.18, 0.04, -0.1), OR)
     m.shadow(0.95, 0.95, 0, 0)
-    return m.scaled(1.1)
+    return m.scaled(1.98)  # ~2.5 studs tall
 
 
 def snowbird(body, breast, cap, wing, beak="#2a2230"):
@@ -404,7 +429,7 @@ def snowbird(body, breast, cap, wing, beak="#2a2230"):
             m.E((0.08, 0.26, 0.4), (sd * 0.25, 0.3, 0.08), wing)
     m.E((0.16, 0.05, 0.34), (0, 0.32, 0.42), wing, r=(-20, 0, 0))
     m.shadow(0.5, 0.6, 0, 0.03)
-    return m.scaled(1.15)
+    return m.scaled(1.88)  # ~1.3 studs tall
 
 
 def snow_puff():
@@ -527,7 +552,8 @@ def main():
     for name, d in models.items():
         n = len(d["parts"])
         total += n
-        assert 3 <= n <= 14, "%s has %d parts (3-14 allowed)" % (name, n)
+        cap = 22 if name == "Tumbleweed" else 14
+        assert 3 <= n <= cap, "%s has %d parts (3-%d allowed)" % (name, n, cap)
         print("%-15s parts=%2d size=%s joints=%s" % (name, n, [round(v, 2) for v in d["size"]],
                                                      ",".join(j[0] for j in d["joints"]) or "-"))
     print("models:", len(models), "total parts:", total)

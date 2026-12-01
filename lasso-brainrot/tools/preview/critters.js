@@ -1,6 +1,7 @@
 // Ambient critters in the preview: same part data as the game (tools/critters.py -> critters.json), built with the
 // same primitive builder as the brainrots (prims.js).
-//   critterScene(ctx, params)  'critters' mode: every critter big in a line-up (?scale=3, ?pose=0 for the rest pose)
+//   critterScene(ctx, params)  'critters' mode: every critter big in a line-up (?scale=3, ?pose=0 for the rest pose,
+//                              ?only=Tumbleweed,Duck for a close-up of a few)
 //   addCritters(ctx, world)    scatters posed critters at world.json "life" markers (robust to a missing list)
 import * as THREE from 'three';
 import { buildParts } from './prims.js';
@@ -34,7 +35,8 @@ const POSES = {
 };
 
 // Builds one critter as a THREE.Group whose origin is the critter pivot (as in the game).
-// opts: { pose: {joint: angle}, scale, drops: false (hide splash fx), shadow: true }
+// opts: { pose: {joint: angle}, scale, drops: false (hide splash fx), shadow: true,
+//         shadowY: local y of the blob shadow (the game keeps it on the ground under a centred critter, e.g. the tumbleweed) }
 export function buildCritter(name, opts = {}) {
   const d = DATA && DATA.models[name];
   const root = new THREE.Group();
@@ -56,7 +58,8 @@ export function buildCritter(name, opts = {}) {
     if ((p.fl & FLAG_SHADOW) && opts.shadow === false) continue;
     const j = p.j || 0;
     const piv = j ? d.joints[j - 1].p : [0, 0, 0];
-    buckets[j].push({ ...p, p: [p.p[0] - piv[0], p.p[1] - piv[1], p.p[2] - piv[2]] });
+    const py = (p.fl & FLAG_SHADOW) && opts.shadowY !== undefined ? opts.shadowY / s : p.p[1];
+    buckets[j].push({ ...p, p: [p.p[0] - piv[0], py - piv[1], p.p[2] - piv[2]] });
   }
   buckets.forEach((parts, i) => { if (parts.length) groups[i].add(buildParts(parts, s)); });
   root.userData.size = d.size.map((v) => v * s);
@@ -109,20 +112,22 @@ export function critterScene(ctx, params) {
   if (params.get('demo') === '1') return demoScene(ctx);
   const S = Number(params.get('scale') || 4);
   const posed = params.get('pose') !== '0';
-  const names = ORDER.filter((n) => DATA && DATA.models[n]);
+  const only = (params.get('only') || '').split(',').filter(Boolean);
+  const names = ORDER.filter((n) => DATA && DATA.models[n] && (!only.length || only.includes(n)));
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(800, 800),
     new THREE.MeshStandardMaterial({ color: new THREE.Color('#7ccf5e').convertSRGBToLinear(), roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
   ctx.scene.add(ground);
   ctx.scene.fog = new THREE.Fog(0xcfe9ff, 120, 400);
-  const perRow = 7, gapX = 2.6 * S, gapZ = 2.9 * S;
+  const perRow = Math.min(7, names.length), gapX = 3.3 * S, gapZ = 3.6 * S;
   const rows = Math.ceil(names.length / perRow);
   names.forEach((n, i) => {
     const r = Math.floor(i / perRow), k = i % perRow;
     const inRow = Math.min(perRow, names.length - r * perRow);
-    const g = buildCritter(n, { scale: S, pose: posed ? POSES[n] : {} });
+    const d = DATA.models[n];
+    const lift = CENTRED.has(n) ? d.size[1] * S / 2 + 0.6 * S : 0;
+    const g = buildCritter(n, { scale: S, pose: posed ? POSES[n] : {}, shadowY: -lift + 0.03 * S });
     const size = g.userData.size || [1, 1, 1];
-    const lift = CENTRED.has(n) ? size[1] / 2 + 0.6 * S : 0;
     g.position.set(-((k - (inRow - 1) / 2) * gapX), lift, r * gapZ);
     g.rotation.y = 0.45;
     if (posed && POSES[n] && POSES[n].pitch) g.rotation.x = POSES[n].pitch;
@@ -187,25 +192,32 @@ export function addCritters(ctx, world, opts = {}) {
           pose.WingL = pose.WingR = (i % 2) ? 0.5 : -0.2; break;
         }
         case 'Butterflies': case 'Bees': case 'Fireflies': y = m.y + (rnd() - 0.3) * 0.8; break;
-        case 'Ducks':
-          if (prev && i > 0) { x = prev.x + Math.sin(prev.yaw) * 1.0; z = prev.z + Math.cos(prev.yaw) * 1.0; yaw = prev.yaw; }
-          else [x, z] = disc(0.5);
+        case 'Ducks': {
+          // preview only: the preview draws pond / brook water flush at y ~ 0 while the game's water (and the marker)
+          // sit at y -0.6, so float the ducks on the preview water plane; the gap follows the body lengths like in game
+          y = Math.max(m.y, 0);
+          const len = (n) => (DATA.models[n] ? DATA.models[n].size[2] : 1);
+          if (prev && i > 0) {
+            const gap = len(prev.name) * 0.5 + len(name) * 0.5 + 0.15;
+            x = prev.x + Math.sin(prev.yaw) * gap; z = prev.z + Math.cos(prev.yaw) * gap; yaw = prev.yaw;
+          } else [x, z] = disc(0.5);
           break;
+        }
         case 'Fish': y = m.y + 0.9 + rnd() * 0.8; pitch = (rnd() - 0.5) * 1.2; pose.Tail = 0.5; break;
         case 'Leaves': y = m.y * (0.2 + rnd() * 0.8); roll = (rnd() - 0.5) * 1.2; [x, z] = disc(0.9); break;
-        case 'Tumbleweed': y = m.y + 0.9 + rnd() * 0.4; [x, z] = disc(0.9); break;
+        case 'Tumbleweed': y = m.y + 1.3 + rnd() * 1.4; [x, z] = disc(0.9); break;
         case 'LavaBubbles': y = m.y - 0.15; break;
         case 'Embers': y = m.y + 1 + rnd() * 8; [x, z] = disc(0.9); break;
         case 'SnowPuffs': y = m.y * (0.3 + rnd() * 0.6); break;
         case 'Penguins': if (i % 3 === 2) { pitch = -1.45; y = m.y + 0.5; pose.WingL = pose.WingR = 0.7; } break;
         default: break;
       }
-      const g = buildCritter(name, { scale: S, pose });
+      const g = buildCritter(name, { scale: S, pose, shadowY: m.kind === 'Tumbleweed' ? (m.y - y) / S + 0.03 : undefined });
       g.position.set(x, y, z);
       g.rotation.order = 'YXZ';
       g.rotation.set(pitch, yaw, roll);
       group.add(g);
-      prev = { x, z, yaw };
+      prev = { x, z, yaw, name };
     }
   });
   ctx.scene.add(group);

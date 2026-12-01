@@ -497,3 +497,161 @@ parts, warnings 0. That leaves about 4,600 parts under the 17,000 cap for the zo
 
 **Preview modes:** `ranch` (Plot1 from its gate), `village` (over the square from the meadow), `square` (the spawn
 view), `backcountry` (from the south-east), `overview` (re-framed for the longer map).
+
+## 17. As built (world agent, round 2: zone detail)
+
+All four zones were redone in the "v5" section at the end of `tools/design_world.py` (templates, then layout). The
+ranch village and all terrain before the v5 section are unchanged: the old zone prop loops still draw the same `rnd`
+numbers (`_burn`), so the trees beside the ranch walls and the clouds keep their places, and the village data is
+byte-identical to round 1. Zone props use their own generator `r5`.
+
+**Rules the layout follows** (checked by a placement audit):
+- Creature wander areas (`|x| <= 110`, `ZMin + 12 .. ZMax - 12`) keep flat ground at y = 0. Inside them there is only
+  ground-flush terrain (patches, brook, oasis, lava blotches, ice) and walk-through decor (flowers, tufts, shards,
+  pebbles, small mushrooms: every part flagged GHOST). Trees, cacti and rocks inside are sparse: about one colliding
+  prop per 500-620 square studs per zone (lamps included).
+- Big decor stands in the edge band (`|x|` 100..119) and beyond the walls (the ground pass stands it on the hills).
+- Nothing on the path (`|x| < 7.5`), around the arches (`|x| < 42`, first 8 studs of a zone) or in water / lava / on
+  the frozen pond, except the intended pieces (bridges, dock, lily pads, rowboat, duck house, ice holes, fishing hut,
+  skating marks).
+- Only the edge band carries PointLights (`glow` fx); backdrop crystals beyond the walls use light-free variants.
+
+**New data**
+| field | format |
+|---|---|
+| `world.json zoneLayerStart` | first terrain op of the v5 pass (the preview ranks those flat layers by material) |
+| fx `"glow"` | PointLight in the colour of the template's first Neon part (big crystals, giant mushrooms, aurora ice) |
+| fx `"steam"` | rising white puffs (ParticleEmitter, smoke texture) on the vent's unrotated Neon throat |
+| terrain colours | `Salt` (desert wind ripples), `Limestone` (mesa stripes), `Asphalt` (volcano ash patches); `Mud` is now tilled soil |
+
+**Meme Meadow** (3,690 parts): the Lily Pond (-74, 133) with a brook across the whole zone (water at y -0.6, round-1
+recipe) and a wooden footbridge on the path at z 140.6; six flower fields in colour bands (one is a rainbow) on
+tilled soil; mixed groves along both edges (round oak, birch, golden birch, blossom, fruit trees, oak, pine) and
+13 small groves in the open; a giant blossom tree (west edge) and a big oak (east edge), both Sway; beehives and
+skeps, sunflowers, three fairy rings, picnic with a parasol and a spinning pinwheel, scarecrows, haybales, logs,
+stumps, posy meadows, grass tufts, LeafyGrass patches; a forest beyond the walls.
+
+**Desert of Drip** (2,020 parts): the oasis (-106, 300) with two pools, palms (3 Sway), reeds and lily pads; the
+Temple of Drip ruins on the east edge (colonnade with a lintel, broken and toppled columns, walls, obelisk, pots) and
+a second ruin site on the west edge; two mini pyramids; a half-buried giant skeleton; a windpump whose fan spins
+(Spin 70, Z); the broken wagon; two cacti in shades and a gold chain by the path; nine cactus gardens and scattered
+saguaros (some flowering), barrel cacti, prickly pears, desert flowers, dry grass, hoodoos, rocks; wind ripples
+(Salt terrain, groups of three); striped mesas with a talus skirt, dunes and a natural rock arch beyond the walls.
+
+**Neon Volcano** (1,670 parts): six bubbling lava pools (light and sparks), nine steam vents, glowing CrackedLava
+blotches in ash rings, purple ash patches; big glowing crystal clusters, giant glowing mushrooms, obsidian spikes,
+basalt column clusters and ash trees (lilac crowns with glowing embers) along the edges; small crystals, glowing
+mushrooms, crystal shards and ember pebbles everywhere; eight "glowing gardens"; two floating gems spinning above
+pedestals beside the bridge (Spin 40, Y); basalt organ-pipe clumps beyond the west wall.
+
+**Frosty Peaks** (2,444 parts): the frozen pond with skating marks (figure eight, spiral, heart), two ice-fishing
+holes and a fishing hut; an igloo village (the big igloo plus two small ones) with presents, sled, snowballs and
+skis; a decorated Christmas tree; candy canes at the arch and along the edges plus the candy-cane lamps; seven
+snowmen; snowy pines thick along the edges and in five groves (a few Sway); aurora-coloured crystals (glowing along
+the edges), cyan crystals, icy shards, rocks, drifts, glacier patches; two ice arches and pines beyond the walls.
+
+**Life markers in the zones** (41 markers, 116 critters; at most 58 critters within 140 studs of any zone spot):
+meadow Butterflies x4, Bees, Bunnies x2, Birds, Leaves x2, Ducks + Fish on the Lily Pond; desert Tumbleweed x2,
+Lizards x3, Birds (vultures), Butterflies at the oasis; volcano LavaBubbles x6 (pools and the river), Embers x4,
+Fireflies x2 by the giant mushrooms; Frosty Penguins x2 (pond, igloos), Snowbirds x2, Fish x2 (ice-fishing holes),
+SnowPuffs x4 (pine groves).
+
+**Counts (strict mock harness):** 14,816 map parts (ranch 4,702, zones 9,824, clouds 144), warnings 0. Zone
+PointLights: meadow 8, desert 9, volcano 32, Frosty 20.
+
+**Preview:** world.js draws the `glow` / `steam` fx, calls `addCritters` from critters.js, ranks flat terrain layers
+by material, leaves out brook discs beyond the walls, and the overview uses a larger near plane.
+
+## 18. As built (world agent, round 3: polish after the art + perf review)
+
+Everything older still stands where it was: the new decor uses its own generator `r6` and is placed after the older
+passes, so no village or zone prop moved (checked by diffing `world.json`; only the removed or moved items listed
+below changed). Regenerate with `python3 tools/design_world.py`. It now also **asserts** that every walker disc
+(Chickens, Bunnies, Lizards, Penguins, Snowbirds) lies on dry terrain within 2.5 of its marker height and off the
+lawns. The check uses an ordered terrain column sampler, so Air carves count. It also asserts the oasis palm spacing,
+and prints the critter density.
+
+**Arches (WorldBuilder `arch()`, world.js `arches()`)**
+- The dark rim is centred on the board. Before, it shared the board's +Z face plane, which caused the z-fight stripes.
+- The Front face (-Z, seen on the way in) keeps the title. The Back face (+Z, seen from inside the zone) points the way
+  back: "🏠 Ranches", then "⬅ Meme Meadow", "⬅ Desert of Drip", "⬅ Neon Volcano" (`Config.Zones[i-1].Name`).
+- Posts and beam are a light tint of the zone colour (38% toward white). Each post has 2 cream band rings and the beam
+  has 2 more (no collision, no shadow). The feet are warm sandstone. The lanterns stay, without a PointLight.
+
+**Farms (WorldBuilder `buildPlot`, world.js `plots()`)**
+- The owner sign is an over-the-gate ranch arch: posts 0.8 x 12.6, board and frame centred at y 10.6 + PLOT_TOP, so the
+  board bottom is about 9.4. A 21-stud crossbeam in the farm colour sits on top. The frame is centred on the board and
+  0.3 thick, so both text faces stand out by 0.1 (the inner "Empty Ranch" face used to be hidden). The board, frame and
+  beam don't collide, so there is no camera pop-in. The `Sign` part keeps its name, size and SurfaceGuis.
+- Curbs are warm stone (214, 190, 150). Pads start warm stone (222, 214, 196) until `Ranch.StylePad` styles them
+  (integrator request: same colour in its locked branch).
+- Gate aprons are a Ground `rblock` 9 x 6 at plot-local (0, 28), flush, so every drive reaches the curb.
+- The peach barn is (255, 172, 112) with a cream roof and white trim; the grape barn is (176, 126, 236). Every barn
+  back has an X-braced door in a trim frame and corner trim.
+
+**Village**
+- Cobblestone terrain is now warm sandstone `#dcb98e`, and the square curb is cream.
+- The Mill Bridge is `woodbridge0` (warm planks) instead of the volcano's basalt `bridge0`.
+- Brook spring just inside the west wall: a stone culvert arch (`culvert0`, dark tunnel behind it) set into a grassy
+  bank (terrain ball beyond the wall), mossy sandstone rocks (Sandstone balls with LeafyGrass caps), reeds, a mossy log
+  and a mushroom.
+- Backdrop hills: the outer ring is jittered (r 24-46, x/z +-12, y -8..-20) and 2 of the 9 back-row hills are dropped.
+  4 knolls (r 14-20) sit a little closer in, each with 2-4 trees. `outside_x` / `outside_z` keep every hill beyond
+  the walls.
+- `scarecrow1` no longer sways (its pinwheel is a separate Spin model). The Big Oak bunnies moved to (-82, -15) r 4:
+  5.2 studs off the trunk and 1.0 off the West Lane edge.
+
+**Zones**
+- **Feathered seams.** At z 190, 370 and 550, 24 ground-flush discs per seam (r 3-9) of the neighbour's ground reach up
+  to 10 studs across in both directions, for |x| 16..124, early in the op list so later terrain paints over them. They
+  come with walk-through transition decor: dry grass on the last meadow strip; tufts and flowers on the first sand; ash
+  flecks (Asphalt) and dark ember pebbles into the sand; frost patches (Glacier), ice shards and snowballs on the last
+  basalt strip.
+- **Volcano blotches.** The 14 legacy CrackedLava blocks are irregular blobs: a main disc plus 1-2 lobes along the
+  block's long side, in an Asphalt ash ring. The same `rnd` numbers are drawn.
+- **Frosty.** `Rock` is icy lavender-blue `#aebfe3`. The entrance (|x| 12..40, z 558..590) gets snow drifts, snowball
+  piles, ice shards, a mini snowman (`minisnowman0`, walk-through) and a penguin-crossing sign (`pengsign0`) facing the
+  arch. Skate marks are 36 thin strokes (scaled about 0.3 wide), colour (215, 235, 255), transparency 0.3. The spiral
+  is gone.
+- **Desert oasis.** The 6th palm moved to the NE of the small pool. Every palm keeps at least 6.5 studs from the others.
+- **Spiky props on hills.** Spikes, crystals, ice spikes, basalt and hoodoos beyond the walls sink 0.5 + 0.6 x 2.5 x
+  scale x slope (at most 2.0 extra), so their downhill edge no longer floats.
+
+**Zone water** (meadow brook + Lily Pond, desert oasis: inside the creature wander rectangles)
+- The surface is at y -0.2, so brainrots walking at y 0 no longer hover 0.6 over it. Lily pads, rowboat, duck house and
+  the Ducks/Fish markers moved up with it.
+- An invisible, always-colliding **wading floor** (`wadefloor0`: 24 slabs along the brook inside the walls plus a Lily
+  Pond disc; `wadefloor1`: the two oasis pools) has its top at y -1.4. A kid chasing a brainrot wades instead of
+  dropping in and swimming. The character root stays above the water, and the Ambience ground probes only hit terrain.
+- Why not a terrain bed at -1.4? Terrain voxels are 4 studs tall. Water and sand inside the same voxel render only when
+  shorelines are on, and an rbxlx built by Rojo may not have them. Without shorelines the brook would show as a dry
+  sand trough. The terrain bed therefore stays a whole water voxel (-4..0).
+- Two more crossings: stepping stones (`steppers0/1`, collide) at x 60 and x -44. Their tops are at 0.15 and they rest
+  on the wading floor.
+- The meadow Bunnies marker moved off the brook to (62, 0, 132): dry and flat everywhere in its disc.
+
+**Life markers**
+- Ice-hole Fish: radius 1.7, y 0.23. Leaps start within 1.1 and land within 1.45 of the centre, inside the 1.5 water
+  disc and above its glass.
+- SnowPuffs: one marker per snow pine (2 pines in each of 3 groves, Count 2, plus one edge pine, Count 1). Each sits
+  on the trunk at the third tier's snow cap ((h + 4.7) x scale, where h = 2.2 + 0.8 v) with radius 1.6 x scale, so the
+  puffs start on a branch.
+- 68 markers, 192 critters. At most 58 critters are within 140 studs of any spot, at the ranch (-40, -110).
+
+**Performance (C4)**
+- fx `lamp` no longer adds a PointLight. The arch lanterns lost theirs too, and only half the giant mushroom and aurora
+  crystal colours keep the `glow` light. That leaves 23 PointLights on the map, down from about 100.
+- A round ellipsoid (sx = sy = sz) is built as a `Ball` part without a SpecialMesh: 3,049 of them, so about 3,000
+  fewer SpecialMesh instances. Map descendants went from 26,358 to 24,239, even with the new decor.
+- `lamp` is out of `ALL_SOLID`. Only its pole and base collide, through SOLID flags in `t_lamp`.
+
+**Preview (world.js)**
+- Flat terrain layers get a small level from real shape overlaps in op order: one above any earlier overlapping layer
+  of another material, the same as one of its own material. Max level 7. Each level adds polygon-offset units and slope
+  factor. This replaces the per-material ranks, so lanes, cobbles, patches and water stack the way the game paints them.
+- Arch and plot mirrors follow WorldBuilder. The `lamp` fx draws no light. Preview Rock is `#9cadd2`. Sign text uses
+  round stroke joins (no spikes on M/W).
+
+**Counts (strict mock harness):** 15,390 map parts (ranch 4,917 = decorations 3,119 + plots 1,798; zones 10,156; clouds
+144), 24,239 descendants, 23 PointLights, warnings 0, problems 0. Zone decoration parts: meadow 3,774, desert 2,097,
+volcano 1,745, Frosty 2,540.

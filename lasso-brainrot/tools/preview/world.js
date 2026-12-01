@@ -25,7 +25,7 @@ const PREVIEW_TERRAIN = {
   Snow: { color: '#cad9ee', env: 0.5 },
   Glacier: { color: '#7fb0de', env: 0.6, rough: 0.5 },
   Ice: { color: '#6aa6dc', env: 0.6, rough: 0.3 },
-  Rock: { color: '#7c8597', env: 0.7 },
+  Rock: { color: '#9cadd2', env: 0.7 }, // icy lavender-blue (game '#aebfe3')
 };
 const terrainMats = {};
 let waterColor = '#3fbcff';
@@ -99,10 +99,79 @@ function ballChain(ops, i) {
 
 // a flat terrain layer drawn over the floor: a copy of the material pushed toward the camera in depth, so stacked
 // layers (lanes under the square, water over the sand) keep their order without lifting them visibly
+const layerMats = new Map();
 function layerMaterial(mat, rank) {
+  const key = mat.uuid + ':' + rank;
+  if (layerMats.has(key)) return layerMats.get(key);
   const m = mat.clone();
-  m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4 * (rank + 1);
+  // each level also steepens the slope factor: coplanar layers seen at a grazing angle stay apart
+  m.polygonOffset = true; m.polygonOffsetFactor = -1 - 0.5 * rank; m.polygonOffsetUnits = -6 * (rank + 1);
+  layerMats.set(key, m);
   return m;
+}
+
+// Draw order of the flat terrain layers, as the game paints them: a layer gets one level above every earlier layer of
+// another material that it really overlaps (shapes as capsules: discs, lane polylines, blocks along their long side),
+// and the same level as an overlapping earlier layer of its own material. Overlaps are rare, so the levels stay small
+// (a shared polygon offset per level; one level per op made far-away water draw over the hills).
+function segDist(a, b) {
+  // distance between segments a = [x1, z1, x2, z2] and b
+  const d = (px, pz, s) => {
+    const dx = s[2] - s[0], dz = s[3] - s[1], L2 = dx * dx + dz * dz;
+    const t = L2 ? Math.max(0, Math.min(1, ((px - s[0]) * dx + (pz - s[1]) * dz) / L2)) : 0;
+    return Math.hypot(px - (s[0] + dx * t), pz - (s[1] + dz * t));
+  };
+  const cross = (ax, az, bx, bz, cx, cz) => (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+  const d1 = cross(a[0], a[1], a[2], a[3], b[0], b[1]), d2 = cross(a[0], a[1], a[2], a[3], b[2], b[3]);
+  const d3 = cross(b[0], b[1], b[2], b[3], a[0], a[1]), d4 = cross(b[0], b[1], b[2], b[3], a[2], a[3]);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+  return Math.min(d(b[0], b[1], a), d(b[2], b[3], a), d(a[0], a[1], b), d(a[2], a[3], b));
+}
+function layerShape(op) {
+  // -> { caps: [[x1, z1, x2, z2, r], ...], box: [x0, x1, z0, z1] }
+  const caps = [];
+  const along = (cx, cz, sx, sz, yawDeg) => {
+    const a = yawDeg * D2R, c = Math.cos(a), s = Math.sin(a);
+    const long = sx >= sz, h = (long ? sx - sz : sz - sx) / 2, r = (long ? sz : sx) / 2;
+    const ux = long ? c : s, uz = long ? -s : c; // local X -> (cos, -sin), local Z -> (sin, cos)
+    caps.push([cx - ux * h, cz - uz * h, cx + ux * h, cz + uz * h, r]);
+  };
+  if (op[0] === 'path') {
+    const p = op[5];
+    for (let i = 0; i + 3 < p.length; i += 2) caps.push([p[i], p[i + 1], p[i + 2], p[i + 3], op[1]]);
+    if (p.length === 2) caps.push([p[0], p[1], p[0], p[1], op[1]]);
+  } else if (op[0] === 'cyl') caps.push([op[1], op[3], op[1], op[3], op[5]]);
+  else if (op[0] === 'block') along(op[1], op[3], op[4], op[6], 0);
+  else if (op[0] === 'rblock') along(op[1], op[3], op[4], op[6], op[7]);
+  const box = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const c of caps) {
+    box[0] = Math.min(box[0], c[0] - c[4], c[2] - c[4]); box[1] = Math.max(box[1], c[0] + c[4], c[2] + c[4]);
+    box[2] = Math.min(box[2], c[1] - c[4], c[3] - c[4]); box[3] = Math.max(box[3], c[1] + c[4], c[3] + c[4]);
+  }
+  return { caps, box };
+}
+function layerLevels(ops, isLayer) {
+  const levels = new Map(), done = [];
+  ops.forEach((op, i) => {
+    if (!isLayer(op)) return;
+    const mat = op[0] === 'path' ? op[4] : op[op.length - 1];
+    const sh = layerShape(op);
+    let lv = 1;
+    for (const o of done) {
+      if (o.box[0] > sh.box[1] || o.box[1] < sh.box[0] || o.box[2] > sh.box[3] || o.box[3] < sh.box[2]) continue;
+      const need = o.mat === mat ? o.lv : o.lv + 1;
+      if (need <= lv) continue;
+      let hit = false;
+      for (const a of sh.caps) {
+        for (const b of o.caps) { if (segDist(a, b) < a[4] + b[4] - 0.05) { hit = true; break; } }
+        if (hit) break;
+      }
+      if (hit) lv = need;
+    }
+    levels.set(i, lv);
+    done.push({ box: sh.box, caps: sh.caps, mat, lv });
+  });
+  return levels;
 }
 
 // lanes / brook: discs of radius r stamped along the polyline, merged into one flat mesh (like stampPath in game)
@@ -134,10 +203,20 @@ function terrain(ctx, world) {
   // first op of the v4 village terrain (grass patches, lanes, square, water): flat layers from there on are ordered
   // by polygon offset
   const firstPath = world.layerStart ?? world.terrain.findIndex(o => o[0] === 'path');
-  // flat layers get a small fixed rank per material, in the order the game paints them (patches, then lanes / soil,
-  // cobbles, lava, sand banks, water). One rank per layer made the offset so large that far-away water drew over hills.
-  const ZRANK = { LeafyGrass: 1, Asphalt: 1, Salt: 1, Glacier: 1, Ground: 2, Mud: 2, Cobblestone: 3, CrackedLava: 3, Sand: 4, Water: 6 };
-  const nextLayer = (i, matName) => { nLayer++; return ZRANK[matName] ?? 2; };
+  // flat layers keep the game's paint order through a small level per layer (layerLevels above)
+  const topOf = (op) => op[0] === 'path' ? op[2] : op[0] === 'ball' ? op[2] + op[4] : op[2] + (op[0] === 'cyl' ? op[4] : op[5]) / 2;
+  const isLayer = (op) => {
+    const mat = op[0] === 'path' ? op[4] : op[op.length - 1];
+    if (mat === 'Air' || op[0] === 'ball') return false;
+    if (mat === 'Water') return true;
+    if (op[0] === 'path') return op[2] >= -0.01 && op[5].length > 0;
+    if (op[0] === 'block' && op[4] >= 200) return false; // zone ground slabs
+    return Math.abs(topOf(op)) < 0.05;
+  };
+  const LEVEL = layerLevels(world.terrain, isLayer);
+  let maxLevel = 0; for (const v of LEVEL.values()) maxLevel = Math.max(maxLevel, v);
+  console.log('preview: terrain layer levels ' + LEVEL.size + ' layers, max level ' + maxLevel);
+  const nextLayer = (i, matName) => { nLayer++; return LEVEL.get(i) ?? 1; };
   world.terrain.forEach((op, i) => {
     const matName = op[0] === 'path' ? op[4] : op[op.length - 1];
     if (matName === 'Air') return;
@@ -165,8 +244,12 @@ function terrain(ctx, world) {
     // flat ground layers share y = 0 with the floor: lift them a hair so they don't z-fight (the v4 village layers,
     // after the first path op, keep their order through polygon offset instead)
     const flat = op[0] === 'block' || (op[0] === 'cyl' && Math.abs(op[2] + op[4] / 2) < 0.01);
-    const v4layer = flat && op[0] === 'cyl' && firstPath >= 0 && i >= firstPath;
-    const lift = v4layer ? 0.03 : flat ? 0.02 + (nBlock++) * 0.012 : 0;
+    // flat layers on the ground slabs (zone paths, lava cracks, the frozen pond, village patches) all go through the
+    // material ranks; only the big zone ground slabs keep a plain small lift (a growing lift raised the pond ice
+    // above the props lying on it)
+    const slab = op[0] === 'block' && op[4] >= 200;
+    const v4layer = flat && !slab && (op[0] === 'cyl' || op[4] < 200);
+    const lift = v4layer ? 0.03 : flat ? 0.02 + (nBlock++) * 0.004 : 0;
     let mesh;
     let mat = terrainMaterial(matName, tc);
     if (v4layer) mat = layerMaterial(mat, nextLayer(i, matName));
@@ -216,11 +299,12 @@ function prop(ctx, world, name, x, y, z, yaw, scale, parent) {
   const g = buildParts(visibleParts[name], scale);
   g.position.set(x, y, z);
   g.rotation.y = yaw * D2R;
-  const lit = t.fx.find(f => f === 'lamp' || f === 'lava' || f === 'geyser' || f === 'glow');
+  // fx 'lamp' has no PointLight in game any more (the Neon lantern reads as lit by day)
+  const lit = t.fx.find(f => f === 'lava' || f === 'geyser' || f === 'glow');
   // the game puts lights and emitters on the first Neon part
   const neon = t.parts.find(p => p.m === 'Neon');
   if (lit) {
-    const warm = lit === 'lamp';
+    const warm = false;
     const col = lit === 'glow' && neon ? new THREE.Color(`rgb(${neon.c[0]},${neon.c[1]},${neon.c[2]})`) : (warm ? 0xffd696 : 0xff7a20);
     const l = new THREE.PointLight(col, lit === 'glow' ? 9 : 12, (warm ? 22 : lit === 'glow' ? 16 : 18) * scale, 2);
     if (neon) l.position.set(neon.p[0] * scale, neon.p[1] * scale, neon.p[2] * scale);
@@ -231,7 +315,7 @@ function prop(ctx, world, name, x, y, z, yaw, scale, parent) {
     // stand-in for the steam ParticleEmitter: a few soft puffs rising and widening
     for (let k = 0; k < 5; k++) {
       const puff = new THREE.Mesh(new THREE.SphereGeometry(0.6 + k * 0.7, 16, 12),
-        new THREE.MeshStandardMaterial({ color: 0xf4f0ff, transparent: true, opacity: 0.22 - k * 0.035, depthWrite: false, roughness: 1 }));
+        new THREE.MeshBasicMaterial({ color: 0xf6f2ff, transparent: true, opacity: 0.2 - k * 0.032, depthWrite: false }));
       puff.position.set(neon.p[0] * scale + k * 0.5, (neon.p[1] + 0.8 + k * 2.1) * scale, neon.p[2] * scale);
       puff.scale.y = 0.8;
       g.add(puff);
@@ -247,6 +331,7 @@ function textSprite(text, w, h, bg, fg = '#fff8e6', font = 64) {
   if (bg) { x.fillStyle = bg; x.fillRect(0, 0, w, h); }
   x.font = `700 ${font}px Fredoka, Arial Rounded MT Bold, Arial`;
   x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineJoin = 'round'; // miter joins drew spikes off the corners of M and W
   x.lineWidth = font / 6; x.strokeStyle = '#2a190e'; x.strokeText(text, w / 2, h / 2 + 2);
   x.fillStyle = fg; x.fillText(text, w / 2, h / 2 + 2);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
@@ -279,25 +364,28 @@ function plots(ctx, world, owner) {
     lbox([50, 1.2, 50], [0, 0, 0], '#80d65c', 'Grass');
     for (const [ex, ez] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
       const alongX = ex === 0;
-      lbox(alongX ? [51, 1.5, 1] : [1, 1.5, 51], [ex * 25, 0.15, ez * 25], '#a5a5af', 'Cobblestone');
+      lbox(alongX ? [51, 1.5, 1] : [1, 1.5, 51], [ex * 25, 0.15, ez * 25], '#d6be96', 'Cobblestone');
     }
     for (const pl of world.plotProps[pd.variant] || []) prop(ctx, world, pl[0], pl[1], pl[2], pl[3], pl[4], pl[5], g);
-    for (const sx of [-9, 9]) lbox([0.8, 7, 0.8], [sx, 4.1, 26.2], '#7a5030', 'Wood');
-    lbox([19.8, 4.4, 0.3], [0, 6.6, 26.0], (world.plotColors || {})[pd.variant] || '#6e4628', 'WoodPlanks');
+    // over-the-gate ranch arch (WorldBuilder buildPlot): posts, crossbeam and frame in the farm colour, board up high
+    const accent = (world.plotColors || {})[pd.variant] || '#6e4628';
+    for (const sx of [-9, 9]) lbox([0.8, 12.6, 0.8], [sx, 6.9, 26.2], '#7a5030', 'Wood');
+    lbox([21, 0.6, 0.9], [0, 13.5, 26.2], accent, 'WoodPlanks');
+    lbox([19.8, 4.4, 0.3], [0, 11.2, 26.2], accent, 'WoodPlanks');
     const name = i === 0 ? (owner || 'Empty Ranch') : (i % 3 === 1 ? 'xX_Lasso_Xx\'s Ranch' : 'Empty Ranch');
     const sign = new THREE.Mesh(new THREE.BoxGeometry(19, 3.6, 0.5), [
       material(hex('#f0cd8c'), 'Wood', 0), material(hex('#f0cd8c'), 'Wood', 0), material(hex('#f0cd8c'), 'Wood', 0),
       material(hex('#f0cd8c'), 'Wood', 0),
       new THREE.MeshStandardMaterial({ map: textSprite(name, 760, 144, '#f0cd8c'), roughness: 0.8 }),
       new THREE.MeshStandardMaterial({ map: textSprite(name, 760, 144, '#f0cd8c'), roughness: 0.8 })]);
-    sign.position.set(0, 6.6, 26.2); sign.castShadow = true; add(sign);
+    sign.position.set(0, 11.2, 26.2); sign.castShadow = true; add(sign);
     const pads = [];
     let n = 0;
     for (const sz of SLOT_ROWS) for (const sx of SLOT_COLS) {
       n++;
       lcyl(0.7, 5.6, [sx, 0.6 + 0.35, sz], '#ebe8e1', 'SmoothPlastic');
       const unlocked = i === 0 ? n <= 12 : n <= 6;
-      lcyl(0.16, 4.8, [sx, 0.6 + 0.74, sz], unlocked ? '#6effaa' : '#96969e', unlocked ? 'Neon' : 'SmoothPlastic', unlocked ? 0.25 : 0);
+      lcyl(0.16, 4.8, [sx, 0.6 + 0.74, sz], unlocked ? '#6effaa' : '#ded6c4', unlocked ? 'Neon' : 'SmoothPlastic', unlocked ? 0.25 : 0);
       g.updateMatrixWorld(true);
       const w = new THREE.Vector3(sx, 0.6 + 0.82, sz).applyMatrix4(g.matrixWorld);
       pads.push([w.x, w.y, w.z]);
@@ -307,19 +395,33 @@ function plots(ctx, world, owner) {
   return out;
 }
 
+// the zone colour lightened toward white (WorldBuilder arch(): posts and beam)
+const tint = (h, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * (1 - k) + 255 * k).toString(16).padStart(2, '0')).join('');
+// Back face (+Z, seen from inside the zone): the way back
+const ZONE_BACK = ['\u{1F3E0} Ranches', '\u2B05 Meme Meadow', '\u2B05 Desert of Drip', '\u2B05 Neon Volcano'];
+
 function arches(ctx, world) {
   const names = ZONE_NAMES, cols = ZONE_COLS;
   world.zones.forEach(([z0], i) => {
+    const post = tint(cols[i], 0.38);
     for (const x of [-14, 14]) {
-      vcyl(ctx, 17, 2.2, [x, 8.5, z0], '#7a5030', 'Wood');
-      vcyl(ctx, 1.2, 3, [x, 0.6, z0], '#8c8c96', 'Cobblestone');
+      vcyl(ctx, 17, 2.2, [x, 8.5, z0], post, 'Wood');
+      vcyl(ctx, 1.2, 3, [x, 0.6, z0], '#d6be96', 'Cobblestone');
+      for (const y of [3.4, 11.4]) vcyl(ctx, 0.3, 2.5, [x, y, z0], '#fff4de', 'SmoothPlastic');
       box(ctx, [1, 1.3, 1], [x, 13.5, z0 - 1.6], '#ffd68c', 'Neon');
     }
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 32, 24), material(hex('#7a5030'), 'Wood', 0));
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 32, 24), material(hex(post), 'Wood', 0));
     beam.rotation.z = Math.PI / 2; beam.position.set(0, 17, z0); beam.castShadow = true; ctx.scene.add(beam);
-    box(ctx, [25, 5.8, 0.4], [0, 14.2, z0 + 0.1], '#462d1c', 'Wood');
+    for (const x of [-10.5, 10.5]) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.3, 24), material(hex('#fff4de'), 'SmoothPlastic', 0));
+      b.rotation.z = Math.PI / 2; b.position.set(x, 17, z0); ctx.scene.add(b);
+    }
+    box(ctx, [25, 5.8, 0.4], [0, 14.2, z0], '#462d1c', 'Wood');
     const tex = textSprite(names[i], 1200, 250, cols[i], '#fff0c8', 96);
-    const board = new THREE.Mesh(new THREE.BoxGeometry(24, 5, 0.6), [0, 0, 0, 0, 1, 1].map(k => k ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }) : material(hex(cols[i]), 'Wood', 0)));
+    const back = textSprite(ZONE_BACK[i] || names[i], 1200, 250, cols[i], '#fff0c8', 96);
+    const faces = [0, 0, 0, 0, 2, 1]; // +x -x +y -y +z(back) -z(front: title)
+    const board = new THREE.Mesh(new THREE.BoxGeometry(24, 5, 0.6), faces.map(k => k === 1 ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 })
+      : k === 2 ? new THREE.MeshStandardMaterial({ map: back, roughness: 0.8 }) : material(hex(cols[i]), 'Wood', 0)));
     board.position.set(0, 14.2, z0); ctx.scene.add(board);
     if (i > 0) {
       const gate = new THREE.Mesh(new THREE.BoxGeometry(240, 40, 1), new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: 0.18 }));

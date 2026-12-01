@@ -5,7 +5,7 @@ Designs the map decoration and writes:
   tools/preview/world.json   (same data for the preview renderer)
 
 Functional pieces (plots, pads, gates, signs with text) are built in WorldBuilder.luau.
-Run:  python3 tools/design_world.py      (prints a part estimate - keep the whole map under ~14k parts)
+Run:  python3 tools/design_world.py      (prints a part estimate per zone - the whole map must stay under 17000 parts)
 """
 import json
 import math
@@ -30,8 +30,8 @@ OLD_PLOT_Z = (-40, -110)
 
 TERRAIN_COLORS = {
     "Grass": "#6fc94c", "LeafyGrass": "#5fb847", "Ground": "#b48a5a", "Sand": "#efd59a", "Sandstone": "#d9a46b",
-    "Basalt": "#3b3343", "CrackedLava": "#ff7a1a", "Rock": "#8a93a4", "Mud": "#a8794a",
-    "Slate": "#5d6470", "Cobblestone": "#9a9aa4", "Snow": "#dfe9f5", "Glacier": "#9ccbee", "Ice": "#7fbfee",
+    "Basalt": "#3b3343", "CrackedLava": "#ff7a1a", "Rock": "#aebfe3", "Mud": "#a8794a",
+    "Slate": "#5d6470", "Cobblestone": "#dcb98e", "Snow": "#dfe9f5", "Glacier": "#9ccbee", "Ice": "#7fbfee",
     # v5 zone pass: desert ripples (Salt), mesa stripes (Limestone), volcano ash patches (Asphalt)
     "Salt": "#e6c88c", "Limestone": "#d2804a", "Asphalt": "#5a4870",
 }
@@ -225,6 +225,8 @@ def t_lamp(v):
     m = Model()
     m.C(0.4, 1.2, (0, 0.2, 0), "#2d2d35", m="Metal")
     m.C(6.0, 0.35, (0, 3.2, 0), "#2d2d35", m="Metal")
+    for p in m.parts:                     # pole and base always collide; the lantern bits at head height never snag
+        p["flags"] = 8
     m.B((0.9, 0.12, 0.9), (0, 6.25, 0), "#2d2d35", m="Metal")
     m.B((0.8, 1.0, 0.8), (0, 6.85, 0), "#ffd98a", m="Neon", tr=0.1)
     m.B((1.05, 0.25, 1.05), (0, 7.45, 0), "#2d2d35", m="Metal")
@@ -718,8 +720,8 @@ VARIANTS = {
     "sunny": dict(body="#ffd03a", roof="#ff5f33", trim="#ffffff", accent="#ff8a1f", style="gable", side="L", fence="rail"),
     "berry": dict(body="#f46aae", roof="#f7f2ea", trim="#ffffff", accent="#ff4fa3", style="gambrel", side="R", fence="#ffd9ec"),
     "mint":  dict(body="#4fd69a", roof="#f7f2ea", trim="#ffffff", accent="#19c27e", style="cupola", side="R", fence="#ffffff"),
-    "peach": dict(body="#ff9548", roof="#8c5434", trim="#fff4e2", accent="#ff7f2a", style="gambrel", side="L", fence="rail"),
-    "grape": dict(body="#9c5ce0", roof="#ffc935", trim="#ffffff", accent="#a85cff", style="cupola", side="R", fence="#ece0ff"),
+    "peach": dict(body="#ffac70", roof="#faf0dc", trim="#ffffff", accent="#ff7f2a", style="gambrel", side="L", fence="rail"),
+    "grape": dict(body="#b07eec", roof="#ffc935", trim="#ffffff", accent="#a85cff", style="cupola", side="R", fence="#ece0ff"),
     "cream": dict(body="#fbf0d9", roof="#e2363d", trim="#e2363d", accent="#e2363d", style="gable", side="L", fence="#fff6e4"),
 }
 VARIANT_ORDER = ["red", "sky", "sunny", "berry", "mint", "peach", "grape", "cream"]
@@ -781,9 +783,14 @@ def t_farmbarn(c):
     m.B((1.7, 1.4, 0.24), (0, ly, zf + 0.09), "#ffd76a", m="Neon", tr=0.15)
     for sd in (-1, 1):
         m.B((0.4, H, 0.4), (sd * (A - 0.05), base + H / 2, zf + 0.02), trim, m="Wood")
-    # back: a small door and a hay-loft window (seen from the farm loop behind the barns)
-    m.B((2.2, 3.4, 0.2), (-2.6, base + 1.7, -zf - 0.05), door, m="WoodPlanks")
+    # back: a small X-braced door in a trim frame, a hay-loft window and corner trim (seen from the farm loop)
+    m.B((2.7, 3.8, 0.16), (-2.6, base + 1.9, -zf - 0.03), trim, m="Wood")
+    m.B((2.2, 3.4, 0.2), (-2.6, base + 1.7, -zf - 0.1), door, m="WoodPlanks")
+    for k in (-1, 1):
+        m.B((0.2, 3.9, 0.08), (-2.6, base + 1.7, -zf - 0.22), trim, (0, 0, k * 33), m="Wood")
     m.B((1.6, 1.4, 0.2), (2.4, base + 4.0, -zf - 0.05), trim, m="Wood")
+    for sd in (-1, 1):
+        m.B((0.4, H, 0.4), (sd * (A - 0.05), base + H / 2, -zf - 0.02), trim, m="Wood")
     if c["style"] == "cupola":
         m.B((1.9, 1.7, 1.9), (0, ridge + 1.0, 0), trim, m="WoodPlanks")
         m.E((2.6, 1.8, 2.6), (0, ridge + 2.0, 0), roof, m="WoodPlanks")
@@ -1296,7 +1303,7 @@ def t_curb(gaps, r=18.45, piece=3.0):
         mid = a + step / 2
         if not any(lo <= mid <= hi or lo <= mid - 360 <= hi or lo <= mid + 360 <= hi for lo, hi in blocked):
             rad = math.radians(mid)
-            m.B((piece + 0.05, 0.55, 0.9), (r * math.sin(rad), 0.27, r * math.cos(rad)), "#d6d6df", (0, mid, 0), m="Cobblestone")
+            m.B((piece + 0.05, 0.55, 0.9), (r * math.sin(rad), 0.27, r * math.cos(rad)), "#f2dfb8", (0, mid, 0), m="Cobblestone")
         a += step
     return m
 
@@ -1359,6 +1366,7 @@ place = []        # [template, x, y, z, yaw, scale]
 ambient = []      # [kind, cx, cy, cz, sx, sy, sz, rate]  big invisible particle volumes (WorldBuilder.buildAmbient)
 signposts = []    # [x, y, z, yaw]  zone signpost (text from Config.Zones, built in WorldBuilder)
 rnd = random.Random(2024)
+r6 = random.Random(6060)  # round-3 polish only (seams, backdrop hills, knolls, transition decor): every older prop keeps its place
 
 
 def block(cx, cy, cz, sx, sy, sz, mat):
@@ -1403,11 +1411,40 @@ block(0, -2, (ZONES[1][0] + ZONES[1][1]) / 2, 8, 4, ZONES[1][1] - ZONES[1][0], "
 block(0, -2, (ZONES[2][0] + ZONES[2][1]) / 2, 8, 4, ZONES[2][1] - ZONES[2][0], "Slate")
 block(0, -2, (ZONES[3][0] + ZONES[3][1]) / 2, 8, 4, ZONES[3][1] - ZONES[3][0], "Glacier")
 
-# volcano zone: lava cracks in the ground
-for _ in range(14):
+# feathered zone seams (round-3 polish): ground-flush discs of the next zone's ground poke up to 10 studs into the
+# previous zone and the other way round, so no zone change is one ruler-straight colour edge. The arch footprint
+# (|x| < 16) stays clean; the ground stays flat (creatures still wander everywhere). Later terrain paints over them.
+SEAM_DISCS = []
+for zi in range(1, len(ZONES)):
+    z0 = ZONES[zi][0]
+    for mat, zr in ((zone_mats[zi], (-10.0, 1.5)), (zone_mats[zi - 1], (-1.5, 10.0))):
+        for k in range(12):
+            sd = -1 if k % 2 == 0 else 1
+            rr = r6.uniform(3, 9)
+            x = sd * r6.uniform(16 + rr, 124)
+            z = z0 + r6.uniform(*zr)
+            # the disc reaches at most 10 studs past the seam
+            z = min(z, z0 + 10 - rr * 0.6) if zr[1] > 5 else max(z, z0 - 10 + rr * 0.6)
+            cyl(round(x, 1), -2, round(z, 1), 4, round(rr, 1), mat)
+            SEAM_DISCS.append((zi, x, z, rr, mat))
+
+# volcano zone: lava blotches in the ground. They were axis-aligned blocks (square orange tiles); now each is an
+# irregular blob of round discs (a main disc and one or two lobes along its long side) in a purple ash ring, like
+# the v5 blotches. The same rnd numbers are drawn, so nothing else moves.
+for _k in range(14):
     x = rnd.choice([-1, 1]) * rnd.uniform(30, 112)
     z = rnd.uniform(ZONES[2][0] + 10, ZONES[2][1] - 10)
-    block(round(x / 4) * 4, -2, round(z / 4) * 4, rnd.choice([8, 12, 16]), 4, rnd.choice([4, 8]), "CrackedLava")
+    _cx, _cz, _sx, _sz = round(x / 4) * 4, round(z / 4) * 4, rnd.choice([8, 12, 16]), rnd.choice([4, 8])
+    _s1 = 1 if _k % 2 else -1
+    _blob = [(_cx, _cz, (_sx + _sz) / 4 + 1)]
+    if _sx > _sz:
+        _blob.append((_cx + _s1 * (_sx / 2 - 1), _cz + _s1 * _sz / 4, 2.5 + (_k % 3) * 0.5))
+        if _sx >= 12:
+            _blob.append((_cx - _s1 * (_sx / 2 - 2), _cz - _s1 * _sz / 4, 2.0 + ((_k + 1) % 3) * 0.5))
+    for _bx, _bz, _br in _blob:
+        cyl(_bx, -2, _bz, 4, round(_br + (1.8 if _br > 4 else 1.2), 1), "Asphalt")
+    for _bx, _bz, _br in _blob:
+        cyl(_bx, -2, _bz, 4, round(_br, 1), "CrackedLava")
 
 # rolling hills outside the walls (zones 1-3 + start of zone 4; same random sequence as before)
 for side in (-1, 1):
@@ -1787,7 +1824,7 @@ LIFE = [
     ["Bees", 106, 2, -214, 8, 4], ["Bees", 140, 3, -206, 14, 3], ["Bees", 130.3, 2, -56.5, 5, 4],
     ["Birds", 0, 46, -100, 70, 5], ["Birds", 16, 38, -230, 30, 3], ["Chickens", -68, 0, -224, 8, 4],
     ["Chickens", -147.0, 0, -106.0, 4, 3], ["Chickens", 19.3, 0, -184.2, 4, 3], ["Bunnies", -140, 0, -204, 11, 3],
-    ["Bunnies", -76, 0, -12, 6, 2], ["Leaves", -76, 9, -8, 7, 4], ["Leaves", 140, 6, -206, 14, 3],
+    ["Bunnies", -82, 0, -15, 4, 2], ["Leaves", -76, 9, -8, 7, 4], ["Leaves", 140, 6, -206, 14, 3],
 ]
 
 
@@ -1960,16 +1997,43 @@ for px, pz, pr in PONDS:
 for hx, hz, gr, top in INNER_HILLS:
     cy, R = hill_ball(gr, top)
     ball(hx, round(cy, 2), hz, round(R, 2), "Grass")
-for i, x in enumerate(range(-220, 221, 55)):          # outer ring of soft hills beyond the walls
-    ball(x, -10 - (i % 3) * 2.5, -282, 36, "Grass")
+# outer ring of soft hills beyond the walls (round-3 polish: jittered size, spot and height so the skyline behind the
+# farms is not an egg carton; 2 of the 9 back-row hills dropped). Nothing bulges over the walls: the side hills go
+# through outside_x, the back row is kept beyond the south wall (z = -241).
+def outside_z(z, y, r, wall=BASE_Z[0] - 2):
+    return min(z, wall - math.sqrt(max(0.0, r * r - y * y)))
+
+
+for i, x in enumerate(range(-220, 221, 55)):
+    if i in (2, 6):
+        continue
+    hr, hy = r6.uniform(24, 46), r6.uniform(-20, -8)
+    hx, hz = x + r6.uniform(-12, 12), -282 + r6.uniform(-12, 12)
+    ball(round(hx, 1), round(hy, 1), round(outside_z(hz, hy, hr), 1), round(hr, 1), "Grass")
 for sd in (-1, 1):
     for i, z in enumerate(range(-240, 1, 48)):
-        ball(sd * 210, -11 - ((i + (sd > 0)) % 3) * 2.5, z, 36, "Grass")
+        hr, hy = r6.uniform(24, 46), r6.uniform(-20, -8)
+        hx, hz = sd * 210 + r6.uniform(-12, 12), z + r6.uniform(-12, 12)
+        ball(round(outside_x(sd, hx, hy, hr, RANCH_X + 1), 1), round(hy, 1), round(hz, 1), round(hr, 1), "Grass")
+# smaller knolls a little closer in behind the south wall, each with a tree clump (trees placed at the end of the
+# village section)
+KNOLLS = []
+for kx in (-150.0, -58.0, 54.0, 146.0):
+    kr, ktop = r6.uniform(14, 20), r6.uniform(4.5, 7.0)
+    ky = ktop - kr
+    kx += r6.uniform(-10, 10)
+    kz = outside_z(-258 + r6.uniform(-4, 4), ky, kr)
+    ball(round(kx, 1), round(ky, 1), round(kz, 1), round(kr, 1), "Grass")
+    KNOLLS.append((round(kx, 1), round(kz, 1), kr, ktop))
 # farmyard dirt under each barn
 for pl in PLOTS:
     side = -1 if VARIANTS[pl[3]]["side"] == "L" else 1
     bx, bz = to_world(pl, side * 12.5, -31.2)
     terrain.append(["rblock", round(bx, 2), -2, round(bz, 2), 24, 4, 11.5, pl[2], "Ground"])
+# gate aprons: the dirt drive runs right up to the lawn curb (plot-local x -4.5..4.5, z 25..31), flush with the ground
+for pl in PLOTS:
+    ax, az = to_world(pl, 0, 28)
+    terrain.append(["rblock", round(ax, 2), -2, round(az, 2), 9, 4, 6, pl[2], "Ground"])
 
 # ---------------------------------------------------------------- the 8 farms: per-variant barn strip (plot-local)
 PLOT_PROPS = {}
@@ -2131,7 +2195,7 @@ vput("millhut0", _hut[0], _hut[1], yaw_front_to(_hut[0], _hut[1], _q[0], _q[1]),
 _wyaw = math.degrees(math.atan2(-_nz, _nx))
 _wc = (_q[0] - _nx * 3.2, _q[1] - _nz * 3.2)
 vput("millwheel0", _wc[0], _wc[1], _wyaw, y=2.4, attrs={"Spin": 40, "SpinAxis": "X"})
-vput("bridge0", -113.0, -167.3, 177.8)
+vput("woodbridge0", -113.0, -167.3, 177.8)        # warm wooden Mill Bridge (the meadow footbridge), not volcano basalt
 
 # ---------------------------------------------------------------- backcountry
 # windmill on Windmill Hill, sails toward the village (+Z)
@@ -2162,7 +2226,7 @@ for k in range(9):
     vput("pumpkins%d" % (k % 3), 66 + math.cos(a) * rr, -223 + math.sin(a) * rr * 0.8, r4.uniform(0, 360))
 vput("pumpkins1", 66, -223, 40)
 taken.append((66, -223, 11))
-vput("scarecrow1", 84, -212, yaw_to(84, -212, 30, -150), attrs={"Sway": 3}, r=1.5)
+vput("scarecrow1", 84, -212, yaw_to(84, -212, 30, -150), r=1.5)     # no Sway: its pinwheel is a separate Spin model
 _sc = math.radians(yaw_to(84, -212, 30, -150))
 vput("pinwheel2", 84 + 2.35 * math.cos(_sc), -212 - 2.35 * math.sin(_sc), math.degrees(_sc), y=6.35,
      attrs={"Spin": 90, "SpinAxis": "Z"})
@@ -2346,6 +2410,42 @@ for _ in range(16):
             vput(r4.choice(["oak0", "oak1", "pine0", "pine2", "blossom1"]), x, z, r4.uniform(0, 360),
                  r4.uniform(1.3, 1.8), y=max(0.0, g - 0.4), r=6)
             break
+
+# ---------------------------------------------------------------- round-3 polish: knoll trees, brook spring
+# (own generator r6 and placed after every r4 prop, so the village above keeps its exact layout)
+def clear_village(x, z, radius, keep=()):
+    """Drop small village decor that would stand inside a new feature."""
+    village[:] = [e for e in village if e[0] in keep or math.hypot(e[1] - x, e[3] - z) > radius]
+
+
+for kx, kz, kr, ktop in KNOLLS:                       # 2-4 trees on each knoll behind the south wall
+    for _k in range(r6.choice([2, 3, 3, 4])):
+        for _try in range(20):
+            a, rr = r6.uniform(0, math.tau), r6.uniform(0, kr * 0.45)
+            x, z = kx + math.cos(a) * rr, kz + math.sin(a) * rr
+            if is_free(x, z, 3.2):
+                g = min(ground_y(x + dx, z + dz) for dx, dz in ((0, 0), (1.5, 0), (-1.5, 0), (0, 1.5), (0, -1.5)))
+                vput(r6.choice(["oak0", "oak1", "oak2", "blossom0", "pine0", "pine2", "fruittree2"]), x, z, r6.uniform(0, 360),
+                     r6.uniform(1.2, 1.6), y=max(0.0, g - 0.4), r=3.2)
+                break
+
+# brook spring: the brook comes out of a stone culvert set into a grassy bank just inside the west wall, with mossy
+# sandstone rocks on both sides, reeds and a mossy log
+_sx = -168.5
+_sq, _ = poly_nearest((_sx, -150.5), CREEK_PTS)
+_sz = _sq[1]
+clear_village(-164.0, _sz, 9.5)
+vput("culvert0", _sx, _sz, 90, r=7)
+_mcy, _mR = hill_ball(10.0, 5.6)
+ball(-180.5, round(_mcy, 2), round(_sz, 2), round(_mR, 2), "Grass")
+for bx, bdz, br in ((-165.6, 6.9, 3.4), (-165.4, -7.0, 3.6), (-161.8, 7.9, 3.0), (-162.2, -7.9, 2.8)):
+    ball(bx, -1.3, round(_sz + bdz, 2), br, "Sandstone")
+    ball(bx + 0.4, round(-1.3 + br - 2.4, 2), round(_sz + bdz, 2), 2.6, "LeafyGrass")
+vput("reeds0", -160.5, _sz - 4.4, 30)
+vput("reeds2", -157.8, _sz + 4.6, 140)
+vput("reeds1", -163.4, _sz + 4.2, 250)
+vput("mossylog0", -155.8, _sz + 9.6, 12, r=2.5)
+vput("shroom1", -156.8, _sz - 6.8, 40)
 
 # the windmill stands on its hill
 for e in village:
@@ -2832,7 +2932,8 @@ def t_bigshroom(v):
         t = 18.7
         m.E((1.25, 0.42, 1.25), (math.cos(a) * 2.3, 8.22, math.sin(a) * 2.3), spot,
             (math.sin(a) * t, 0, -math.cos(a) * t))
-    m.fx.append("glow")
+    if v % 2 == 0:                                  # light on half the colours only (fewer PointLights for phones)
+        m.fx.append("glow")
     return m
 
 
@@ -2844,7 +2945,7 @@ def t_ashtree(v):
     solid(m)
     m.seg((0.15, 3.0, 0), (1.8, 4.6, 0.3), 0.5, bark, m="Wood")
     m.seg((0.15, 3.4, 0), (-1.6, 4.9, -0.2), 0.45, bark, m="Wood")
-    cols = [("#9d92b0", "#b8adc9", "#857a98"), ("#a8a0b4", "#c4bccf", "#8c8399")][v % 2]
+    cols = [("#a77fd0", "#c39ae6", "#8e66b8"), ("#8f7fc9", "#ab9de0", "#7565ad")][v % 2]   # ashen lilac puffs
     m.E((4.8, 3.6, 4.8), (0.1, 5.7, 0), cols[0], m="Grass")
     m.E((3.0, 2.4, 3.0), (1.9, 4.9, 0.5), cols[1], m="Grass")
     m.E((2.8, 2.2, 2.8), (-1.7, 5.2, -0.3), cols[2], m="Grass")
@@ -2944,16 +3045,17 @@ def t_auroracrystal(v):
             uz = math.sin(math.radians(tz)) * h / 2
             m.B((w * 0.72, w * 0.72, w * 0.72), (x + ux, h - 0.3, z + uz), cols[1], (45 + tz, yaw, 35 + tx), m="Neon", tr=0.1)
     m.E((4.2, 1.3, 4.2), (0, 0.1, 0), SNOW, m="Sand")
-    if v < 4:
+    if v in (0, 2):                                 # 4-7 are the light-free backdrop copies; 1 and 3 lost theirs too
         m.fx.append("glow")
     return m
 
 
 def t_skate(v):
-    """Skating marks on the frozen pond: thin white strokes (v0 figure eight, v1 spiral, v2 heart)."""
+    """Skating marks on the frozen pond: thin, faint blade lines (v0 figure eight, v1 spiral, v2 heart), 36 short
+    strokes each so the curves read smooth."""
     m = Model()
     pts = []
-    n = 18
+    n = 36
     for i in range(n + 1):
         t = i / n * math.tau
         if v == 0:
@@ -2962,14 +3064,15 @@ def t_skate(v):
             a, r = t * 1.6, 1.2 + 4.6 * i / n
             pts.append((math.cos(a) * r, math.sin(a) * r))
         else:
-            pts.append((0.32 * 16 * math.sin(t) ** 3, -0.32 * (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))))
+            # lobes toward +Z, point toward -Z: reads the right way up for players coming from the arch
+            pts.append((0.32 * 16 * math.sin(t) ** 3, 0.32 * (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))))
     for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
         dx, dz = x1 - x0, z1 - z0
         L = math.hypot(dx, dz)
         if L < 0.05:
             continue
-        m.B((L + 0.16, 0.05, 0.36), ((x0 + x1) / 2, 0.03, (z0 + z1) / 2), "#f6fbff",
-            (0, math.degrees(math.atan2(-dz, dx)), 0), m="Ice")
+        m.B((L + 0.06, 0.05, 0.24), ((x0 + x1) / 2, 0.08, (z0 + z1) / 2), "#d7ebff",
+            (0, math.degrees(math.atan2(-dz, dx)), 0), tr=0.3)
     return ghost_all(m)
 
 
@@ -3185,6 +3288,79 @@ assert not set(V5_TEMPLATES) & set(TEMPLATES), set(V5_TEMPLATES) & set(TEMPLATES
 TEMPLATES.update(V5_TEMPLATES)
 
 
+# ---------------------------------------------------------------- round-3 polish templates
+def t_culvert(v):
+    """Little stone culvert arch where the ranch brook comes out from under the hill; the opening runs along local Z,
+    springing line at the water surface. Origin at the water centre (y 0 = ground)."""
+    m = Model()
+    stone, key = "#e2cda5", "#c9ad7d"
+    ri, ro, depth, cy, n = 3.9, 5.3, 1.8, WATER_Y, 7
+    rm = (ri + ro) / 2
+    for k in range(n):
+        am = math.pi * (k + 0.5) / n
+        L = 2 * rm * math.sin(math.pi / n / 2) + 0.3
+        m.B((L, ro - ri, depth), (math.cos(am) * rm, cy + math.sin(am) * rm, 0), key if k == n // 2 else stone,
+            (0, 0, math.degrees(am) + 90), m="Cobblestone")
+    for sd in (-1, 1):
+        m.B((ro - ri, 1.8, depth), (sd * rm, cy - 0.9, 0), stone, m="Cobblestone")          # abutments in the water
+        m.B((2.6, 3.4, depth + 0.2), (sd * (ro + 1.1), 1.1, 0), stone, m="Cobblestone")     # wing walls into the banks
+    m.B((2 * ro + 2.2, 0.6, depth + 0.5), (0, cy + ro + 0.3, 0), key, m="Cobblestone")       # cap stone
+    solid(m, n + 5)
+    m.E((2 * ri, 2 * ri, 0.3), (0, cy, -depth / 2 - 0.5), "#262a34")                          # dark tunnel behind
+    for x, y, z, d in ((-2.6, cy + ro + 0.65, 0.2, 2.2), (3.2, cy + ro + 0.6, -0.3, 1.6), (-6.4, 2.9, 0.1, 1.8)):
+        m.E((d, 0.5, d * 0.7), (x, y, z), "#5cb947", m="Grass")                             # moss
+    ghost(m, 4)
+    return m
+
+
+def t_mossylog(v):
+    m = t_log(0)
+    m.parts[0]["flags"] = SOLID
+    m.E((1.5, 0.4, 1.0), (-1.2, 1.25, -0.15), "#4fae3f", m="Grass")
+    m.E((0.9, 0.3, 0.7), (1.6, 1.2, 0.3), "#62c24b", m="Grass")
+    m.C(0.4, 0.22, (0.9, 0.2, -0.75), "#f5ecd9")
+    m.E((0.6, 0.32, 0.6), (0.9, 0.46, -0.75), "#ff8a3d")
+    ghost(m, 4)
+    return m
+
+
+def t_steppers(v):
+    """Stepping stones across a zone brook (along local Z): they rest on the wading floor, tops just above the water."""
+    m = Model()
+    rnd = random.Random(6400 + v)
+    for k in range(5):
+        d = rnd.uniform(1.7, 2.1)
+        m.C(1.6, d, (rnd.uniform(-0.35, 0.35), -0.65, (k - 2) * 1.8), "#cfc2aa", m="Slate")
+    solid(m, 5)
+    m.E((1.0, 0.25, 0.8), (0.3, 0.17, 3.6), "#5cb947", m="Grass")
+    ghost(m)
+    return m
+
+
+def t_pengsign(v):
+    """Penguin-crossing sign: a yellow diamond with a little penguin on a post (front -Z)."""
+    m = Model()
+    m.C(4.7, 0.3, (0, 2.35, 0), "#8b8f99", m="Metal")
+    solid(m)
+    m.B((2.6, 2.6, 0.1), (0, 4.5, -0.2), "#1c1c22", (0, 0, 45))
+    m.B((2.3, 2.3, 0.14), (0, 4.5, -0.27), "#ffd23f", (0, 0, 45))
+    m.E((0.95, 1.35, 0.12), (0.05, 4.3, -0.36), "#1c1c22")
+    m.E((0.58, 0.95, 0.1), (0.12, 4.2, -0.41), "#ffffff")
+    m.E((0.62, 0.56, 0.12), (0.0, 5.08, -0.36), "#1c1c22")
+    m.E((0.34, 0.14, 0.1), (-0.4, 5.02, -0.4), "#ff9a3c")
+    m.E((0.6, 0.16, 0.1), (0.05, 3.58, -0.38), "#ff9a3c")
+    m.E((1.0, 0.36, 0.5), (0, 6.12, -0.24), SNOW, m="Sand")
+    m.E((1.9, 0.55, 1.9), (0, 0.1, 0), SNOW, m="Sand")
+    ghost(m, 9)
+    return m
+
+
+POLISH_TEMPLATES = {"culvert0": t_culvert(0), "mossylog0": t_mossylog(0), "steppers0": t_steppers(0),
+                    "steppers1": t_steppers(1), "pengsign0": t_pengsign(0), "minisnowman0": ghost_all(t_snowman(1))}
+assert not set(POLISH_TEMPLATES) & set(TEMPLATES), set(POLISH_TEMPLATES) & set(TEMPLATES)
+TEMPLATES.update(POLISH_TEMPLATES)
+
+
 # ====================================================================== v5: zone detail pass (layout)
 # Every zone keeps its creature wander area (|x| <= 110, ZMin + 12 .. ZMax - 12) on flat ground at y = 0 with only
 # small walk-through decor, ground-flush terrain features (patches, brook, oasis, lava, ice) and sparse groves.
@@ -3293,7 +3469,8 @@ def ground_at(x, z):
 
 
 def stream_terrain(pts, ponds, water_y=WATER_Y, bank=5.0, half=3.0):
-    """Brook with sand banks, carved bed and water at water_y (the round-1 village brook recipe)."""
+    """Brook with sand banks, carved bed (y -4, one whole 4-stud voxel of water) and water at water_y (the round-1
+    village brook recipe)."""
     flat = [round(v, 2) for p in pts for v in p]
     if flat:
         terrain.append(["path", bank, 0, 4, "Sand", flat])
@@ -3307,6 +3484,42 @@ def stream_terrain(pts, ponds, water_y=WATER_Y, bank=5.0, half=3.0):
         cyl(px, -1, pz, 6, pr, "Air")
         cyl(px, -5, pz, 2, pr, "Sand")
         cyl(px, round(-2 + water_y / 2, 2), pz, 4 + water_y, pr, "Water")
+
+
+# Zone water (meadow brook + Lily Pond, desert oasis) lies inside the creature wander rectangles: its surface sits at
+# y -0.2 so wandering brainrots (kept at y 0) never visibly hover, and an invisible wading floor (top y -1.4) under
+# the water inside the walls lets a kid chasing one walk through instead of dropping in and swimming. The terrain
+# bed stays a whole water voxel (y -4..0), which renders the same with or without terrain shorelines.
+ZONE_WATER_Y = -0.2
+WADE_TOP = -1.4
+
+
+def wade_floor(name, pts, ponds, oz, width=6.4, step=9.0, xmax=HALF_W - 2):
+    """Template of invisible, always-colliding floor slabs (top WADE_TOP) along a brook polyline and in ponds,
+    in world coordinates relative to (0, 0, oz): placed once at (0, 0, oz) with yaw 0."""
+    m = Model()
+    ys = WADE_TOP - 0.2
+    if pts:
+        res, acc = [pts[0]], 0.0                    # resample the smoothed polyline every ~step studs
+        for a, b in zip(pts, pts[1:]):
+            acc += math.hypot(b[0] - a[0], b[1] - a[1])
+            if acc >= step:
+                res.append(b)
+                acc = 0.0
+        if res[-1] != pts[-1]:
+            res.append(pts[-1])
+        for a, b in zip(res, res[1:]):
+            mx, mz = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+            if abs(mx) > xmax:
+                continue
+            L = math.hypot(b[0] - a[0], b[1] - a[1])
+            m.B((L + 1.6, 0.4, width), (mx, ys, mz - oz), "#e9d29a", (0, math.degrees(math.atan2(-(b[1] - a[1]), b[0] - a[0])), 0), tr=1)
+    for px, pz, pr in ponds:
+        m.C(0.4, 2 * pr - 0.4, (px, ys, pz - oz), "#e9d29a", tr=1)
+    for p in m.parts:
+        p["flags"] = SOLID
+    TEMPLATES[name] = m
+    return m
 
 
 # ---------------------------------------------------------------- zone 1: Meme Meadow
@@ -3355,7 +3568,9 @@ for _ in range(26):
             break
 for fx, fz, fyaw, bands in M_FIELDS:
     strip(fx, fz, 17.5, len(bands) * BAND_W + 0.4, fyaw, "Mud")
-stream_terrain(M_BROOK, [M_POND])
+stream_terrain(M_BROOK, [M_POND], water_y=ZONE_WATER_Y)
+wade_floor("wadefloor0", M_BROOK, [M_POND], 140.0)
+zput("wadefloor0", 0, 140.0, yaw=0)
 
 # the path crosses the brook on a wooden footbridge; tulip borders line the path
 BRIDGE_Z = round(brook_z(0.0), 1)
@@ -3382,12 +3597,12 @@ for fx, fz, fyaw, bands in M_FIELDS:
 # Lily Pond: lily pads, reeds, a dock and a rowboat, a duck house; picnic by the shore
 PX1, PZ1, PR1 = M_POND
 for k, a in enumerate((0.5, 2.2, 3.9)):
-    zput("lilypads%d" % k, PX1 + math.cos(a) * 4.5, PZ1 + math.sin(a) * 4.5, y=WATER_Y)
+    zput("lilypads%d" % k, PX1 + math.cos(a) * 4.5, PZ1 + math.sin(a) * 4.5, y=ZONE_WATER_Y)
 for k, a in enumerate((1.2, 2.6, 4.6, 5.5)):
     zput("reeds%d" % (k % 3), PX1 + math.cos(a) * (PR1 + 1.0), PZ1 + math.sin(a) * (PR1 + 1.0))
 zput("dock0", PX1 + 1.0, PZ1 - PR1 - 2.6, yaw=0, r=2)            # shore end on the south bank, runs +Z over the water
-zput("rowboat0", PX1 - 3.5, PZ1 - 1.0, yaw=60, y=WATER_Y)
-zput("duckhouse0", PX1 - 2.0, PZ1 + 4.0, yaw=200, y=WATER_Y)
+zput("rowboat0", PX1 - 3.5, PZ1 - 1.0, yaw=60, y=ZONE_WATER_Y)
+zput("duckhouse0", PX1 - 2.0, PZ1 + 4.0, yaw=200, y=ZONE_WATER_Y)
 ztaken.append((PX1, PZ1, PR1 + 3))
 PIC = (-52.0, 158.0)
 zput("picnic0", PIC[0], PIC[1], yaw=20, r=4)
@@ -3459,9 +3674,9 @@ outside(0, 60, ["roundoak0", "roundoak1", "roundoak2", "oak0", "oak1", "birch0",
 
 zlife += [
     ["Butterflies", -50, 2, 64, 11, 3], ["Butterflies", 62, 2, 100, 9, 2], ["Butterflies", -40, 2, 170, 8, 2],
-    ["Butterflies", 78, 2, 38, 8, 2], ["Bees", 105, 2, 106, 8, 3], ["Bunnies", -86, 0, 72, 9, 2], ["Bunnies", 62, 0, 150, 8, 2],
+    ["Butterflies", 78, 2, 38, 8, 2], ["Bees", 105, 2, 106, 8, 3], ["Bunnies", -86, 0, 72, 9, 2], ["Bunnies", 62, 0, 132, 8, 2],
     ["Birds", 0, 44, 120, 60, 4], ["Leaves", -108, 10, 86, 6, 3], ["Leaves", 108, 9, 168, 6, 3],
-    ["Ducks", PX1, WATER_Y, PZ1, 6, 3], ["Fish", PX1, WATER_Y, PZ1, 6, 2],
+    ["Ducks", PX1, ZONE_WATER_Y, PZ1, 6, 3], ["Fish", PX1, ZONE_WATER_Y, PZ1, 6, 2],
 ]
 
 # ---------------------------------------------------------------- zone 2: Desert of Drip
@@ -3498,7 +3713,9 @@ for ox, oz, orr in OASIS:
     flat_patch(ox, oz, orr + 7.5, "LeafyGrass")
 for a, rr in ((0.9, 5.0), (2.6, 4.0), (4.1, 5.5), (5.5, 3.5)):     # grass blobs so the ring is not a perfect circle
     flat_patch(OASIS[0][0] + math.cos(a) * 17.5, OASIS[0][1] + math.sin(a) * 17.5, rr, "LeafyGrass")
-stream_terrain([], OASIS)
+stream_terrain([], OASIS, water_y=ZONE_WATER_Y)
+wade_floor("wadefloor1", [], OASIS, 300.0)
+zput("wadefloor1", 0, 300.0, yaw=0)
 for ox, oz, orr in OASIS:
     ztaken.append((ox, oz, orr + 2.5))
 
@@ -3529,19 +3746,22 @@ for k in range(13):
     ball(round(152 + math.sin(t) * 1.5, 1), round(_ab + math.sin(t) * 15, 1), round(278 + math.cos(t) * 13, 1), 4.2, "Sandstone")
 
 # oasis: palms (some sway), reeds, lily pads, flowers
-for k, a in enumerate((0.2, 1.2, 2.1, 3.3, 4.3, 5.4)):
+PALMS = []
+for k, a in enumerate((0.2, 1.2, 2.1, 3.3, 4.3, 1.0)):   # the last palm sits NE of the small pool (it used to cross palm 0)
     ox, oz, orr = OASIS[0] if k < 4 else OASIS[1]
     rr = orr + 3.5 + r5.uniform(0, 1.5)
     x, z = ox + math.cos(a) * rr, oz + math.sin(a) * rr
-    while oasis_dist(x, z) < 3.2:                   # keep clear of the other pool too
+    # keep clear of the other pool too, and at least 6.5 studs from every other palm (no crossed trunks, room to sway)
+    while oasis_dist(x, z) < 3.2 or any(math.hypot(x - qx, z - qz) < 6.5 for qx, qz in PALMS):
         rr += 0.5
         x, z = ox + math.cos(a) * rr, oz + math.sin(a) * rr
+    PALMS.append((x, z))
     zput("palmb%d" % (k % 2), x, z, scale=r5.uniform(1.0, 1.25), attrs={"Sway": 1.6} if k % 2 == 0 else None)
 for k, a in enumerate((0.7, 2.6, 3.8, 5.0)):
     ox, oz, orr = OASIS[0]
     zput("reeds%d" % (k % 3), ox + math.cos(a) * (orr + 0.8), oz + math.sin(a) * (orr + 0.8))
-zput("lilypads1", OASIS[0][0] + 2, OASIS[0][1] - 2, y=WATER_Y)
-zput("lilypads2", OASIS[1][0], OASIS[1][1] + 1, y=WATER_Y)
+zput("lilypads1", OASIS[0][0] + 2, OASIS[0][1] - 2, y=ZONE_WATER_Y)
+zput("lilypads2", OASIS[1][0], OASIS[1][1] + 1, y=ZONE_WATER_Y)
 for k in range(5):
     a = r5.uniform(0, math.tau)
     ox, oz, orr = OASIS[k % 2]
@@ -3654,8 +3874,8 @@ for sd in (-1, 1):
             continue
         g = ground_at(x, z)
         for j in range(3):                          # a clump of three pipes of falling height
-            h = r5.uniform(10, 20) * (1 - 0.25 * j)
-            rr = r5.uniform(2.8, 4.0)
+            h = r5.uniform(7, 14) * (1 - 0.25 * j)
+            rr = r5.uniform(3.0, 4.4)
             px, pz = x + r5.uniform(-4, 4) * (j > 0), z + r5.uniform(-4, 4) * (j > 0)
             cyl(round(px, 1), round(g + h / 2 - 2, 1), round(pz, 1), round(h + 4, 1), round(rr, 1), "Basalt")
 
@@ -3702,13 +3922,13 @@ outside(2, 22, ["bigcrystal1", "bigcrystal3", "crystal0", "crystal2", "ashtree0"
         ok=lambda x, z: math.hypot(x - VX, z - VZ) > 105)
 
 zlife += [
-    ["LavaBubbles", V_POOLS[0][0], round(0.34 * V_POOLS[0][2], 2), V_POOLS[0][1], round(2.4 * V_POOLS[0][2], 1), 3],
-    ["LavaBubbles", V_POOLS[1][0], round(0.34 * V_POOLS[1][2], 2), V_POOLS[1][1], round(2.4 * V_POOLS[1][2], 1), 3],
-    ["LavaBubbles", V_POOLS[3][0], round(0.34 * V_POOLS[3][2], 2), V_POOLS[3][1], round(2.4 * V_POOLS[3][2], 1), 3],
-    ["LavaBubbles", V_POOLS[4][0], round(0.34 * V_POOLS[4][2], 2), V_POOLS[4][1], round(2.4 * V_POOLS[4][2], 1), 3],
-    ["LavaBubbles", 0, 0.05, RIVER_Z + 1, 4, 2],
+    ["LavaBubbles", V_POOLS[0][0], round(0.34 * V_POOLS[0][2], 2), V_POOLS[0][1], round(2.0 * V_POOLS[0][2], 1), 3],
+    ["LavaBubbles", V_POOLS[1][0], round(0.34 * V_POOLS[1][2], 2), V_POOLS[1][1], round(2.0 * V_POOLS[1][2], 1), 3],
+    ["LavaBubbles", V_POOLS[3][0], round(0.34 * V_POOLS[3][2], 2), V_POOLS[3][1], round(2.0 * V_POOLS[3][2], 1), 3],
+    ["LavaBubbles", V_POOLS[4][0], round(0.34 * V_POOLS[4][2], 2), V_POOLS[4][1], round(2.0 * V_POOLS[4][2], 1), 3],
+    ["LavaBubbles", 26, 0.05, round(river_z(26), 1), 3.5, 2], ["LavaBubbles", -48, 0.05, round(river_z(-48), 1), 3.5, 2],
     ["Embers", V_POOLS[0][0], 0.5, V_POOLS[0][1], 6, 4], ["Embers", V_POOLS[3][0], 0.5, V_POOLS[3][1], 6, 4],
-    ["Embers", V_POOLS[4][0], 0.5, V_POOLS[4][1], 6, 4], ["Embers", 40, 0.5, RIVER_Z, 10, 4],
+    ["Embers", V_POOLS[4][0], 0.5, V_POOLS[4][1], 6, 4], ["Embers", 40, 0.5, round(river_z(40), 1), 9, 4],
 ]
 for e in big_shrooms[:2]:
     zlife.append(["Fireflies", round(e[1] - math.copysign(6, e[1]), 1), 3, e[3], 10, 5])
@@ -3756,7 +3976,7 @@ zput("icehole0", PX - 8, PZ - 6, yaw=30, r=2)
 zput("icehole0", PX + 9, PZ + 8, yaw=250, r=2)
 zput("fishhut0", PX + 15, PZ + 1, yaw=-70, r=3)
 zput("skate0", PX - 8, PZ + 7, yaw=15, scale=1.3)
-zput("skate1", PX + 4, PZ - 10, yaw=0, scale=1.2)
+# (the spiral, skate1, is gone: it read like road paint)
 zput("skate2", PX - 18, PZ - 3, yaw=-20, scale=1.2)
 for k in range(10):                                  # snow banks around the pond
     a = k * math.tau / 10
@@ -3822,11 +4042,81 @@ for _ in range(14):
 zlife += [
     ["Penguins", PX + 2, 0.05, PZ + 2, 12, 4], ["Penguins", IGLOO[0] + 12, 0, IGLOO[1] - 4, 8, 3],
     ["Snowbirds", 42, 0, 604, 8, 3], ["Snowbirds", -92, 0, 690, 8, 2],
-    ["Fish", PX - 8, 0.05, PZ - 6, 3, 1], ["Fish", PX + 9, 0.05, PZ + 8, 3, 1],
+    # ice-fishing holes: water disc r 1.5, glass top y 0.22 -> leaps start within 0.65 r and land within 0.85 r < 1.5
+    ["Fish", PX - 8, 0.23, PZ - 6, 1.7, 1], ["Fish", PX + 9, 0.23, PZ + 8, 1.7, 1],
 ]
+
+
+def pine_puffs(cx, cz, n, count, near=6.0):
+    """SnowPuffs markers centred on single snow pines near (cx, cz): y on the third tier's snow cap, radius inside
+    that tier, so the puffs start on a branch."""
+    pines = sorted((p for p in place if p[0].startswith("snowpine") and math.hypot(p[1] - cx, p[3] - cz) < near),
+                   key=lambda p: math.hypot(p[1] - cx, p[3] - cz))
+    for p in pines[:n]:
+        h = 2.2 + int(p[0][-1]) * 0.8              # t_snowpine: tier i sits at h + 0.6 + 1.75 i, diameter 6.4 - 1.4 i
+        zlife.append(["SnowPuffs", p[1], round((h + 4.7) * p[5] + p[2], 2), p[3], round(1.6 * p[5], 2), count])
+
+
 for x, z in pine_groves[:3]:
-    zlife.append(["SnowPuffs", x, 10, z, 5, 3])
-zlife.append(["SnowPuffs", -110, 11, 640, 6, 2])
+    pine_puffs(x, z, 2, 2)
+pine_puffs(-110, 640, 1, 1, near=12.0)
+
+# ---------------------------------------------------------------- round-3 polish (own generator r6, placed last)
+# two more crossings over the meadow brook: stepping stones resting on the wading floor
+for k, sx in enumerate((60.0, -44.0)):
+    (qx, qz), _d = poly_nearest((sx, brook_z(sx)), M_BROOK)
+    i = min(range(len(M_BROOK) - 1), key=lambda j: seg_nearest((qx, qz), M_BROOK[j], M_BROOK[j + 1])[1])
+    fx, fz = M_BROOK[i + 1][0] - M_BROOK[i][0], M_BROOK[i + 1][1] - M_BROOK[i][1]
+    zput("steppers%d" % k, qx, qz, yaw=math.degrees(math.atan2(-fz, fx)), r=4)    # local Z across the flow
+
+
+# transition decor along the zone seams (walk-through only): dry grass on the last meadow strip, grass tufts and
+# flowers on the first sand, ash flecks and dark pebbles into the sand, frost shards and snow lumps on the basalt
+def seam_ok(z0, x, z, r):
+    if abs(x) < 18 + r or abs(x) > EDGE_IN - 1 - r:
+        return False
+    if abs(x) < 44 + r and abs(z - z0) < 4 + r:     # the rail fences flanking the arch
+        return False
+    return zfree(x, z, r)
+
+
+SEAM_DECOR = [  # (seam z, z range relative to the seam, templates, count, footprint r)
+    (ZONES[1][0], (-9.0, -1.0), ["drygrass0", "drygrass1", "drygrass2"], 16, 1.1),
+    (ZONES[1][0], (1.0, 9.0), ["tuft0", "tuft1", "tuft2", "posy0", "posy3", "dflowers1"], 10, 1.2),
+    (ZONES[2][0], (-9.0, -1.0), ["pebbles2", "pebbles2", "drygrass1"], 12, 1.4),
+    (ZONES[2][0], (1.0, 8.0), ["drygrass0", "drygrass2", "pebbles1"], 7, 1.2),
+    (ZONES[3][0], (-9.0, -1.0), ["iceshards0", "iceshards1", "pebbles3", "snowballs0"], 14, 1.4),
+]
+for z0, (za, zb), names, n, rr in SEAM_DECOR:
+    for _ in range(n):
+        for _try in range(30):
+            x, z = r6.choice([-1, 1]) * r6.uniform(18, 116), z0 + r6.uniform(za, zb)
+            if seam_ok(z0, x, z, rr):
+                zput(r6.choice(names), x, z, yaw=r6.uniform(0, 360), scale=r6.uniform(0.85, 1.15), r=rr)
+                break
+for _ in range(10):                                   # ash flecks drifting into the last desert strip (terrain, free)
+    x, z = r6.choice([-1, 1]) * r6.uniform(18, 116), ZONES[2][0] - r6.uniform(1, 12)
+    flat_patch(x, z, r6.uniform(1.0, 2.2), "Asphalt")
+for _ in range(8):                                    # little frost patches on the last basalt strip
+    x, z = r6.choice([-1, 1]) * r6.uniform(18, 116), ZONES[3][0] - r6.uniform(1, 12)
+    flat_patch(x, z, r6.uniform(1.2, 2.6), "Glacier")
+
+# Frosty Peaks entrance (|x| 12..40, z 558..590): snow lumps, snowball piles, ice shards, a mini snowman and a
+# penguin-crossing sign, so the first view of the zone is not a bare white foreground (all walk-through but the post)
+for spots, t, yaw, sc, rr in ((((-15.0, 574.0), (-16.0, 580.0), (-14.0, 586.0), (-24.0, 570.0), (-20.0, 563.0)), "pengsign0", None, 1.0, 1.5),
+                              (((24.0, 575.0), (30.0, 570.0), (18.0, 580.0)), "minisnowman0", -160.0, 0.62, 2.0)):
+    for x, z in spots:                                # the first free spot of a few hand-picked ones
+        if zfree(x, z, rr):                           # the sign faces a player walking in through the arch
+            zput(t, x, z, yaw=yaw_to(x, z, 0.0, Z4[0]) if yaw is None else yaw, scale=sc, r=rr)
+            break
+for names, n, rr in ((["drift0", "drift1", "drift2", "drift3"], 5, 3.0), (["snowballs0"], 3, 1.4),
+                     (["iceshards0", "iceshards1", "iceshards2", "iceshards3"], 5, 1.4), (["tuft1"], 0, 1.0)):
+    for _ in range(n):
+        for _try in range(30):
+            x, z = r6.choice([-1, 1]) * r6.uniform(12, 40), r6.uniform(Z4[0] + 8, Z4[0] + 40)
+            if abs(x) > 10.5 + rr and zfree(x, z, rr):
+                zput(r6.choice(names), x, z, yaw=r6.uniform(0, 360), scale=r6.uniform(0.6, 0.9) if rr >= 3 else r6.uniform(0.9, 1.2), r=rr)
+                break
 
 for lf in zlife:
     LIFE.append([lf[0]] + [round(v, 2) if isinstance(v, float) else v for v in lf[1:]])
@@ -3837,13 +4127,20 @@ RANCH_AMBIENT = ["butterflies", 0, 4, (BASE_Z[0] + BASE_Z[1]) / 2, 2 * RANCH_X -
 
 
 
+SPIKY = ("obspike", "bigcrystal", "icespike", "auroracrystal", "basalt", "hoodoo", "icecrystal", "crystal")
 for p in place:
     if p[0].startswith("cloud"):
         continue
     if abs(p[1]) > HALF_W + 2 or p[3] > ZONES[-1][1] + 2 or p[3] < BASE_Z[0] - 2:
         # sample a few points around the foot and use the lowest, so nothing floats on a slope
-        g = min(ground_y(p[1] + dx, p[3] + dz) for dx, dz in ((0, 0), (1.5, 0), (-1.5, 0), (0, 1.5), (0, -1.5)))
-        p[2] = round(max(0.0, g - 0.4), 2)
+        gs = [ground_y(p[1] + dx, p[3] + dz) for dx, dz in ((0, 0), (1.5, 0), (-1.5, 0), (0, 1.5), (0, -1.5))]
+        g = min(gs)
+        sink = 0.4
+        if p[0].startswith(SPIKY):
+            # tall rigid props with a wide base: sink deeper on steep hill sides so the downhill edge never floats
+            slope = (max(gs) - g) / 3.0
+            sink = 0.5 + min(2.0, 0.6 * 2.5 * p[5] * slope)
+        p[2] = round(max(0.0, g - sink), 2)
 
 place.extend(village)   # v4 village props carry their own heights (added after the ground pass)
 place.extend(zone_late)  # v5 zone props with their own heights
@@ -3861,6 +4158,128 @@ ambient.append(["plume", VX, V_TOP + 6, VZ, 10, 4, 10, 1])
 
 WATER = {"Color": "#3fbcff", "Transparency": 0.35, "Reflectance": 0.35, "WaveSize": 0.04, "WaveSpeed": 6}
 RANCH = {"XMin": -RANCH_X, "XMax": RANCH_X, "ZMin": BASE_Z[0], "ZMax": BASE_Z[1], "Spawn": [SPAWN[0], 0.5, SPAWN[1]]}
+
+
+# ---------------------------------------------------------------- checks: terrain column sampler (op order, Air carves)
+_OP_BOX = None
+
+
+def _op_boxes():
+    boxes = []
+    for op in terrain:
+        k = op[0]
+        if k in ("block",):
+            boxes.append((op[1] - op[4] / 2, op[1] + op[4] / 2, op[3] - op[6] / 2, op[3] + op[6] / 2))
+        elif k == "rblock":
+            r = math.hypot(op[4], op[6]) / 2
+            boxes.append((op[1] - r, op[1] + r, op[3] - r, op[3] + r))
+        elif k == "ball":
+            boxes.append((op[1] - op[4], op[1] + op[4], op[3] - op[4], op[3] + op[4]))
+        elif k == "cyl":
+            boxes.append((op[1] - op[5], op[1] + op[5], op[3] - op[5], op[3] + op[5]))
+        else:
+            xs, zs = op[5][0::2], op[5][1::2]
+            boxes.append((min(xs) - op[1], max(xs) + op[1], min(zs) - op[1], max(zs) + op[1]))
+    return boxes
+
+
+def terrain_column(x, z):
+    """[(y0, y1, material)] in op order for the terrain column at (x, z)."""
+    global _OP_BOX
+    if _OP_BOX is None or len(_OP_BOX) != len(terrain):
+        _OP_BOX = _op_boxes()
+    out = []
+    for op, b in zip(terrain, _OP_BOX):
+        if x < b[0] or x > b[1] or z < b[2] or z > b[3]:
+            continue
+        k = op[0]
+        if k == "block":
+            out.append((op[2] - op[5] / 2, op[2] + op[5] / 2, op[7]))
+        elif k == "rblock":
+            lx, lz = to_local((op[1], op[3], op[7]), x, z)
+            if abs(lx) <= op[4] / 2 and abs(lz) <= op[6] / 2:
+                out.append((op[2] - op[5] / 2, op[2] + op[5] / 2, op[8]))
+        elif k == "ball":
+            d = math.hypot(x - op[1], z - op[3])
+            if d < op[4]:
+                h = math.sqrt(op[4] ** 2 - d * d)
+                out.append((op[2] - h, op[2] + h, op[5]))
+        elif k == "cyl":
+            if math.hypot(x - op[1], z - op[3]) <= op[5]:
+                out.append((op[2] - op[4] / 2, op[2] + op[4] / 2, op[6]))
+        else:
+            pts = op[5]
+            for i in range(0, len(pts) - 3, 2):
+                if seg_nearest((x, z), (pts[i], pts[i + 1]), (pts[i + 2], pts[i + 3]))[1] <= op[1]:
+                    out.append((op[2] - op[3], op[2], op[4]))
+                    break
+    return out
+
+
+def terrain_surface(x, z):
+    """(top of solid terrain, top of water above it or None)."""
+    iv = terrain_column(x, z)
+    water = None
+    for y in sorted({v for a, b, _m in iv for v in (a, b)}, reverse=True):
+        yy = y - 1e-6
+        mat = None
+        for y0, y1, m in iv:
+            if y0 <= yy <= y1:
+                mat = m
+        if mat == "Water" and water is None:
+            water = yy
+        elif mat not in (None, "Air", "Water"):
+            return yy, water
+    return None, water
+
+
+WALKERS = ("Chickens", "Bunnies", "Lizards", "Penguins", "Snowbirds")
+
+
+def check_life():
+    """Every walker disc lies on dry ground within 2.5 of its marker height (Ambience walkers raycast terrain only and
+    give up on spots off by more), and off the plot lawns; water critters sit on water. Returns the report lines."""
+    bad, notes = [], []
+    for lf in LIFE:
+        kind, x, y, z, r, n = lf
+        if kind not in WALKERS and kind not in ("Ducks", "Fish"):
+            continue
+        wet = dry = 0
+        for a in range(0, 360, 30):
+            for f in ((0.0,) if a else ()) + (0.35, 0.7, 1.0):
+                sx, sz = x + math.cos(math.radians(a)) * r * f, z + math.sin(math.radians(a)) * r * f
+                top, water = terrain_surface(sx, sz)
+                if kind in WALKERS:
+                    if water is not None or top is None or abs(top - y) > 2.5:
+                        bad.append("%s (%g, %g, %g) r %g: wet or off-height at (%.1f, %.1f): top %s water %s"
+                                   % (kind, x, y, z, r, sx, sz, top if top is None else round(top, 2), water))
+                    if z < ZONES[0][0] and any(
+                            abs(to_local(pl, sx, sz)[0]) <= 26 and abs(to_local(pl, sx, sz)[1]) <= 26 for pl in PLOTS):
+                        bad.append("%s (%g, %g) r %g reaches a plot lawn" % (kind, x, z, r))
+                else:
+                    wet += water is not None
+                    dry += water is None
+        if kind in WALKERS:
+            near = [p[0] for p in place if math.hypot(p[1] - x, p[3] - z) < r and not p[0].startswith(
+                ("posy", "tuft", "clover", "drygrass", "dflowers", "pebbles", "shroom", "flower", "iceshards", "snowballs",
+                 "lilypads", "cloud", "wadefloor", "mushroom", "stones", "icestones", "sandstones", "skate", "bunting",
+                 "spawnrose", "curb", "drift", "shards", "neonshroom"))]
+            if near:
+                notes.append("%s (%g, %g) r %g has props inside: %s" % (kind, x, z, r, ", ".join(sorted(set(near)))))
+        elif dry:
+            notes.append("%s (%g, %g) r %g: %d of %d samples on dry ground" % (kind, x, z, r, dry, dry + wet))
+    return bad, notes
+
+
+def critter_density():
+    """Most critters whose marker is within 140 studs of one spot (C4: ~60 on PC)."""
+    best = (0, None)
+    for gx in range(-160, 161, 10):
+        for gz in range(-240, 741, 10):
+            n = sum(lf[5] for lf in LIFE if math.hypot(lf[1] - gx, lf[3] - gz) <= 140)
+            if n > best[0]:
+                best = (n, (gx, gz))
+    return best
 
 
 def lua(v):
@@ -3887,6 +4306,15 @@ def main():
     missing = used - set(tdata)
     assert not missing, "unknown templates: %s" % missing
     assert len(PLOTS) == 8 and {p[3] for p in PLOTS} <= set(PLOT_PROPS)
+    bad, notes = check_life()
+    for line in notes:
+        print("life note:", line)
+    assert not bad, "walker discs off dry ground:\n  " + "\n  ".join(bad[:20])
+    palms = [(p[1], p[3]) for p in place if p[0].startswith("palmb") and abs(p[1]) < HALF_W]
+    for i, a in enumerate(palms):
+        for b in palms[i + 1:]:
+            if math.hypot(a[0] - b[0], a[1] - b[1]) < 6.0 and math.hypot(a[0] - OASIS[0][0], a[1] - OASIS[0][1]) < 30:
+                raise AssertionError("oasis palms too close: %s %s" % (a, b))
 
     lines = ["-- AUTO-GENERATED by tools/design_world.py. Do not edit by hand.",
              "-- Terrain ops, decoration prop templates (same part format as CreatureModels), placements,",
@@ -3954,10 +4382,10 @@ def main():
     deco = sum(nparts(p) for p in place)
     ranch_deco = sum(nparts(p) for p in place if p[3] < ZONES[0][0] and not p[0].startswith("cloud"))
     plots_deco = sum(nparts(pl) for p in PLOTS for pl in PLOT_PROPS[p[3]])
-    # functional parts built in WorldBuilder: plots (base, curbs, sign + frame + 2 posts, 20 podiums + 20 pads),
+    # functional parts built in WorldBuilder: plots (base, curbs, sign + frame + beam + 2 posts, 20 podiums + 20 pads),
     # arches, gates, walls, signpost, ambient volumes, life markers
-    plot_fn = 8 * (1 + 4 + 4 + 40)
-    functional = plot_fn + len(ZONES) * 11 + (len(ZONES) - 1) + 6 + len(signposts) * 17 + len(ambient) + len(LIFE)
+    plot_fn = 8 * (1 + 4 + 5 + 40)
+    functional = plot_fn + len(ZONES) * 17 + (len(ZONES) - 1) + 6 + len(signposts) * 17 + len(ambient) + len(LIFE)
     print("terrain ops:", len(terrain), "props:", len(place), "templates:", len(used))
     print("ranch area: props ~%d + plot props ~%d + plot functional ~%d = ~%d"
           % (ranch_deco, plots_deco, plot_fn, ranch_deco + plots_deco + plot_fn))
@@ -3968,7 +4396,8 @@ def main():
         print("   zone %d: props %d, parts ~%d (inside the walls %d, beyond %d)" % (
             zi + 1, len(zp), sum(nparts(p) for p in zp), sum(nparts(p) for p in zp if abs(p[1]) < HALF_W),
             sum(nparts(p) for p in zp if abs(p[1]) >= HALF_W)))
-    print("life markers: %d, critters %d" % (len(LIFE), sum(lf[5] for lf in LIFE)))
+    print("life markers: %d, critters %d, most within 140 studs of one spot: %d at %s"
+          % ((len(LIFE), sum(lf[5] for lf in LIFE)) + critter_density()))
     print("parts: decoration ~%d + plot decoration ~%d + functional ~%d = ~%d (budget 17000)"
           % (deco, plots_deco, functional, deco + plots_deco + functional))
 

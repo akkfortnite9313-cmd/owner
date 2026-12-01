@@ -24,9 +24,9 @@ local SOLID = {
 }
 -- ellipsoid parts of these collide too (as boxes, so only for roundish lumps)
 local SOLID_ROUND = { rock = true, sandrock = true, darkrock = true, icerock = true, snowman = true }
--- every part of these collides (thin poles, rails, bridge deck and ramps). Not candylamp: its hook and
--- lantern hang over the path edge at head height, so only its (big) pole collides.
-local ALL_SOLID = { fence = true, barn = true, lamp = true, bridge = true, well = true, railfence = true }
+-- every part of these collides (thin poles, rails, bridge deck and ramps). Not lamp / candylamp: their lantern bits
+-- hang at head height, so only the pole (big, or flagged SOLID in the data) collides.
+local ALL_SOLID = { fence = true, barn = true, bridge = true, well = true, railfence = true }
 -- per-part flags from WorldData (bit values): always collides / never collides
 local FLAG_SOLID, FLAG_GHOST = 8, 4
 -- decorative parts smaller than this cast no shadow (cheaper on phones)
@@ -218,12 +218,16 @@ local function buildTemplate(name: string, data: any): Model
 	for _, p in data.Parts do
 		local kind = p[1]
 		local inst: BasePart
+		-- a round ellipsoid (all three sizes equal) is a plain Ball part: no SpecialMesh child to replicate
+		local sphere = kind == "E" and math.abs(p[2] - p[3]) < 1e-4 and math.abs(p[2] - p[4]) < 1e-4
 		if kind == "W" then
 			inst = Instance.new("WedgePart")
 		else
 			inst = Instance.new("Part")
 			if kind == "C" then
 				(inst :: Part).Shape = Enum.PartType.Cylinder
+			elseif sphere then
+				(inst :: Part).Shape = Enum.PartType.Ball
 			end
 		end
 		inst.Anchored = true
@@ -251,7 +255,7 @@ local function buildTemplate(name: string, data: any): Model
 		-- fully transparent parts are collision helpers (e.g. inside the igloo dome); small bits cast no shadow
 		local maxDim = math.max(inst.Size.X, inst.Size.Y, inst.Size.Z)
 		inst.CastShadow = not isCloud and p[14] ~= "Neon" and p[16] < 0.99 and maxDim >= SHADOW_MIN
-		if kind == "E" then
+		if kind == "E" and not sphere then
 			local mesh = Instance.new("SpecialMesh")
 			mesh.MeshType = Enum.MeshType.Sphere
 			mesh.Parent = inst
@@ -262,14 +266,10 @@ local function buildTemplate(name: string, data: any): Model
 		inst.Parent = model
 	end
 	for _, fx in data.Fx do
-		if fx == "lamp" and neonPart then
-			local l = Instance.new("PointLight")
-			l.Color = Color3.fromRGB(255, 214, 150)
-			l.Range = 24
-			l.Brightness = 1.4
-			l.Shadows = false
-			l.Parent = neonPart
-		elseif fx == "lava" and neonPart then
+		-- fx "lamp" (path lamps, candy-cane lamps, bridge lanterns) adds no PointLight: the Neon lantern already reads as
+		-- lit at ClockTime 14.5, and ~60 lights cost the Future renderer on phones. Lights stay on lava, geysers and
+		-- the "glow" props.
+		if fx == "lava" and neonPart then
 			local l = Instance.new("PointLight")
 			l.Color = Color3.fromRGB(255, 120, 30)
 			l.Range = 18
@@ -370,23 +370,33 @@ end
 ----------------------------------------------------------------------
 -- Zone arches
 ----------------------------------------------------------------------
-local function arch(parent: Instance, z: number, title: string, color: Color3)
-	local wood = Color3.fromRGB(122, 80, 48)
+-- title on the Front face (-Z, seen on the way in), a way-back label on the Back face (+Z, seen from inside the zone)
+local function arch(parent: Instance, z: number, title: string, backTitle: string, color: Color3)
+	-- posts and beam in a light tint of the zone colour with cream bands (dark wood was the heaviest thing in the spawn
+	-- view), feet in the warm sandstone of the village square
+	local tint = Color3.new(color.R + (1 - color.R) * 0.38, color.G + (1 - color.G) * 0.38, color.B + (1 - color.B) * 0.38)
+	local cream = Color3.fromRGB(255, 244, 222)
+	local function band(cf: CFrame, d: number)
+		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, d, d), CFrame = cf, Color = cream, Material = Enum.Material.SmoothPlastic, CastShadow = false, CanCollide = false, CanQuery = false, CanTouch = false }, parent)
+	end
 	for _, x in { -14, 14 } do
-		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(17, 2.2, 2.2), CFrame = CFrame.new(x, 8.5, z) * CFrame.Angles(0, 0, math.rad(90)), Color = wood, Material = Enum.Material.Wood }, parent)
-		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.2, 3, 3), CFrame = CFrame.new(x, 0.6, z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(140, 140, 150), Material = Enum.Material.Cobblestone }, parent)
-		local lantern = part({ Size = Vector3.new(1, 1.3, 1), Position = Vector3.new(x, 13.5, z - 1.6), Color = Color3.fromRGB(255, 214, 140), Material = Enum.Material.Neon }, parent)
-		local l = Instance.new("PointLight")
-		l.Color = Color3.fromRGB(255, 214, 150)
-		l.Range = 18
-		l.Parent = lantern
+		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(17, 2.2, 2.2), CFrame = CFrame.new(x, 8.5, z) * CFrame.Angles(0, 0, math.rad(90)), Color = tint, Material = Enum.Material.Wood }, parent)
+		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.2, 3, 3), CFrame = CFrame.new(x, 0.6, z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(214, 190, 150), Material = Enum.Material.Cobblestone }, parent)
+		for _, y in { 3.4, 11.4 } do
+			band(CFrame.new(x, y, z) * CFrame.Angles(0, 0, math.rad(90)), 2.5)
+		end
+		-- the Neon lantern reads as lit in daylight: no PointLight (cheaper on phones)
+		part({ Size = Vector3.new(1, 1.3, 1), Position = Vector3.new(x, 13.5, z - 1.6), Color = Color3.fromRGB(255, 214, 140), Material = Enum.Material.Neon, CastShadow = false }, parent)
 	end
-	part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(32, 1.8, 1.8), CFrame = CFrame.new(0, 17, z), Color = wood, Material = Enum.Material.Wood }, parent)
+	part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(32, 1.8, 1.8), CFrame = CFrame.new(0, 17, z), Color = tint, Material = Enum.Material.Wood }, parent)
+	for _, x in { -10.5, 10.5 } do
+		band(CFrame.new(x, 17, z), 2.1)
+	end
 	local board = part({ Name = "ZoneSign", Size = Vector3.new(24, 5, 0.6), Position = Vector3.new(0, 14.2, z), Color = color, Material = Enum.Material.WoodPlanks }, parent)
-	part({ Size = Vector3.new(25, 5.8, 0.4), Position = Vector3.new(0, 14.2, z + 0.1), Color = Color3.fromRGB(70, 45, 28), Material = Enum.Material.Wood }, parent)
-	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
-		textOn(board, face, title, Color3.fromRGB(255, 240, 200))
-	end
+	-- dark rim: centred on the board and thinner than it, so it only shows round the edge (no shared face plane)
+	part({ Size = Vector3.new(25, 5.8, 0.4), Position = Vector3.new(0, 14.2, z), Color = Color3.fromRGB(70, 45, 28), Material = Enum.Material.Wood }, parent)
+	textOn(board, Enum.NormalId.Front, title, Color3.fromRGB(255, 240, 200))
+	textOn(board, Enum.NormalId.Back, backTitle, Color3.fromRGB(255, 240, 200))
 	for _, x in { -6, 6 } do
 		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.6, 0.12, 0.12), CFrame = CFrame.new(x, 16.1, z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(60, 50, 40) }, parent)
 	end
@@ -652,8 +662,8 @@ local function buildPlot(parent: Instance, index: number, pd: { any }, templates
 		Material = Enum.Material.Grass,
 	}, folder)
 	folder.PrimaryPart = base
-	-- stone curb
-	local stone = Color3.fromRGB(165, 165, 175)
+	-- warm stone curb
+	local stone = Color3.fromRGB(214, 190, 150)
 	for _, e in { { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } } do
 		local alongX = e[1] == 0
 		part({
@@ -671,14 +681,18 @@ local function buildPlot(parent: Instance, index: number, pd: { any }, templates
 		end
 	end
 
-	-- owner sign at the front edge, facing out of the gate (+Z); frame in the farm's colour
+	-- owner sign: an over-the-gate ranch arch at the front edge (+Z). The board hangs high (bottom ~9.4), so the game
+	-- camera behind a player at the gate looks under it at the front pads. Crossbeam and frame in the farm's colour.
+	-- The overhead parts don't collide (no head bumps when jumping at the gate, no camera pop-in).
 	local wood = Color3.fromRGB(122, 80, 48)
 	local accent = WorldData.PlotColors[variant] and hex(WorldData.PlotColors[variant]) or Color3.fromRGB(110, 70, 40)
 	for _, sx in { -9, 9 } do
-		part({ Size = Vector3.new(0.8, 7, 0.8), CFrame = at(sx, 3.5 + PLOT_TOP, 26.2), Color = wood, Material = Enum.Material.Wood }, folder)
+		part({ Size = Vector3.new(0.8, 12.6, 0.8), CFrame = at(sx, 6.3 + PLOT_TOP, 26.2), Color = wood, Material = Enum.Material.Wood }, folder)
 	end
-	local sign = part({ Name = "Sign", Size = Vector3.new(19, 3.6, 0.5), CFrame = at(0, 6 + PLOT_TOP, 26.2), Color = Color3.fromRGB(240, 205, 140), Material = Enum.Material.WoodPlanks }, folder)
-	part({ Size = Vector3.new(19.8, 4.4, 0.3), CFrame = at(0, 6 + PLOT_TOP, 26.0), Color = accent, Material = Enum.Material.WoodPlanks }, folder)
+	part({ Size = Vector3.new(21, 0.6, 0.9), CFrame = at(0, 12.9 + PLOT_TOP, 26.2), Color = accent, Material = Enum.Material.WoodPlanks, CanCollide = false, CanTouch = false }, folder)
+	local sign = part({ Name = "Sign", Size = Vector3.new(19, 3.6, 0.5), CFrame = at(0, 10.6 + PLOT_TOP, 26.2), Color = Color3.fromRGB(240, 205, 140), Material = Enum.Material.WoodPlanks, CanCollide = false, CanTouch = false }, folder)
+	-- frame centred on the board and thinner than it: both text faces stand 0.1 proud, the colour shows round the edge
+	part({ Size = Vector3.new(19.8, 4.4, 0.3), CFrame = at(0, 10.6 + PLOT_TOP, 26.2), Color = accent, Material = Enum.Material.WoodPlanks, CanCollide = false, CanTouch = false }, folder)
 	textOn(sign, Enum.NormalId.Back, "Empty Ranch", Color3.fromRGB(255, 250, 235))
 	textOn(sign, Enum.NormalId.Front, "Empty Ranch", Color3.fromRGB(255, 250, 235))
 
@@ -706,7 +720,7 @@ local function buildPlot(parent: Instance, index: number, pd: { any }, templates
 				Shape = Enum.PartType.Cylinder,
 				Size = Vector3.new(0.16, 4.8, 4.8),
 				CFrame = at(sx, PLOT_TOP + 0.74, sz) * CFrame.Angles(0, 0, math.rad(90)),
-				Color = Color3.fromRGB(150, 150, 150),
+				Color = Color3.fromRGB(222, 214, 196), -- warm stone until Ranch.StylePad styles it
 				Material = Enum.Material.SmoothPlastic,
 				CanCollide = false,
 			}, padsFolder)
@@ -834,10 +848,12 @@ function WorldBuilder.Build()
 	local w = Config.MapHalfWidth
 	local zones = {}
 	local archColors = { Color3.fromRGB(90, 170, 70), Color3.fromRGB(215, 150, 70), Color3.fromRGB(150, 60, 200), Color3.fromRGB(95, 175, 230) }
-	for _, z in Config.Zones do
+	for i, z in Config.Zones do
 		local title = z.Name .. (z.Requirement > 1 and ("  -  Power " .. z.Requirement) or "")
+		-- seen from inside the zone the arch points the way back: home for the first one, else the previous zone
+		local backTitle = if i == 1 then "🏠 Ranches" else "⬅ " .. Config.Zones[i - 1].Name
 		-- decorative: a failure here must never skip the gate below
-		local okArch, errArch = pcall(arch, arches, z.ZMin, title, archColors[z.Id] or archColors[1])
+		local okArch, errArch = pcall(arch, arches, z.ZMin, title, backTitle, archColors[z.Id] or archColors[1])
 		if not okArch then
 			warn("[World] arch for zone " .. tostring(z.Id) .. " failed: " .. tostring(errArch))
 		end

@@ -157,6 +157,10 @@ Read `Config.Behaviors` and `def.Behavior`. Wild model attributes S1 maintains: 
   `ReplicatedStorage:WaitForChild("Shared")` with a timeout.
 
 ## World (W)
+> Superseded for the ranch layout, decor and ambient life by `docs/MAP_v4.md`: the 8 plots now come from
+> `WorldData.Plots` (rotated, around a village square; contract C1 adds `plot.CFrame`/`plot.Yaw`), decor from
+> `WorldData` props, and client critters from `workspace.Map.Life` markers (`src/client/Ambience.client.luau`).
+> The zone-4 notes below are kept for history.
 - Zone 4 **Frosty Peaks** (Config: ZMin 550, ZMax 730, Requirement 45): Snow/Glacier/Ice terrain, snowy pines, ice
   crystals (Neon cyan/white), snowmen, an igloo, frozen pond (Ice terrain, flat at y=0 so creatures still walk), candy-cane
   lamps, ice mountains behind the zone. The volcano backdrop currently sits at z = 650 - move it beside zone 3 (outside

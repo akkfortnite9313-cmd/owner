@@ -8,7 +8,10 @@
 -- Phones must stay smooth (contract C4): critters are pooled per marker (built once, never destroyed while the
 -- marker exists), only the nearest MAX_ACTIVE are animated and only within ACTIVE_DIST, far ones update at a
 -- lower rate, everything moves through one workspace:BulkMoveTo per frame from one Heartbeat loop, and the
--- per-frame code allocates no tables. Inactive critters are parked out of sight under the map.
+-- per-frame code allocates no tables. Inactive critters are parked out of sight under the map, and hidden ones
+-- (fish under water, leaves between falls) are not moved again once parked.
+-- Tumbleweeds, ducks and fish keep clear of props (lamp posts, cacti, the duck house): the Map parts near their
+-- marker are scanned once, a few thousand descendants per frame (propScan), never per frame afterwards.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -224,9 +227,13 @@ local function push(part: BasePart, cf: CFrame)
 	moveCFs[moveN] = cf
 end
 
-local bulkFails = 0 -- consecutive BulkMoveTo failures; after a few we fall back to CFrame writes
+local BULK_RETRY_FRAMES = 300 -- after repeated BulkMoveTo failures: CFrame writes for this many frames, then retry
+local bulkFails = 0 -- consecutive BulkMoveTo failures
+local bulkCool = 0 -- fallback frames left before BulkMoveTo gets another go
+local bulkWarned = false
 local animDirty = false
 local function flush()
+	-- trim what an earlier, longer batch left behind (also after a frame that errored half way)
 	for i = moveN + 1, lastMoveN do
 		moveParts[i] = nil :: any
 		moveCFs[i] = nil :: any
@@ -245,12 +252,21 @@ local function flush()
 		bulkFails += 1
 		animDirty = true -- most likely a prop part was destroyed: re-validate the Spin/Sway records
 		if bulkFails >= 5 then
-			warn("[Ambience] BulkMoveTo keeps failing, falling back to CFrame writes: " .. tostring(err))
+			bulkCool = BULK_RETRY_FRAMES
+			if not bulkWarned then
+				bulkWarned = true
+				warn("[Ambience] BulkMoveTo keeps failing, using CFrame writes for a while: " .. tostring(err))
+			end
+		end
+	else
+		bulkCool -= 1
+		if bulkCool <= 0 then
+			bulkFails = 4 -- try BulkMoveTo again next frame; one more failure starts another cool-down
 		end
 	end
 	for i = 1, lastMoveN do
 		local part = moveParts[i]
-		if part.Parent then
+		if part and part.Parent then
 			part.CFrame = moveCFs[i]
 		end
 	end
@@ -292,10 +308,12 @@ type Marker = {
 	dist: number,
 	folder: Folder?,
 	wind: number, -- +1 / -1: tumbleweed roll direction, bird circling direction
+	scan: any, -- props near the marker (see propScan)
 	w: number, -- bird flock angular speed (rad/s)
 	ph: number,
 }
 
+local map: Instance? = nil -- workspace.Map while attached
 local ambientRoot: Folder? = nil
 local function getRoot(): Folder
 	if ambientRoot and ambientRoot.Parent == workspace then
@@ -405,15 +423,62 @@ local function clampToDisc(c: any, f: number)
 	end
 end
 
+-- pivot-to-pivot distance that keeps a follower just behind its leader (ducklings in a line, chicks by the hen)
+local function followGap(L: any, c: any, extra: number): number
+	return L.proto.size.Z * 0.5 + c.proto.size.Z * 0.5 + extra
+end
+
 local function groundFallback(m: Marker): number
 	return if m.y < 20 then 0 else m.y - 8
 end
 
+-- walkers stay on ground close to the marker height (no climbing rocks, no wading into ponds)
+local function validGround(m: Marker, gy: number): boolean
+	return abs(gy - m.y) <= 2.5
+end
+
 -- picks a walkable spot minD..maxD studs from the critter (forward-ish first), inside the marker disc (fraction f
--- of its radius), on ground close to the marker height (so walkers don't climb rocks); sets c.tx, c.tz, c.ty.
+-- of its radius, never more than the critter's own c.fr), on valid ground; sets c.tx, c.tz, c.ty.
 -- Never further than maxD: hop animations cover the distance in a fixed time.
 local function pickSpot(c: any, minD: number, maxD: number, f: number)
 	local m = c.m
+	f = min(f, c.fr)
+	if c.lost or not validGround(m, c.gy) then
+		-- standing on invalid ground (a marker over water or a slope, the end of a belly slide): pick a valid spot
+		-- anywhere in the disc once (c.lgx, c.lgz) and head for it, at most maxD per call, level until it is reached
+		if not c.lost then
+			c.lost, c.lgx = true, nil
+		end
+		if not c.lgx then
+			for _ = 1, 6 do
+				local ix, iz = inDisc(m, f)
+				if validGround(m, groundAt(ix, iz, m.y + 8, m.y)) then
+					c.lgx, c.lgz = ix, iz
+					break
+				end
+			end
+			if not c.lgx then
+				c.tx, c.tz, c.ty = c.x, c.z, c.gy -- nothing valid found this time: stay, try again next pick
+				return
+			end
+		end
+		local dx, dz = c.lgx - c.x, c.lgz - c.z
+		local L = max(sqrt(dx * dx + dz * dz), 1e-3)
+		local k = min(1, maxD / L)
+		local tx, tz = c.x + dx * k, c.z + dz * k
+		local gy = groundAt(tx, tz, m.y + 8, m.y)
+		c.tx, c.tz = tx, tz
+		if validGround(m, gy) then
+			c.ty = gy
+			c.lost, c.lgx = false, nil
+		else
+			c.ty = c.gy
+			if k >= 1 then
+				c.lgx = nil -- the goal itself turned out invalid (something changed): pick another next time
+			end
+		end
+		return
+	end
 	for try = 1, 5 do
 		local tx, tz
 		local d = rand(minD, maxD)
@@ -432,13 +497,21 @@ local function pickSpot(c: any, minD: number, maxD: number, f: number)
 		end
 		if tx then
 			local gy = groundAt(tx, tz, m.y + 8, m.y)
-			if abs(gy - m.y) <= 2.5 then
+			if validGround(m, gy) then
 				c.tx, c.tz, c.ty = tx, tz, gy
 				return
 			end
 		end
 	end
 	c.tx, c.tz, c.ty = c.x, c.z, c.gy
+end
+
+local MAX_TURN = 1.1 -- radians per update: a 3 stud lizard turning on the spot must not jump at a 15 Hz update rate
+
+-- turns c.yaw toward yaw (rate per second), never more than MAX_TURN in one update
+local function turnTo(c: any, yaw: number, rate: number, dt: number)
+	local d = (yaw - c.yaw + math.pi) % TAU - math.pi
+	c.yaw += clamp(d * min(1, dt * rate), -MAX_TURN, MAX_TURN)
 end
 
 -- walks straight toward (c.tx, c.tz) while turning to face it; returns true on arrival
@@ -448,7 +521,7 @@ local function walkTo(c: any, dt: number, speed: number, turn: number): boolean
 	if d < 0.05 then
 		return true
 	end
-	c.yaw = lerpAngle(c.yaw, yawTo(dx, dz), min(1, dt * turn))
+	turnTo(c, yawTo(dx, dz), turn, dt)
 	local s = min(d, speed * dt)
 	c.x += dx / d * s
 	c.z += dz / d * s
@@ -458,9 +531,19 @@ end
 
 local function walkerInit(c: any)
 	local m = c.m
-	c.x, c.z = inDisc(m, 0.8)
-	c.gy = groundAt(c.x, c.z, m.y + 8, m.y)
-	if abs(c.gy - m.y) > 2.5 then
+	local f = min(0.8, c.fr)
+	c.lost, c.lgx = true, nil
+	for _ = 1, 6 do
+		local x, z = inDisc(m, f)
+		local gy = groundAt(x, z, m.y + 8, m.y)
+		if validGround(m, gy) then
+			c.x, c.z, c.gy = x, z, gy
+			c.lost = false
+			break
+		end
+	end
+	if c.lost then
+		-- no valid ground found: wait at the marker centre, pickSpot walks it onto valid ground
 		c.x, c.z, c.gy = m.x, m.z, m.y
 	end
 	c.y, c.ty, c.tx, c.tz = c.gy, c.gy, c.x, c.z
@@ -471,6 +554,7 @@ end
 local function startSplash(c: any, x: number, y: number, z: number)
 	c.splash = 0
 	c.spx, c.spy, c.spz = x, y, z
+	c.parked = false -- a hidden critter's splash parts must be moved again
 end
 
 local function stepSplash(c: any, dt: number, dur: number, rise: number, spread: number)
@@ -513,6 +597,180 @@ local function stepSplash(c: any, dt: number, dur: number, rise: number, spread:
 end
 
 ----------------------------------------------------------------------
+-- Props near a marker (gathered once per marker area, a few thousand Map descendants per frame, never per frame
+-- afterwards). The parts' world boxes are kept as flat number lists:
+--   "roll"  (tumbleweed): z ranges { z0, z1, ... } of collidable parts sticking up out of the sand in the roll strip
+--   "water" (ducks, fish): boxes { x0, x1, z0, z1, ... } of visible parts poking out of the pond (duck house, boat,
+--           dock posts), so ducks paddle around them and fish don't leap through them
+----------------------------------------------------------------------
+local SCAN_PER_FRAME = 2500
+local frameNo = 0
+local scans: { [string]: any } = {} -- shared by markers over the same area (a pond's Ducks and Fish markers)
+
+-- returns the finished scan, or nil while it is still running (call again next frame)
+local function propScan(m: Marker, class: string): any?
+	local sc = m.scan
+	if not sc or sc.map ~= map then
+		local key = string.format("%s:%.1f:%.1f:%.1f:%.1f", class, m.x, m.y, m.z, m.r)
+		sc = scans[key]
+		if not sc or sc.map ~= map then
+			local mp = map
+			sc = { map = mp, done = mp == nil, list = {}, desc = if mp then mp:GetDescendants() else nil, i = 1, step = -1 }
+			scans[key] = sc
+		end
+		m.scan = sc
+	end
+	if sc.done then
+		return sc
+	end
+	if sc.step == frameNo then
+		return nil -- one chunk per frame, however many critters ask
+	end
+	sc.step = frameNo
+	local roll = class == "roll"
+	local x0, x1, z0, z1
+	if roll then
+		x0, x1, z0, z1 = m.x - m.r - 4, m.x + m.r + 4, m.z - m.r * 0.6 - 4, m.z + m.r * 0.6 + 4
+	else
+		x0, x1, z0, z1 = m.x - m.r - 2, m.x + m.r + 2, m.z - m.r - 2, m.z + m.r + 2
+	end
+	local desc, list = sc.desc, sc.list
+	local last = min(#desc, sc.i + SCAN_PER_FRAME - 1)
+	for k = sc.i, last do
+		local d = desc[k]
+		if d:IsA("BasePart") and d.Transparency < 0.99 and d.Parent and (not roll or d.CanCollide) then
+			local px, py, pz, r00, r01, r02, r10, r11, r12, r20, r21, r22 = d.CFrame:GetComponents()
+			if px > x0 - 30 and px < x1 + 30 and pz > z0 - 30 and pz < z1 + 30 then
+				local sz = d.Size
+				local hx, hy, hz = sz.X * 0.5, sz.Y * 0.5, sz.Z * 0.5
+				local ex = abs(r00) * hx + abs(r01) * hy + abs(r02) * hz
+				local ey = abs(r10) * hx + abs(r11) * hy + abs(r12) * hz
+				local ez = abs(r20) * hx + abs(r21) * hy + abs(r22) * hz
+				if px + ex > x0 and px - ex < x1 and pz + ez > z0 and pz - ez < z1 then
+					if roll then
+						-- sticking up out of the sand, low enough to be in the way of a hop
+						if py + ey > m.y + 0.6 and py - ey < m.y + 6 then
+							table.insert(list, pz - ez)
+							table.insert(list, pz + ez)
+						end
+					elseif py + ey > m.y + 0.25 and py - ey < m.y + 0.6 and ex < m.r and ez < m.r
+						and max(ex, ez) >= 0.5 and min(sz.X, sz.Y, sz.Z) >= 0.2
+					then
+						-- poking out of the water: the duck house, a boat. Not lily pads lying on it, not little things
+						-- (lily flowers, posts), not the big rim or bank parts, and not thin reeds, fishing rods and
+						-- lines, whose slanted boxes would block far too much water
+						table.insert(list, px - ex)
+						table.insert(list, px + ex)
+						table.insert(list, pz - ez)
+						table.insert(list, pz + ez)
+					end
+				end
+			end
+		end
+	end
+	sc.i = last + 1
+	if sc.i > #desc then
+		sc.done = true
+		sc.desc = nil
+	end
+	return if sc.done then sc else nil
+end
+
+-- the water scan's box list once it is ready (an empty list until then)
+local NO_BOXES: { number } = {}
+local function waterBoxes(m: Marker): { number }
+	local sc = propScan(m, "water")
+	return if sc then sc.list else NO_BOXES
+end
+
+local function inBoxes(list: { number }, x: number, z: number, pad: number): boolean
+	for k = 1, #list, 4 do
+		if x > list[k] - pad and x < list[k + 1] + pad and z > list[k + 2] - pad and z < list[k + 3] + pad then
+			return true
+		end
+	end
+	return false
+end
+
+-- does the segment (ax, az) -> (bx, bz) cross any box grown by pad?
+local function pathBlocked(list: { number }, ax: number, az: number, bx: number, bz: number, pad: number): boolean
+	local dx, dz = bx - ax, bz - az
+	for k = 1, #list, 4 do
+		local t0, t1 = 0, 1
+		local lo, hi = list[k] - pad, list[k + 1] + pad
+		local hit = true
+		if abs(dx) < 1e-6 then
+			hit = ax > lo and ax < hi
+		else
+			local u, v = (lo - ax) / dx, (hi - ax) / dx
+			if u > v then
+				u, v = v, u
+			end
+			t0, t1 = max(t0, u), min(t1, v)
+			hit = t0 <= t1
+		end
+		if hit then
+			lo, hi = list[k + 2] - pad, list[k + 3] + pad
+			if abs(dz) < 1e-6 then
+				hit = az > lo and az < hi
+			else
+				local u, v = (lo - az) / dz, (hi - az) / dz
+				if u > v then
+					u, v = v, u
+				end
+				t0, t1 = max(t0, u), min(t1, v)
+				hit = t0 <= t1
+			end
+			if hit then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- pushes (c.x, c.z) out of any box grown by pad, across its nearest side, by at most maxStep studs (so a critter
+-- that was inside when the scan finished glides out instead of jumping); returns true if it was inside one
+local function pushOut(c: any, list: { number }, pad: number, maxStep: number): boolean
+	local pushed = false
+	for k = 1, #list, 4 do
+		local bx0, bx1, bz0, bz1 = list[k] - pad, list[k + 1] + pad, list[k + 2] - pad, list[k + 3] + pad
+		local x, z = c.x, c.z
+		if x > bx0 and x < bx1 and z > bz0 and z < bz1 then
+			local l, r, b, t = x - bx0, bx1 - x, z - bz0, bz1 - z
+			local mn = min(l, r, b, t)
+			local s = min(mn + 0.001, maxStep)
+			if mn == l then
+				c.x -= s
+			elseif mn == r then
+				c.x += s
+			elseif mn == b then
+				c.z -= s
+			else
+				c.z += s
+			end
+			pushed = true
+		end
+	end
+	return pushed
+end
+
+-- next paddling spot for the mother duck: open water with a clear straight path to it
+local function duckSpot(c: any)
+	local m = c.m
+	local list = waterBoxes(m)
+	local pad = c.proto.size.Z * 0.55 + 0.3
+	for _ = 1, 8 do
+		local tx, tz = inDisc(m, 0.7)
+		if not inBoxes(list, tx, tz, pad) and not pathBlocked(list, c.x, c.z, tx, tz, pad * 0.8) then
+			c.tx, c.tz = tx, tz
+			return
+		end
+	end
+	c.tx, c.tz = inDisc(m, 0.7)
+end
+
+----------------------------------------------------------------------
 -- Behaviours: init(c) when a critter wakes up, step(c, dt) to animate it
 ----------------------------------------------------------------------
 local BEH: { [string]: { init: (any) -> (), step: (any, number) -> () } } = {}
@@ -524,7 +782,7 @@ BEH.Butterflies = {
 		c.cx, c.cz = inDisc(m, 0.7)
 		c.tx, c.tz = c.cx, c.cz
 		c.tm = rand(1, 4)
-		c.A = rand(0.7, 1.3)
+		c.A = rand(0.9, 1.6)
 		c.w = rand(0.8, 1.25)
 		c.rot = random() * TAU
 		c.x, c.y, c.z = c.cx, m.y, c.cz
@@ -652,21 +910,23 @@ BEH.Chickens = {
 				c.s = 1
 				c.tm = 0
 				local L = c.leader
-				if chick and L and L.active then
+				if chick and L and L.active and not L.lost then
 					local a = random() * TAU
-					c.tx, c.tz, c.ty = L.x + cos(a) * 1.3, L.z + sin(a) * 1.3, L.gy
-					if not insideDisc(c.m, c.tx, c.tz, 0.95) then
-						pickSpot(c, 0.6, 2, 0.85)
+					local gap = followGap(L, c, rand(0.2, 0.7))
+					c.tx, c.tz, c.ty = L.x + cos(a) * gap, L.z + sin(a) * gap, L.gy
+					c.lost = false
+					if not insideDisc(c.m, c.tx, c.tz, c.fr) then
+						pickSpot(c, 0.8, 2.4, 0.85)
 					end
 				else
-					pickSpot(c, 1, 3.5, 0.85)
+					pickSpot(c, 1.2, 3.6, 0.85)
 				end
 			end
 		elseif c.s == 1 then -- walk
-			local arrived = walkTo(c, dt, if chick then 1.7 else 1.2, 6)
-			local ph = t * (if chick then 18 else 11)
+			local arrived = walkTo(c, dt, if chick then 2.3 else 1.6, 6)
+			local ph = t * (if chick then 16 else 10)
 			legs = 0.55 * sin(ph)
-			bob = 0.04 * abs(sin(ph))
+			bob = 0.06 * abs(sin(ph))
 			c.roll = 0.06 * sin(ph)
 			if arrived or c.tm < -6 then
 				local r = random()
@@ -687,7 +947,7 @@ BEH.Chickens = {
 		else -- flap and hop
 			local k = clamp(1 - c.tm / 0.7, 0, 1)
 			wings = abs(sin(t * 24))
-			bob = 0.35 * sin(math.pi * k)
+			bob = 0.5 * sin(math.pi * k)
 			legs = 0.3
 			if c.tm <= 0 then
 				c.s, c.tm = 0, rand(0.5, 1.5)
@@ -710,16 +970,25 @@ BEH.Ducks = {
 		local m = c.m
 		local L = c.leader
 		if L and L.active then
-			c.x, c.z = L.x + sin(L.yaw) * 0.9, L.z + cos(L.yaw) * 0.9
+			local gap = followGap(L, c, 0.15)
+			c.x, c.z = L.x + sin(L.yaw) * gap, L.z + cos(L.yaw) * gap
 			c.yaw = L.yaw
 		else
-			c.x, c.z = inDisc(m, 0.5)
+			local list = waterBoxes(m)
+			local pad = c.proto.size.Z * 0.55 + 0.05
+			for _ = 1, 6 do -- open water, away from the duck house
+				c.x, c.z = inDisc(m, 0.5)
+				if not inBoxes(list, c.x, c.z, pad) then
+					break
+				end
+			end
 			c.yaw = random() * TAU
 		end
 		c.y = m.y
 		c.s = 0
 		c.tm = 0
-		c.tx, c.tz = inDisc(m, 0.7)
+		c.stuck = 0
+		duckSpot(c)
 	end,
 	step = function(c, dt)
 		local m, t, P = c.m, c.t, c.proto
@@ -728,12 +997,12 @@ BEH.Ducks = {
 		c.pitch = 0.04 * sin(t * 2.1 + c.ph)
 		c.roll = 0.05 * sin(t * 1.7 + c.ph)
 		if L and L.active then -- duckling: follow the one in front
-			local gap = if L.small then 0.75 else 1.0
+			local gap = followGap(L, c, 0.15)
 			local gx, gz = L.x + sin(L.yaw) * gap, L.z + cos(L.yaw) * gap
 			local dx, dz = gx - c.x, gz - c.z
 			local d = sqrt(dx * dx + dz * dz)
-			if d > 0.08 then
-				local s = min(d, min(d * 1.8, 2.4) * dt)
+			if d > 0.1 then
+				local s = min(d, min(d * 1.8, 3.2) * dt)
 				c.x += dx / d * s
 				c.z += dz / d * s
 				c.yaw = lerpAngle(c.yaw, yawTo(dx, dz), min(1, dt * 4))
@@ -741,23 +1010,30 @@ BEH.Ducks = {
 				c.yaw = lerpAngle(c.yaw, L.yaw, min(1, dt * 2))
 			end
 			clampToDisc(c, 0.9)
+			pushOut(c, waterBoxes(m), c.proto.size.Z * 0.55 + 0.05, 4 * dt)
 			c.y = m.y + 0.03 * sin(t * 3.4 + c.ph)
 		else
 			if c.s == 0 then -- paddle forward, steering toward the next spot
 				local dx, dz = c.tx - c.x, c.tz - c.z
 				c.yaw = lerpAngle(c.yaw, yawTo(dx, dz), min(1, dt * 1.2))
-				local s = 0.75 * dt
+				local s = 1.0 * dt
 				c.x -= sin(c.yaw) * s
 				c.z -= cos(c.yaw) * s
 				clampToDisc(c, 0.8)
-				if dx * dx + dz * dz < 0.36 then
+				-- paddle around the duck house / boat; pick another spot if one keeps blocking the way
+				-- (the pad covers the beak when she dabbles, head down and tail up)
+				c.stuck = if pushOut(c, waterBoxes(m), c.proto.size.Z * 0.55 + 0.05, 4 * dt) then c.stuck + dt else 0
+				if c.stuck > 1.2 then
+					c.stuck = 0
+					duckSpot(c)
+				elseif dx * dx + dz * dz < 0.81 then
 					local r = random()
 					if r < 0.25 then
 						c.s, c.tm = 1, 1.6
 					elseif r < 0.4 then
 						c.s, c.tm = 2, 0.9
 					end
-					c.tx, c.tz = inDisc(m, 0.7)
+					duckSpot(c)
 				end
 			elseif c.s == 1 then -- dabble: head under, tail up
 				c.tm -= dt
@@ -790,10 +1066,11 @@ BEH.Fish = {
 		c.tm -= dt
 		if c.s == 0 then
 			c.hidden = true
+			local boxes = waterBoxes(m)
 			if c.tm <= 0 then
 				c.sx, c.sz = inDisc(m, 0.65)
 				local a = random() * TAU
-				local L = rand(1.6, 2.8)
+				local L = rand(1.8, 3.0)
 				c.ex, c.ez = c.sx + cos(a) * L, c.sz + sin(a) * L
 				if not insideDisc(m, c.ex, c.ez, 0.85) then
 					c.ex, c.ez = c.sx - cos(a) * L, c.sz - sin(a) * L
@@ -801,11 +1078,17 @@ BEH.Fish = {
 						c.ex, c.ez = m.x, m.z
 					end
 				end
+				-- a leap (body and splash drops) through the duck house or the boat: stay under, try another soon
+				-- (less clearance in a small ice-fishing hole, or there would be no room left to leap at all)
+				c.s = if pathBlocked(boxes, c.sx, c.sz, c.ex, c.ez, min(1.4, 0.2 + m.r * 0.4)) then 0 else 1
+				c.tm = 0.3
+			end
+			if c.s == 1 then
 				c.yaw = yawTo(c.ex - c.sx, c.ez - c.sz)
-				c.s, c.k = 1, 0
-				c.dur = rand(0.8, 1.05)
-				c.hgt = rand(1.4, 2.2)
-				c.x, c.z, c.y = c.sx, c.sz, m.y - 0.45
+				c.k = 0
+				c.dur = rand(0.85, 1.1)
+				c.hgt = rand(1.7, 2.5)
+				c.x, c.z, c.y = c.sx, c.sz, m.y - 0.65
 				startSplash(c, c.sx, m.y, c.sz)
 			end
 		else
@@ -814,7 +1097,7 @@ BEH.Fish = {
 			local k = c.k
 			c.x = c.sx + (c.ex - c.sx) * k
 			c.z = c.sz + (c.ez - c.sz) * k
-			c.y = m.y - 0.45 + c.hgt * 4 * k * (1 - k)
+			c.y = m.y - 0.65 + c.hgt * 4 * k * (1 - k)
 			local dist = sqrt((c.ex - c.sx) ^ 2 + (c.ez - c.sz) ^ 2) + 0.01
 			c.pitch = atan2(c.hgt * 4 * (1 - 2 * k), dist)
 			c.roll = 0.25 * sin(k * TAU)
@@ -828,14 +1111,14 @@ BEH.Fish = {
 				startSplash(c, c.ex, m.y, c.ez)
 			end
 		end
-		stepSplash(c, dt, 0.55, 1.3, 0.9)
+		stepSplash(c, dt, 0.6, 1.6, 1.1)
 	end,
 }
 
 -- Bunnies: a few hops (ears flopping back), then sit a while; sometimes stand up on the hind legs
 local function bunnyHop(c: any)
 	c.sx, c.sz, c.gy0 = c.x, c.z, c.gy
-	pickSpot(c, 0.9, 1.6, 0.9)
+	pickSpot(c, 1.3, 2.4, 0.9)
 	c.hy = yawTo(c.tx - c.x, c.tz - c.z)
 	c.k = 0
 	c.s = 1
@@ -864,21 +1147,21 @@ BEH.Bunnies = {
 			if c.stand then
 				local env = clamp(min(c.el / 0.3, c.tm / 0.3), 0, 1)
 				c.pitch = 0.42 * ease(env)
-				c.y = c.gy + 0.08 * env
+				c.y = c.gy + 0.12 * env
 			end
 			if c.tm <= 0 then
 				c.hops = math.random(2, 5)
 				bunnyHop(c)
 			end
 		elseif c.s == 1 then -- in the air
-			c.k = min(1, c.k + dt / 0.36)
+			c.k = min(1, c.k + dt / 0.42)
 			local k = c.k
 			c.x = c.sx + (c.tx - c.sx) * k
 			c.z = c.sz + (c.tz - c.sz) * k
 			c.gy = c.gy0 + (c.ty - c.gy0) * k
-			c.y = c.gy + 0.55 * 4 * k * (1 - k)
+			c.y = c.gy + 0.8 * 4 * k * (1 - k)
 			c.pitch = 0.35 * (1 - 2 * k)
-			c.yaw = lerpAngle(c.yaw, c.hy, min(1, dt * 14))
+			turnTo(c, c.hy, 14, dt)
 			ears = 0.55 * sin(math.pi * k)
 			if k >= 1 then
 				c.hops -= 1
@@ -985,7 +1268,28 @@ BEH.Leaves = {
 	end,
 }
 
--- Tumbleweed: rolls and bounces across the desert along +X / -X, fades in and out at the ends
+-- Tumbleweed: rolls and hops (every 2-4 studs, 1.2-2 studs high) across the desert along +X / -X, fading in and
+-- out at the ends, on a lane (a z line) that no solid prop crosses (see propScan).
+-- a z line for the next run that keeps the ball (and its sideways drift) clear of every obstacle; nil if none found
+local function tumbleLane(c: any, list: { number }): number?
+	local m = c.m
+	local clear = c.rad + 0.8
+	for _ = 1, 10 do
+		local z = m.z + rand(-0.55, 0.55) * m.r
+		local ok = true
+		for k = 1, #list, 2 do
+			if z > list[k] - clear and z < list[k + 1] + clear then
+				ok = false
+				break
+			end
+		end
+		if ok then
+			return z
+		end
+	end
+	return nil
+end
+
 BEH.Tumbleweed = {
 	init = function(c)
 		c.hidden = true
@@ -999,14 +1303,21 @@ BEH.Tumbleweed = {
 		if c.s == 2 then -- waiting off stage
 			c.hidden = true
 			c.tm -= dt
-			if c.tm <= 0 then
+			local sc = if c.tm <= 0 then propScan(m, "roll") else nil
+			if sc then
+				local z = tumbleLane(c, sc.list)
+				if not z then
+					c.tm = rand(1, 3) -- every lane blocked this time: try again later
+					return
+				end
 				c.x = m.x - dir * m.r * 0.95
-				c.z = m.z + rand(-0.6, 0.6) * m.r
+				c.z = z
 				c.sp = rand(3.2, 5)
 				c.gy = groundAt(c.x, c.z, m.y + 8, m.y)
 				c.gyT = c.gy
 				c.probe = 0
-				c.bp, c.roll, c.yaw = 0, 0, rand(-0.2, 0.2)
+				c.hk, c.hd, c.hh = 0, rand(2, 4), rand(1.2, 2) -- hop: studs done, length, height
+				c.roll, c.yaw = 0, rand(-0.2, 0.2)
 				c.s = 0
 				c.hidden = false
 				setAlpha(c, 0)
@@ -1022,9 +1333,13 @@ BEH.Tumbleweed = {
 			c.gyT = groundAt(c.x + dir * 2, c.z, m.y + 8, m.y)
 		end
 		c.gy += (c.gyT - c.gy) * min(1, dt * 2)
-		c.bp += dt * c.sp * 1.3
-		local bh = 0.35 + 0.45 * (0.5 + 0.5 * sin(t * 0.9 + c.ph))
-		c.y = c.gy + c.rad + bh * abs(sin(c.bp))
+		c.hk += mv
+		if c.hk >= c.hd then -- landed: bounce off into the next hop
+			c.hk = min(c.hk - c.hd, 1)
+			c.hd, c.hh = rand(2, 4), rand(1.2, 2)
+		end
+		local k = c.hk / c.hd
+		c.y = c.gy + c.rad + c.hh * 4 * k * (1 - k)
 		c.roll -= dir * mv / c.rad
 		c.pitch = 0.15 * sin(t * 1.3 + c.ph)
 		local a = c.alpha
@@ -1065,15 +1380,15 @@ BEH.Lizards = {
 			c.el += dt
 			if c.pushups and c.el < 0.9 then
 				local p = max(0, sin(c.el * 14))
-				lift = 0.06 * p
+				lift = 0.1 * p
 				c.pitch = 0.12 * p
 			end
 			if c.tm <= 0 then
 				c.s, c.tm = 1, 0
-				pickSpot(c, 1.5, 4, 0.9)
+				pickSpot(c, 2, 5, 0.9)
 			end
 		else -- dart
-			local arrived = walkTo(c, dt, 7, 14)
+			local arrived = walkTo(c, dt, 9, 14)
 			c.wig = 0.28 * sin(t * 30)
 			tail = -0.6 * sin(t * 30)
 			if arrived or c.tm < -2 then
@@ -1166,9 +1481,9 @@ BEH.Embers = {
 local function slideSpot(c: any): boolean
 	local m = c.m
 	for _ = 1, 4 do
-		local tx, tz = inDisc(m, 0.8)
+		local tx, tz = inDisc(m, min(0.8, c.fr))
 		local dx, dz = tx - c.x, tz - c.z
-		if dx * dx + dz * dz > 12 then
+		if dx * dx + dz * dz > 25 then
 			c.hy = yawTo(dx, dz)
 			return true
 		end
@@ -1195,15 +1510,15 @@ BEH.Penguins = {
 				fl = 0.9 * abs(sin(t * 12))
 			end
 			if c.tm <= 0 then
-				if random() < 0.35 and slideSpot(c) then
-					c.s, c.tm, c.sp = 2, 0, rand(4, 5)
+				if random() < 0.35 and not c.lost and slideSpot(c) then
+					c.s, c.tm, c.sp = 2, 0, rand(5, 6.5)
 				else
 					c.s, c.tm = 1, 0
-					pickSpot(c, 1.5, 4, 0.85)
+					pickSpot(c, 2, 5, 0.85)
 				end
 			end
 		elseif c.s == 1 then -- waddle
-			local arrived = walkTo(c, dt, 0.9, 3)
+			local arrived = walkTo(c, dt, 1.3, 3)
 			c.roll = 0.2 * sin(t * 7)
 			fl = 0.3 + 0.15 * sin(t * 7)
 			c.pitch = 0
@@ -1213,19 +1528,21 @@ BEH.Penguins = {
 		elseif c.s == 2 then -- tip onto the belly, then slide and slow down
 			local tip = clamp(-c.tm / 0.3, 0, 1)
 			c.pitch = -1.45 * ease(tip)
-			c.yaw = lerpAngle(c.yaw, c.hy, min(1, dt * 10))
+			turnTo(c, c.hy, 10, dt)
 			fl = 0.7
 			if tip >= 1 then
-				c.sp = max(0, c.sp - 1.6 * dt)
+				c.sp = max(0, c.sp - 2.0 * dt)
 				local mv = c.sp * dt
 				c.x -= sin(c.yaw) * mv
 				c.z -= cos(c.yaw) * mv
-				if c.sp < 0.5 or not insideDisc(m, c.x, c.z, 0.92) then
-					clampToDisc(c, 0.92)
+				local fr = min(0.92, c.fr)
+				if c.sp < 0.5 or not insideDisc(m, c.x, c.z, fr) then
+					clampToDisc(c, fr)
 					c.s, c.tm = 3, 0
 					c.ty = groundAt(c.x, c.z, m.y + 8, c.gy)
-					if abs(c.ty - m.y) > 2.5 then
+					if not validGround(m, c.ty) then
 						c.ty = c.gy
+						c.lost, c.lgx = true, nil -- slid onto bad ground: the next pickSpot walks it back
 					end
 				end
 			end
@@ -1266,22 +1583,24 @@ BEH.Snowbirds = {
 			if c.tm <= 0 then
 				c.sx, c.sz, c.gy0 = c.x, c.z, c.gy
 				if random() < 0.15 then
-					pickSpot(c, 3, 6, 0.9)
+					pickSpot(c, 3.5, 7, 0.9)
 					c.s, c.k = 3, 0
 				else
 					c.hops = math.random(1, 4)
-					pickSpot(c, 0.4, 0.8, 0.9)
+					pickSpot(c, 0.6, 1.2, 0.9)
 					c.s, c.k = 1, 0
 				end
-				c.yaw = yawTo(c.tx - c.x, c.tz - c.z)
+				c.hy = yawTo(c.tx - c.x, c.tz - c.z)
+				turnTo(c, c.hy, 40, dt)
 			end
 		elseif c.s == 1 then -- hop
-			c.k = min(1, c.k + dt / 0.2)
+			c.k = min(1, c.k + dt / 0.22)
 			local k = c.k
 			c.x = c.sx + (c.tx - c.sx) * k
 			c.z = c.sz + (c.tz - c.sz) * k
 			c.gy = c.gy0 + (c.ty - c.gy0) * k
-			c.y = c.gy + 0.2 * 4 * k * (1 - k)
+			c.y = c.gy + 0.3 * 4 * k * (1 - k)
+			turnTo(c, c.hy, 40, dt)
 			wings = 0.25 * sin(math.pi * k)
 			if k >= 1 then
 				c.hops -= 1
@@ -1297,8 +1616,9 @@ BEH.Snowbirds = {
 			c.y = c.gy
 			if c.tm <= 0 then
 				c.sx, c.sz, c.gy0 = c.x, c.z, c.gy
-				pickSpot(c, 0.4, 0.8, 0.9)
-				c.yaw = yawTo(c.tx - c.x, c.tz - c.z)
+				pickSpot(c, 0.6, 1.2, 0.9)
+				c.hy = yawTo(c.tx - c.x, c.tz - c.z)
+				turnTo(c, c.hy, 40, dt)
 				c.s, c.k = 1, 0
 			end
 		else -- short flight
@@ -1307,7 +1627,8 @@ BEH.Snowbirds = {
 			c.x = c.sx + (c.tx - c.sx) * k
 			c.z = c.sz + (c.tz - c.sz) * k
 			c.gy = c.gy0 + (c.ty - c.gy0) * k
-			c.y = c.gy + 1.6 * 4 * k * (1 - k)
+			c.y = c.gy + 2.0 * 4 * k * (1 - k)
+			turnTo(c, c.hy, 40, dt)
 			c.pitch = 0.2 * (1 - 2 * k)
 			wings = 0.2 + 0.9 * abs(sin(t * 26))
 			if k >= 1 then
@@ -1375,19 +1696,43 @@ local now = 0
 local JW: { CFrame } = {} -- scratch: joint frames of the critter being composed
 local ZERO = Vector3.zero
 
+-- c.parked: every part of a hidden critter is at PARK and no splash part is in use, so there is nothing to move;
+-- c.bodyParked: its body parts are at PARK; c.pk[i]: splash part i is at PARK. All three only skip pushes of parts
+-- already parked (an errored frame drops its batch, so the Heartbeat handler clears them: see unparkAll).
 local function compose(c: any)
 	local proto: Proto = c.proto
 	local pparts = proto.parts
 	local parts = c.parts
 	local fxcf = c.fxcf
+	local pk = c.pk
 	local n = #pparts
 	if c.hidden then
+		if c.parked then
+			return
+		end
+		local body = not c.bodyParked
+		local anyFx = false
 		for i = 1, n do
 			local f = fxcf[i]
-			push(parts[i], if f then f else PARK)
+			if f then
+				push(parts[i], f)
+				pk[i] = false
+				anyFx = true
+			elseif pparts[i].fx then
+				if not pk[i] then
+					push(parts[i], PARK)
+					pk[i] = true
+				end
+			elseif body then
+				push(parts[i], PARK)
+			end
 		end
+		c.bodyParked = true
+		c.parked = not anyFx
 		return
 	end
+	c.bodyParked = false
+	c.parked = false
 	local R = CFrame.new(c.x, c.y, c.z) * CFrame.fromEulerAnglesYXZ(c.pitch, c.yaw + c.wig, c.roll)
 	local joints = proto.joints
 	for j = 1, #joints do
@@ -1400,8 +1745,12 @@ local function compose(c: any)
 		local f = fxcf[i]
 		if f then
 			push(parts[i], f)
+			pk[i] = false
 		elseif pp.fx then
-			push(parts[i], PARK) -- splash fx wait out of sight until used
+			if not pk[i] then -- splash fx wait out of sight until used
+				push(parts[i], PARK)
+				pk[i] = true
+			end
 		elseif pp.shadow then
 			if not G then
 				G = CFrame.new(c.x, c.gy + 0.04, c.z) * CFrame.Angles(0, c.yaw, 0)
@@ -1417,8 +1766,20 @@ end
 
 local function park(c: any)
 	local parts = c.parts
+	local pk = c.pk
 	for i = 1, #parts do
 		push(parts[i], PARK)
+		pk[i] = true
+	end
+	c.parked, c.bodyParked = true, true
+end
+
+-- forget what is known to be parked (the next compose moves every part again)
+local function unpark(c: any)
+	c.parked, c.bodyParked = false, false
+	local pk = c.pk
+	for i = 1, #pk do
+		pk[i] = false
 	end
 end
 
@@ -1441,6 +1802,8 @@ end
 local function activate(c: any)
 	c.active = true
 	c.hidden = false
+	c.lost, c.lgx = false, nil
+	unpark(c)
 	resetPose(c)
 	setAlpha(c, 1)
 	if c.proto.glow[1] then
@@ -1482,10 +1845,17 @@ local function createCritter(m: Marker, i: number): any
 		parts = table.create(np),
 		trc = table.create(np, -1),
 		fxcf = table.create(np, false),
+		pk = table.create(np, false), -- splash part i is known to be at PARK
 		ang = table.create(nj, 0),
 		off = table.create(nj, ZERO),
 		active = false,
 		hidden = false,
+		parked = false,
+		bodyParked = false,
+		lost = false, -- a walker standing on invalid ground (see pickSpot)
+		lgx = nil, -- its goal on valid ground while lost
+		lgz = nil,
+		fr = 0.9, -- largest usable fraction of the marker radius for its pivot (set below from the body length)
 		alpha = 1,
 		splash = -1,
 		discD = -1,
@@ -1505,6 +1875,8 @@ local function createCritter(m: Marker, i: number): any
 		step = 0,
 		now = 0,
 	}
+	-- keep the whole body (not just the pivot) inside the marker disc
+	c.fr = clamp((m.r - max(proto.size.X, proto.size.Z) * 0.5) / m.r, 0.4, 0.9)
 	if name == "Duckling" and i > 1 then
 		c.leader = m.critters[i - 1] -- ducklings swim in a line behind the one in front
 	elseif name == "Chick" and i > 1 then
@@ -1576,6 +1948,7 @@ local function addMarker(inst: Instance)
 		dist = math.huge,
 		folder = nil,
 		wind = wind,
+		scan = nil,
 		w = wind * 9 / max(8, radius * 0.6),
 		ph = random() * TAU,
 	}
@@ -1687,7 +2060,6 @@ local known: { [Instance]: boolean } = {}
 local recs: { [Instance]: AnimRec } = {}
 local roots: { AnimRec } = {}
 local origCF: { [BasePart]: CFrame } = setmetatable({}, { __mode = "k" }) :: any
-local map: Instance? = nil
 
 local function isAnimModel(inst: Instance): boolean
 	if not inst:IsA("Model") then
@@ -1916,6 +2288,7 @@ local function detachMap()
 		mapConn = nil
 	end
 	map = nil
+	table.clear(scans)
 	table.clear(known)
 	table.clear(recs)
 	table.clear(roots)
@@ -2047,6 +2420,7 @@ local NEAR2, MID2 = NEAR_DIST * NEAR_DIST, MID_DIST * MID_DIST
 local function frame(rawDt: number)
 	local dt = min(rawDt, 0.25)
 	now += rawDt
+	frameNo += 1
 	playerPos = currentPlayerPos()
 	scanAcc += rawDt
 	if scanAcc >= SCAN_EVERY then
@@ -2098,7 +2472,19 @@ local errors = 0
 RunService.Heartbeat:Connect(function(dt)
 	local ok, err = pcall(frame, dt)
 	if not ok then
-		moveN = 0 -- drop the half-built batch
+		-- the moves pushed before the error are complete (part, CFrame) pairs: apply them, so no parking move is lost
+		if not pcall(flush) then
+			-- drop the batch; the next flush trims its leftovers beyond the new batch
+			lastMoveN = max(lastMoveN, moveN)
+			moveN = 0
+			-- it may have held the parking moves of critters now flagged as parked: move them all again
+			for i = 1, nActive do
+				local c = activeList[i]
+				if c then
+					unpark(c)
+				end
+			end
+		end
 		errors += 1
 		if errors <= 3 then
 			warn("[Ambience] " .. tostring(err))
