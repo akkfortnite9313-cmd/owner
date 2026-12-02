@@ -60,7 +60,8 @@ type Lot = {
 	TopName: string,
 	TopUserId: number,
 	History: { BidRec }, -- every standing bid, oldest first (the last one is the top bid)
-	Barred: { [number]: boolean }, -- UserIds that could not pay this lot at its end: no more bids from them
+	Barred: { [number]: boolean }, -- UserIds whose top bid was taken off (could not pay at the end, left or
+	-- rebirthed): no more bids from them on this lot, so each account can stretch a lot this way only once
 	Npcs: { Npc },
 	EndsAt: number, -- os.clock()
 	Model: Model?,
@@ -283,12 +284,13 @@ local function payoutOf(price: number): number
 	return math.max(0, math.floor(price * (1 - A.HouseFee)))
 end
 
--- The highest bid a PLAYER lot accepts: one raise above the most any NPC could ever bid on this brainrot (the
--- top of NpcMax x the top of HouseValue x its income), so a player can always beat every NPC. Without a cap a
--- second account could move any amount of cash to the seller by overbidding on a junk lot. House lots need no
--- cap: an overbid there only costs the bidder.
+-- The highest bid a PLAYER lot accepts: one raise above the most any NPC could ever bid on a player lot of this
+-- brainrot (the top of NpcMax x the top of PlayerValue x its income: player lots are valued in PlayerValue), so a
+-- player can always beat every NPC. Without a cap a second account could move any amount of cash to the seller
+-- by overbidding; with it, an alt pays at most about what the NPCs could have paid. House lots need no cap: an
+-- overbid there only costs the bidder.
 local function bidCap(income: number, open: number): number
-	local valueTop = math.max(A.HouseValue[1], A.HouseValue[2], A.PlayerValue[1], A.PlayerValue[2])
+	local valueTop = math.max(A.PlayerValue[1], A.PlayerValue[2])
 	local npcTop = math.max(A.NpcMax[1], A.NpcMax[2]) * valueTop * income
 	return math.max(open, Config.AuctionMinNext(math.ceil(npcTop)))
 end
@@ -342,6 +344,15 @@ local function buildState(event: any?): any
 		state.TopUserId = l.TopUserId
 		state.TopSeat = if l.TopNpc then l.TopNpc.Seat else 0
 		state.EndsAt = serverNow() + math.max(0, l.EndsAt - now)
+		-- UserIds whose bids this lot refuses (see Lot.Barred), sorted; left out while there are none
+		local barred = {}
+		for userId in l.Barred do
+			table.insert(barred, userId)
+		end
+		if #barred > 0 then
+			table.sort(barred)
+			state.Barred = barred
+		end
 	elseif phase == "break" then
 		state.BreakEndsAt = serverNow() + math.max(0, breakEndsAt - now)
 	end
@@ -848,7 +859,10 @@ end
 -- Takes all of a player's bids off a lot (they left, rebirthed or could not pay at the end). If they were on
 -- top, their price does not stay: the latest bid still standing (an NPC's, or one of a player who is still here)
 -- is the top again, or the lot goes back to its opening. So a jump bid nobody pays for can never scare the NPCs
--- off and leave a player's lot unsold or cheap. Returns true when the top bid changed.
+-- off and leave a player's lot unsold or cheap. A top bidder whose bids are undone is barred from this lot (a
+-- rejoin is a new Player with the same UserId): every undo of the top gives the lot SnipeSeconds more, so
+-- accounts that bid, leave and rejoin could otherwise keep one lot open for ever. Returns true when the top bid
+-- changed.
 local function undoBids(l: Lot, player: Player): boolean
 	local kept: { BidRec } = {}
 	for _, b in l.History do
@@ -860,6 +874,7 @@ local function undoBids(l: Lot, player: Player): boolean
 	if l.Top ~= player then
 		return false
 	end
+	l.Barred[player.UserId] = true
 	-- bids of players who are gone or barred never come back as the top
 	while #kept > 0 do
 		local b = kept[#kept]
@@ -1189,7 +1204,7 @@ local function onBid(player: Player, lotId: any, amount: any)
 		return
 	end
 	if l.Barred[player.UserId] then
-		notify(player, "You couldn't pay for this lot, so you can't bid on it again.", "error")
+		notify(player, "Your top bid on this lot was cancelled, so you can't bid on it again.", "error")
 		return
 	end
 	local bid = math.floor(amount)
@@ -1296,7 +1311,7 @@ end
 ----------------------------------------------------------------------
 -- Takes back this player's queued / on-stage lot (the entry stays on their ranch, unlisted) and takes their bids
 -- off the current lot (if they were on top, the latest bid still standing is the top again, or the opening; the
--- lot runs at least SnipeSeconds more). Rebirth calls this before the ranch is wiped.
+-- lot runs at least SnipeSeconds more and they can't bid on it again). Rebirth calls this before the ranch is wiped.
 function Auction.CancelPlayerLots(player: Player)
 	local changed = false
 	for i = #queue, 1, -1 do
