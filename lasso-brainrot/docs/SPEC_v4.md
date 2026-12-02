@@ -62,13 +62,24 @@ stored: reconcile already rebuilds entries with only Id/Mut/Stage/ReadyAt). Upgr
 
 **Version skew.** Whatever a newer update added that this build does not know is kept, not dropped (after a publish,
 Roblox keeps old servers running and players still reach them). Reconcile moves it to `Unknown`:
-- ranch entries whose `Id` is not in `Config.CreatureById` go to `Unknown.Ranch` as `{Id, Mut, Stage, ReadyAt, Reb}`;
-  they take no slot, get no model, earn nothing and get no Index entry;
+- ranch entries whose `Id` is not in `Config.CreatureById`, and entries beyond this build's `Slots`, go to
+  `Unknown.Ranch` as `{Id, Mut, Stage, ReadyAt, Reb}` plus up to 16 short scalar fields copied from the entry (a newer
+  build's own per-creature fields; never `Listed`); Stage keeps any whole value >= 1. They take no slot, get no model,
+  earn nothing and get no Index entry. After every load `#Ranch <= Slots`;
 - unknown PaintOwned / DecorOwned ids go to `Unknown.PaintOwned` / `Unknown.DecorOwned`;
-- RanchUp levels above a track's top, and tracks this build lacks, go to `Unknown.RanchUp`.
+- RanchUp levels above a track's top, and tracks this build lacks, go to `Unknown.RanchUp`;
+- Power / Range / Slots above this build's `Config.Upgrades` Max are played at Max and the true level is kept in
+  `Unknown.Upgrades[name] = {Level, Reb}` (an upgrade this build lacks is carried over; levels capped at 10000);
+- parts of `Unknown` this build does not know (a newer build keeps more kinds of things there) are carried over as
+  they are.
 Each load puts back what the build knows: a kept creature returns to the ranch when there is a free slot (else it
-waits), ids return to the owned sets, a track takes the higher stored level. `Reb` = the rebirth count when the
-creature was kept; a later rebirth drops it. Lists hold at most 40 entries, ids at most 60 characters. The paint in
+waits; the join shows a "Brainrot(s) waiting" popup: free a slot and rejoin), ids return to the owned sets, a track
+takes the higher stored level, an upgrade takes the higher of the live and the kept level (clamped to that build's
+Max, still kept while above it). `Reb` = the rebirth count when it was kept (never above Rebirths); a later rebirth
+drops a kept creature or upgrade level (rebirth wipes the ranch and resets the upgrades). `Unknown.Ranch` holds at
+most 500 entries (a warn names how many were dropped past that); the other lists and carried parts at most 40; ids at
+most 60 characters. Upgrade levels leave `DataService.Load` already within Start..Max (Main's join clamp is a safety
+net). The paint in
 use and the decor placement of an unknown item still fall back (Classic, empty spot). A renamed creature still needs
 an old->new id map, or it waits in `Unknown` for ever. Future updates should add new ids or fields, not new values of
 an existing field (a future `Stage = 3` would still be clamped by this build).
@@ -282,7 +293,8 @@ RemoteEvents: `RanchUpgrade` (C->S track), `RanchPaint` (C->S paintId), `RanchBu
 ## 8. After the v4 review (what changed from the plan above)
 An independent review (integration, Roblox engine, economy and exploits, visuals and UX) found 30 issues, none critical.
 A second independent review of those repairs found 10 more (2 major: unknown save data was deleted on an older server,
-and tapping a picked decor spot emptied it). The sections above are already updated; the rest of the changes are
+and tapping a picked decor spot emptied it), and a third review of the second round's repairs found 6 more (1 critical:
+a 40-entry cap could still drop kept creatures after a few server hops). The sections above are already updated; the rest of the changes are
 listed here.
 - **Economy retune (Config):**
   - Top tiers are a long-term goal: L4/L5 costs Fence 15M/20B, Barn 30M/50B, Podiums 20M/30B, Garden 10M/10B. Decor
@@ -296,8 +308,10 @@ listed here.
   someone's sale. An alt's overbid is lowered to MaxBid, one raise above what NPCs could pay for that brainrot, so an
   alt-to-main round trip moves about as much as a normal NPC sale (~50-150 s of the brainrot's income), not ~1,500 s.
   A top bidder who leaves or rebirths can stretch a lot only once (barred on it by UserId).
-- **Version skew (data):** creatures, paints, decor, levels and tracks from a newer update are kept in `data.Unknown`
-  on a server running this build and come back on a newer one (section 1); nothing a player owns is deleted.
+- **Version skew (data):** creatures, paints, decor, ranch levels, tracks and upgrade levels from a newer update are
+  kept in `data.Unknown` on a server running this build and come back on a newer one (section 1); nothing a player
+  owns is deleted. A third review hardened this (own 500 cap for kept creatures, entries beyond Slots kept instead of
+  earning while invisible, newer per-creature fields kept, a join popup for creatures waiting for a slot).
 - **Island:** a floating "🎈 SKY AUCTION / Bid on rare brainrots!" label on the village balloon (y 12.3, StudsOffset
   Z 9, so the balloon's upper lobe does not clip "SKY AUCTION" at the default 15° camera pitch). The hall's party
   balloons stand past the ends of the seat tiers, so no seat or aisle camera sees them in front of the stage.
@@ -321,7 +335,12 @@ listed here.
   - BID and +25% respect MaxBid ("Top price reached!").
   - NPC bidders shout from one reused speech bubble.
   - Rainbow paint also cycles the gate sign frame and crossbeam, found by size like RanchStyle does.
-  - New client APIs: `UIKit.guiInsetY`, `UIKit.jumpRect`, `TravelUI.Go`, `AuctionPanel.Relayout/IsCompact/IsFar/HasVisited`
+  - While the local player's UserId is in `state.Barred`: BID and +25% are grey with "Bid cancelled - no more bids on
+    this lot" (before FLY THERE, top price, cash and ranch-full reasons); losing the top to the bar flashes "BID
+    CANCELLED" (red, no swoosh) instead of "OUTBID!"; a reopened lot says "No bids yet" without "be the first!"; TRAVEL
+    shows no LIVE badge or "🔴 LIVE" line for that lot (`IsFar()` is false and `Summary()` nil while barred). The next
+    lot clears it.
+  - New client APIs: `UIKit.guiInsetY`, `UIKit.jumpRect`, `TravelUI.Go`, `AuctionPanel.Relayout/IsCompact/IsFar/IsBarred/HasVisited`
     (`BidBlock` returns `(reason, kind)`), `RanchPanel.SetShort/GainText`, Hud hooks `FlyTo`, `OpenTravel`,
     `OnAuctionChanged`.
 - **Whole-map budget** (StreamingEnabled is off, so every client loads all of it):
