@@ -8810,7 +8810,8 @@ type Lot = {
 	TopName: string,
 	TopUserId: number,
 	History: { BidRec }, -- every standing bid, oldest first (the last one is the top bid)
-	Barred: { [number]: boolean }, -- UserIds that could not pay this lot at its end: no more bids from them
+	Barred: { [number]: boolean }, -- UserIds whose top bid was taken off (could not pay at the end, left or
+	-- rebirthed): no more bids from them on this lot, so each account can stretch a lot this way only once
 	Npcs: { Npc },
 	EndsAt: number, -- os.clock()
 	Model: Model?,
@@ -9033,12 +9034,13 @@ local function payoutOf(price: number): number
 	return math.max(0, math.floor(price * (1 - A.HouseFee)))
 end
 
--- The highest bid a PLAYER lot accepts: one raise above the most any NPC could ever bid on this brainrot (the
--- top of NpcMax x the top of HouseValue x its income), so a player can always beat every NPC. Without a cap a
--- second account could move any amount of cash to the seller by overbidding on a junk lot. House lots need no
--- cap: an overbid there only costs the bidder.
+-- The highest bid a PLAYER lot accepts: one raise above the most any NPC could ever bid on a player lot of this
+-- brainrot (the top of NpcMax x the top of PlayerValue x its income: player lots are valued in PlayerValue), so a
+-- player can always beat every NPC. Without a cap a second account could move any amount of cash to the seller
+-- by overbidding; with it, an alt pays at most about what the NPCs could have paid. House lots need no cap: an
+-- overbid there only costs the bidder.
 local function bidCap(income: number, open: number): number
-	local valueTop = math.max(A.HouseValue[1], A.HouseValue[2], A.PlayerValue[1], A.PlayerValue[2])
+	local valueTop = math.max(A.PlayerValue[1], A.PlayerValue[2])
 	local npcTop = math.max(A.NpcMax[1], A.NpcMax[2]) * valueTop * income
 	return math.max(open, Config.AuctionMinNext(math.ceil(npcTop)))
 end
@@ -9092,6 +9094,15 @@ local function buildState(event: any?): any
 		state.TopUserId = l.TopUserId
 		state.TopSeat = if l.TopNpc then l.TopNpc.Seat else 0
 		state.EndsAt = serverNow() + math.max(0, l.EndsAt - now)
+		-- UserIds whose bids this lot refuses (see Lot.Barred), sorted; left out while there are none
+		local barred = {}
+		for userId in l.Barred do
+			table.insert(barred, userId)
+		end
+		if #barred > 0 then
+			table.sort(barred)
+			state.Barred = barred
+		end
 	elseif phase == "break" then
 		state.BreakEndsAt = serverNow() + math.max(0, breakEndsAt - now)
 	end
@@ -9598,7 +9609,10 @@ end
 -- Takes all of a player's bids off a lot (they left, rebirthed or could not pay at the end). If they were on
 -- top, their price does not stay: the latest bid still standing (an NPC's, or one of a player who is still here)
 -- is the top again, or the lot goes back to its opening. So a jump bid nobody pays for can never scare the NPCs
--- off and leave a player's lot unsold or cheap. Returns true when the top bid changed.
+-- off and leave a player's lot unsold or cheap. A top bidder whose bids are undone is barred from this lot (a
+-- rejoin is a new Player with the same UserId): every undo of the top gives the lot SnipeSeconds more, so
+-- accounts that bid, leave and rejoin could otherwise keep one lot open for ever. Returns true when the top bid
+-- changed.
 local function undoBids(l: Lot, player: Player): boolean
 	local kept: { BidRec } = {}
 	for _, b in l.History do
@@ -9610,6 +9624,7 @@ local function undoBids(l: Lot, player: Player): boolean
 	if l.Top ~= player then
 		return false
 	end
+	l.Barred[player.UserId] = true
 	-- bids of players who are gone or barred never come back as the top
 	while #kept > 0 do
 		local b = kept[#kept]
@@ -9939,7 +9954,7 @@ local function onBid(player: Player, lotId: any, amount: any)
 		return
 	end
 	if l.Barred[player.UserId] then
-		notify(player, "You couldn't pay for this lot, so you can't bid on it again.", "error")
+		notify(player, "Your top bid on this lot was cancelled, so you can't bid on it again.", "error")
 		return
 	end
 	local bid = math.floor(amount)
@@ -10046,7 +10061,7 @@ end
 ----------------------------------------------------------------------
 -- Takes back this player's queued / on-stage lot (the entry stays on their ranch, unlisted) and takes their bids
 -- off the current lot (if they were on top, the latest bid still standing is the top again, or the opening; the
--- lot runs at least SnipeSeconds more). Rebirth calls this before the ranch is wiped.
+-- lot runs at least SnipeSeconds more and they can't bid on it again). Rebirth calls this before the ranch is wiped.
 function Auction.CancelPlayerLots(player: Player)
 	local changed = false
 	for i = #queue, 1, -1 do
@@ -12378,7 +12393,7 @@ A.Emitters = {
 -- floating labels: a BillboardGui (Size studs + SizePx pixels, StudsOffset = Offset) on an invisible holder at Pos;
 -- Lines: TextLabels with a rounded background, Box = { x, y, w, h } in the label's scale
 A.Billboards = {
-	{ Name = "SkyAuctionBillboard", Pos = { 21, 12.8, -5 }, Size = { 11, 3 }, SizePx = { 90, 24 }, Offset = { 0, 0, 6 }, MaxDistance = 300, Group = "Station", Lines = { { Text = "🎈 SKY AUCTION", Color = { 255, 255, 255 }, Bg = { 255, 93, 143 }, Stroke = { 122, 24, 56 }, Box = { 0, 0, 1, 0.64 } }, { Text = "Bid on rare brainrots!", Color = { 200, 50, 90 }, Bg = { 255, 243, 220 }, Stroke = { 255, 243, 220 }, Box = { 0.12, 0.68, 0.76, 0.32 } } } },
+	{ Name = "SkyAuctionBillboard", Pos = { 21, 12.3, -5 }, Size = { 11, 3 }, SizePx = { 90, 24 }, Offset = { 0, 0, 9 }, MaxDistance = 300, Group = "Station", Lines = { { Text = "🎈 SKY AUCTION", Color = { 255, 255, 255 }, Bg = { 255, 93, 143 }, Stroke = { 122, 24, 56 }, Box = { 0, 0, 1, 0.64 } }, { Text = "Bid on rare brainrots!", Color = { 200, 50, 90 }, Bg = { 255, 243, 220 }, Stroke = { 255, 243, 220 }, Box = { 0.12, 0.68, 0.76, 0.32 } } } },
 }
 
 -- extra ambient life markers for map.Life: { kind, x, y, z, radius, count }
@@ -14500,7 +14515,7 @@ function DataService.Default()
 		Range = 1,
 		Slots = 6,
 		Rebirths = 0,
-		Ranch = {}, -- array of { Id = "Bonkus", Mut = "Normal", Stage = 1|2, ReadyAt = unix seconds }
+		Ranch = {}, -- array of { Id = "Bonkus", Mut = "Normal", Stage = 1|2, ReadyAt = unix seconds } (+ a newer build's own fields)
 		Index = {}, -- [creatureId] = true (ever caught)
 		MegaIndex = {}, -- [creatureId] = true (ever evolved to Mega)
 		IndexClaimed = {}, -- [tostring(zoneId)] = true (string keys: DataStores reject mixed key tables)
@@ -14518,6 +14533,14 @@ function DataService.Default()
 		Decor = {}, -- [tostring(slot)] = decorId, slots "1".."10" (string keys: DataStores reject mixed tables)
 		AuctionWins = 0,
 		AuctionSales = 0,
+		-- What a newer update added that this build doesn't know (players can still land on a server running an
+		-- older build after an update). Kept out of play and saved as it is, so nothing is lost; a server that
+		-- knows it puts it back. Ranch = creature entries ({Id, Mut, Stage, ReadyAt, Reb} plus a newer build's own
+		-- fields; also creatures this build knows that wait for a free slot), PaintOwned and
+		-- DecorOwned = [id] = true, RanchUp = [track] = level (a track this build lacks, or a level above its top),
+		-- Upgrades = [Power|Range|Slots] = {Level, Reb} (a level above this build's Max). Parts a newer build
+		-- added to Unknown are carried over as they are.
+		Unknown = {},
 	}
 end
 
@@ -14553,28 +14576,121 @@ local function clampInt(n: any, lo: number, hi: number, fallback: number): numbe
 	return math.clamp(math.floor(n), lo, hi)
 end
 
--- copies only [knownId] = true pairs (unknown ids, non-string keys and non-true values are dropped)
-local function knownSet(t: any, known: { [string]: any }): { [string]: boolean }
-	local out = {}
-	if type(t) == "table" then
-		for k, v in t do
-			if v == true and type(k) == "string" and known[k] ~= nil then
-				out[k] = true
-			end
+-- data.Unknown: at most this many entries per list, ids at most this long (junk in a corrupt save can't grow it)
+local UNKNOWN_MAX = 40
+local ID_MAX_LEN = 60
+-- data.Unknown.Ranch: every kept entry is a real brainrot, and a few hops between old and new servers with a full
+-- 20-slot ranch already keep more than 40, so it has its own cap; it only bounds junk in a corrupt save (~1.1 MB at
+-- most, with 16 long newer fields on every entry: well under the 4 MB a key can hold)
+local RANCH_KEEP_MAX = 500
+local ENTRY_FIELDS_MAX = 16 -- newer fields copied from a ranch entry (a newer build's own short per-creature fields)
+local MAX_STAGE = 2 -- the stages this build plays: 1 and 2 (Mega)
+
+-- an id a newer update could have added (a short non-empty string)
+local function idLike(id: any): boolean
+	return type(id) == "string" and #id > 0 and #id <= ID_MAX_LEN
+end
+
+-- ranch entry fields this build sets itself (and the transient auction flag): never copied as a newer field
+local ENTRY_OWN = { Id = true, Mut = true, Stage = true, ReadyAt = true, Reb = true, Listed = true }
+
+-- A newer build's own per-creature fields on a ranch entry (a level, a nickname, a flag): short scalars only, at
+-- most ENTRY_FIELDS_MAX. This build never reads them, but keeps them on the entry, in play or kept, so a visit to an
+-- older server loses nothing.
+local function entryExtras(e: any): { [string]: any }
+	local out, n = {}, 0
+	for f, v in e do
+		if n >= ENTRY_FIELDS_MAX then
+			break
+		end
+		if idLike(f) and not ENTRY_OWN[f] and (type(v) == "boolean" or finite(v) or idLike(v)) then
+			out[f] = v
+			n += 1
 		end
 	end
 	return out
 end
 
+-- A list stored as an array, with null holes (a nil gap), or as an object with numeric string keys ({"1": ..}; a
+-- hand edit can leave either): its values in index order, nothing after a hole lost.
+local function listOf(t: any): { any }
+	local keys = {}
+	if type(t) == "table" then
+		for k in t do
+			local n = tonumber(k)
+			if n and n == n then
+				table.insert(keys, { n, k })
+			end
+		end
+	end
+	table.sort(keys, function(a, b)
+		if a[1] ~= b[1] then
+			return a[1] < b[1]
+		end
+		return type(a[2]) < type(b[2]) -- 1 before "1"
+	end)
+	local out = table.create(#keys)
+	for _, nk in keys do
+		table.insert(out, t[nk[2]])
+	end
+	return out
+end
+
+-- [id] = true pairs of all the given sets: ids this build knows are returned first, the others second (capped).
+-- Non-string keys, overlong ids and non-true values are dropped.
+local function splitSet(sets: { any }, known: { [string]: any }): ({ [string]: boolean }, { [string]: boolean })
+	local out, kept, n = {}, {}, 0
+	for _, t in sets do
+		if type(t) == "table" then
+			for k, v in t do
+				if v == true and idLike(k) then
+					if known[k] ~= nil then
+						out[k] = true
+					elseif not kept[k] and n < UNKNOWN_MAX then
+						kept[k] = true
+						n += 1
+					end
+				end
+			end
+		end
+	end
+	return out, kept
+end
+
 -- Ranch upgrades, paint and decor: only known ids, owned items, sane levels (docs/SPEC_v4.md section 1).
-local function reconcileRanchLook(data: any)
-	local up = {}
+-- What a newer update added (a paint or decor id, a track or a level this build lacks) is moved to `unknown`
+-- (the new data.Unknown) instead of being dropped, and what this build knows comes back from `oldUnknown`.
+local function reconcileRanchLook(data: any, oldUnknown: any, unknown: any)
+	local raw = data.RanchUp
+	local rawKept = if type(oldUnknown.RanchUp) == "table" then oldUnknown.RanchUp else {}
+	local levels = {} -- [track] = the highest whole level stored for it (data.RanchUp or data.Unknown.RanchUp)
+	for _, t in { raw, rawKept } do
+		for track, lv in t do
+			if idLike(track) and finite(lv) then
+				levels[track] = math.max(levels[track] or 1, math.floor(lv))
+			end
+		end
+	end
+	local up, upKept, n = {}, {}, 0
 	for _, track in Config.RanchTrackOrder do
-		up[track] = clampInt(data.RanchUp[track], 1, #Config.RanchTracks[track].Levels, 1)
+		local top = #Config.RanchTracks[track].Levels
+		up[track] = clampInt(levels[track], 1, top, 1)
+		if (levels[track] or 1) > top then
+			upKept[track] = math.min(levels[track], 1000)
+			n += 1
+		end
+	end
+	for track, lv in levels do
+		if not Config.RanchTracks[track] and lv >= 2 and n < UNKNOWN_MAX then
+			upKept[track] = math.min(lv, 1000)
+			n += 1
+		end
 	end
 	data.RanchUp = up
+	unknown.RanchUp = upKept
 
-	local paints = knownSet(data.PaintOwned, Config.PaintById)
+	local paints
+	paints, unknown.PaintOwned = splitSet({ data.PaintOwned, oldUnknown.PaintOwned }, Config.PaintById)
 	paints.Classic = nil -- always owned, never stored
 	data.PaintOwned = paints
 	local paint = data.Paint
@@ -14582,7 +14698,8 @@ local function reconcileRanchLook(data: any)
 		data.Paint = "Classic"
 	end
 
-	local owned = knownSet(data.DecorOwned, Config.DecorById)
+	local owned
+	owned, unknown.DecorOwned = splitSet({ data.DecorOwned, oldUnknown.DecorOwned }, Config.DecorById)
 	data.DecorOwned = owned
 	local old = data.Decor
 	local decor, placed = {}, {}
@@ -14604,6 +14721,42 @@ local function reconcileRanchLook(data: any)
 	data.AuctionSales = clampInt(data.AuctionSales, 0, math.huge, 0)
 end
 
+-- Lasso Power, Lasso Range and Ranch Slots: a whole level in Start..Max of THIS build (a plot has only Max
+-- pads, and Power and Range drive formulas). A higher level (a newer update raised a Max) is played at Max and
+-- the true level is kept in unknown.Upgrades[name] = {Level, Reb}; a load by a build whose Max allows more puts
+-- back the higher of the live and the kept level (still kept while it is above that build's Max too).
+-- Reb = the rebirth count it was kept at: a rebirth since then reset the level to Start, so it is dropped.
+local LEVEL_KEEP_MAX = 10000 -- a kept level is at most this (junk in a corrupt save stays a sane number)
+local function reconcileUpgrades(data: any, oldUnknown: any, unknown: any)
+	local rawKept = if type(oldUnknown.Upgrades) == "table" then oldUnknown.Upgrades else {}
+	local kept, n = {}, 0
+	for name, u in Config.Upgrades do
+		local level = if finite(data[name]) then math.floor(data[name]) else u.Start
+		local k = rawKept[name]
+		if type(k) == "table" and finite(k.Level) and finite(k.Reb) and k.Reb >= data.Rebirths then
+			level = math.max(level, math.floor(k.Level))
+		end
+		data[name] = math.clamp(level, u.Start, u.Max)
+		if level > u.Max then
+			kept[name] = { Level = math.min(level, LEVEL_KEEP_MAX), Reb = data.Rebirths }
+			n += 1
+		end
+	end
+	-- an upgrade this build lacks: kept as it is (the build that knows it applies its own rebirth rule)
+	for name, k in rawKept do
+		if idLike(name) and not Config.Upgrades[name] and type(k) == "table" and finite(k.Level) and k.Level >= 1
+			and finite(k.Reb) and n < UNKNOWN_MAX
+		then
+			kept[name] = {
+				Level = math.min(math.floor(k.Level), LEVEL_KEEP_MAX),
+				Reb = math.min(math.max(math.floor(k.Reb), 0), data.Rebirths),
+			}
+			n += 1
+		end
+	end
+	unknown.Upgrades = kept
+end
+
 -- Keeps only the newest MAX_RECEIPTS purchase ids ({[purchaseId] = unix time}).
 function DataService.TrimReceipts(receipts: { [string]: number })
 	local list = {}
@@ -14622,12 +14775,22 @@ function DataService.TrimReceipts(receipts: { [string]: number })
 end
 
 local function reconcile(data: any)
+	-- a save stored as an array (never written by the game): its number keys next to the fields below would make a
+	-- mixed table that every write refuses, the load's own write-back included
+	for k in data do
+		if type(k) ~= "string" then
+			data[k] = nil
+		end
+	end
 	for k, v in DataService.Default() do
 		-- wrong type, NaN or inf (a broken number would spread into every sum and could fail the save)
 		if data[k] == nil or type(data[k]) ~= type(v) or (type(v) == "number" and not finite(data[k])) then
 			data[k] = v
 		end
 	end
+	-- a whole count: kept creatures and upgrade levels compare their Reb tag with it (a fractional count would drop
+	-- them on the next load)
+	data.Rebirths = clampInt(data.Rebirths, 0, math.huge, 0)
 
 	data.Index = stringSet(data.Index)
 	data.MegaIndex = stringSet(data.MegaIndex)
@@ -14643,40 +14806,104 @@ local function reconcile(data: any)
 	DataService.TrimReceipts(receipts)
 	data.Receipts = receipts
 
-	-- ranch entries: add Stage / ReadyAt to old saves, drop broken entries. An entry whose creature no longer
-	-- exists in Config (renamed/removed, or a corrupt save) is dropped too: it could never get a model or a Sell
-	-- prompt, so it would block a ranch slot forever.
-	local now = os.time()
-	local ranch = {}
-	for _, e in ipairs(data.Ranch) do
-		if type(e) == "table" and type(e.Id) == "string" and Config.CreatureById[e.Id] then
-			if type(e.Mut) ~= "string" then
-				e.Mut = "Normal"
-			end
-			if e.Stage ~= 1 and e.Stage ~= 2 then
-				e.Stage = 1
-			end
-			local grow = DataService.GrowTime(e.Id)
-			if not finite(e.ReadyAt) then
-				e.ReadyAt = now + grow
-			else
-				-- never longer than a full grow from now (grow times were lowered, or a bad clock)
-				e.ReadyAt = math.min(math.floor(e.ReadyAt), now + grow)
-			end
-			data.Index[e.Id] = true
-			if e.Stage == 2 then
-				data.MegaIndex[e.Id] = true
-			end
-			table.insert(ranch, { Id = e.Id, Mut = e.Mut, Stage = e.Stage, ReadyAt = e.ReadyAt })
+	-- a part of data.Unknown a newer build added (it keeps more kinds of things there) is carried over as it is;
+	-- the parts this build knows (Ranch, PaintOwned, DecorOwned, RanchUp, Upgrades) are rebuilt below
+	local oldUnknown = data.Unknown
+	local unknown, extra = {}, 0
+	for part, v in oldUnknown do
+		if idLike(part) and extra < UNKNOWN_MAX then
+			unknown[part] = v
+			extra += 1
 		end
 	end
-	data.Ranch = ranch
+	-- upgrade levels first: data.Slots must be this build's real slot count before kept creatures come back
+	reconcileUpgrades(data, oldUnknown, unknown)
 
-	reconcileRanchLook(data)
+	-- ranch entries: add Stage / ReadyAt to old saves, drop broken entries. An entry whose creature this build
+	-- doesn't know (added by a newer update, or renamed) could never get a model or a Sell prompt, so it would
+	-- block a ranch slot forever: it goes to data.Unknown.Ranch instead (no slot, never shown, saved) and comes
+	-- back on the first load by a build that knows it and has a free slot for it. So does an entry beyond this
+	-- build's Slots (no pad would show it), and one with a Stage this build lacks (resetting it would lose it for
+	-- good). Reb = the rebirth count it was kept at: a rebirth since then wiped it with the rest of the ranch. Every
+	-- entry keeps a newer build's own short fields (entryExtras).
+	local now = os.time()
+	local ranch, kept, dropped = {}, {}, 0
+	local function keep(e: any, reb: number)
+		if #kept >= RANCH_KEEP_MAX then
+			dropped += 1
+			return
+		end
+		-- kept as it is: fields a newer build added to its entries and a Stage this build lacks survive; the build
+		-- that knows the creature cleans the entry when it comes back
+		local k = entryExtras(e)
+		k.Id = e.Id
+		k.Mut = if idLike(e.Mut) then e.Mut else "Normal"
+		k.Stage = if finite(e.Stage) and e.Stage >= 1 then math.floor(e.Stage) else 1
+		k.ReadyAt = if finite(e.ReadyAt) then math.floor(e.ReadyAt) else now
+		k.Reb = reb
+		table.insert(kept, k)
+	end
+	local function add(e: any, wasKept: boolean)
+		if type(e) ~= "table" or not idLike(e.Id) then
+			return
+		end
+		local reb = data.Rebirths
+		if wasKept and finite(e.Reb) then
+			if e.Reb < data.Rebirths then
+				return -- rebirthed since it was kept
+			end
+			reb = math.min(math.floor(e.Reb), data.Rebirths) -- a tag above Rebirths would outlive the next rebirth
+		end
+		-- unknown here, or no slot for it on this build (a newer build had more Slots, or a kept creature comes
+		-- back to a full ranch): it waits in data.Unknown.Ranch for a free slot at a later load
+		if not Config.CreatureById[e.Id] or #ranch >= data.Slots then
+			keep(e, reb)
+			return
+		end
+		-- a Stage this build lacks (a newer update added it): it waits for a build that knows that stage
+		if finite(e.Stage) and e.Stage >= MAX_STAGE + 1 then
+			keep(e, reb)
+			return
+		end
+		if type(e.Mut) ~= "string" then
+			e.Mut = "Normal"
+		end
+		if e.Stage ~= 1 and e.Stage ~= 2 then
+			e.Stage = 1
+		end
+		local grow = DataService.GrowTime(e.Id)
+		if not finite(e.ReadyAt) then
+			e.ReadyAt = now + grow
+		else
+			-- never longer than a full grow from now (grow times were lowered, or a bad clock)
+			e.ReadyAt = math.min(math.floor(e.ReadyAt), now + grow)
+		end
+		data.Index[e.Id] = true
+		if e.Stage == 2 then
+			data.MegaIndex[e.Id] = true
+		end
+		local entry = entryExtras(e)
+		entry.Id, entry.Mut, entry.Stage, entry.ReadyAt = e.Id, e.Mut, e.Stage, e.ReadyAt
+		table.insert(ranch, entry)
+	end
+	for _, e in listOf(data.Ranch) do
+		add(e, false)
+	end
+	for _, e in listOf(oldUnknown.Ranch) do
+		add(e, true)
+	end
+	data.Ranch = ranch
+	unknown.Ranch = kept
+	if dropped > 0 then
+		warn(string.format("[Data] data.Unknown.Ranch is full (%d): %d kept brainrots were dropped", RANCH_KEEP_MAX, dropped))
+	end
+
+	reconcileRanchLook(data, oldUnknown, unknown)
+	data.Unknown = unknown
 end
 
 -- What a write stores. A ranch entry up for auction carries a transient Listed flag (docs/SPEC_v4.md): the
--- copy written leaves it out (only Id/Mut/Stage/ReadyAt are stored), the live data keeps it.
+-- copy written leaves it out (every other field of the entry is stored), the live data keeps it.
 local function storable(d: any): any
 	local listed = false
 	for _, e in d.Ranch do
@@ -14691,7 +14918,9 @@ local function storable(d: any): any
 	local copy = table.clone(d)
 	local ranch = table.create(#d.Ranch)
 	for i, e in d.Ranch do
-		ranch[i] = { Id = e.Id, Mut = e.Mut, Stage = e.Stage, ReadyAt = e.ReadyAt }
+		local c = table.clone(e)
+		c.Listed = nil
+		ranch[i] = c
 	end
 	copy.Ranch = ranch
 	return copy
@@ -15318,9 +15547,35 @@ local function onPlayerAdded(player: Player)
 	end
 	local d = profile.Data
 
-	-- sanity clamp
+	-- sanity clamp (a safety net: DataService already loads every level within Start..Max of this build and
+	-- keeps a higher one from a newer update in data.Unknown.Upgrades, so this changes nothing on a normal load)
 	for name, u in Config.Upgrades do
 		d[name] = math.clamp(math.floor(tonumber(d[name]) or u.Start), u.Start, u.Max)
+	end
+	-- brainrots this build knows that wait in data.Unknown.Ranch for a free slot (the ranch was full when the save
+	-- loaded; DataService puts them back on a later join with a free slot): say so, or they look lost
+	local waiting = 0
+	local unknown = if type(d.Unknown) == "table" then d.Unknown else {}
+	if type(unknown.Ranch) == "table" then
+		for _, e in unknown.Ranch do
+			-- (one with a Stage above 2, which this build lacks, waits for an updated server, not for a slot)
+			if type(e) == "table" and Config.CreatureById[e.Id] and not (type(e.Stage) == "number" and e.Stage > 2) then
+				waiting += 1
+			end
+		end
+	end
+	-- a Slots level above this build's Max is kept in data.Unknown.Upgrades: the ranch is bigger on an updated
+	-- server, and they come back there without selling anything
+	local moreSlots = type(unknown.Upgrades) == "table" and type(unknown.Upgrades.Slots) == "table"
+	if waiting > 0 and moreSlots then
+		local one = waiting == 1
+		ctx.Popup(player, if one then "Brainrot waiting" else "Brainrots waiting",
+			waiting .. " of your brainrots " .. (if one then "is" else "are") .. " safe but not shown: this server runs an older version with"
+				.. " fewer ranch slots. Join a new server to get " .. (if one then "it" else "them") .. " back!")
+	elseif waiting == 1 then
+		ctx.Popup(player, "Brainrot waiting", "1 of your brainrots is waiting for a free ranch slot. Free up a slot and rejoin to get it back!")
+	elseif waiting > 1 then
+		ctx.Popup(player, "Brainrots waiting", waiting .. " of your brainrots are waiting for a free ranch slot. Free up slots and rejoin to get them back!")
 	end
 
 	local ls = Instance.new("Folder")
@@ -31222,6 +31477,17 @@ local function normalize(raw: any): any?
 	s.TopName = if type(raw.TopName) == "string" then raw.TopName else ""
 	s.TopUserId = num(raw.TopUserId, 0)
 	s.TopSeat = math.clamp(math.floor(num(raw.TopSeat, 0)), 0, 64)
+	-- UserIds this lot refuses: their top bid on it was cancelled (Auction.undoBids). The server sends the list only
+	-- during a lot and only while it has someone in it; a new lot starts empty
+	s.Barred = {}
+	if type(raw.Barred) == "table" then
+		for i = 1, math.min(#raw.Barred, 64) do
+			local id = raw.Barred[i]
+			if type(id) == "number" then
+				table.insert(s.Barred, id)
+			end
+		end
+	end
 	s.EndsAt = num(raw.EndsAt, 0)
 	s.BreakEndsAt = num(raw.BreakEndsAt, 0)
 	s.Queue = {}
@@ -31279,6 +31545,11 @@ local function cash(): number
 	return num(player:GetAttribute("Cash"), 0)
 end
 
+-- true when this lot refuses the local player's bids (state.Barred: their top bid on it was cancelled)
+local function isBarred(s: any?): boolean
+	return s ~= nil and type(s.Barred) == "table" and table.find(s.Barred, player.UserId) ~= nil
+end
+
 local function ranchFull(): boolean
 	local count = num(player:GetAttribute("RanchCount"), 0)
 	local slots = num(player:GetAttribute("Slots"), Config.Upgrades.Slots.Start)
@@ -31297,6 +31568,10 @@ local function bidBlock(s: any?, inHall: boolean, far: boolean?): (string?, stri
 	end
 	if s.TopUserId ~= 0 and s.TopUserId == player.UserId then
 		return "You're the top bidder! 👑"
+	end
+	if isBarred(s) then
+		-- the server refuses every bid from them until the next lot (short: one line on an 800x360 phone)
+		return "Bid cancelled - no more bids on this lot"
 	end
 	if s.MaxBid and s.MinNext > s.MaxBid then
 		return "Top price reached! Nobody can bid higher"
@@ -31596,6 +31871,8 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	local resultBig, resultSmall = "", ""
 	local pinned = false
 	local collapsed = false
+	local tight = false -- touch screen too short even for the compact panel: it opens folded (Relayout)
+	local autoFolded = false -- folded by that rule, not by the player: unfolds again on a bigger screen
 	local suppressed = false
 	local inHall = false
 	local shown = false
@@ -32008,11 +32285,13 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 				setText(topLine, "👑 " .. s.TopName)
 				topLine.TextColor3 = C.textDark
 			elseif s.HasBids then
-				-- the top bidder left (or rebirthed): the price stays, nobody holds it
-				setText(topLine, "Top bidder left - bid to take it!")
+				-- guard only: when the top bidder leaves or rebirths, the server (Auction.undoBids) gives the top back
+				-- to the latest bid still standing or reopens the lot (HasBids false), so it never sends a bid with no name
+				setText(topLine, "Top bidder left!")
 				topLine.TextColor3 = C.textDark
 			else
-				setText(topLine, "No bids yet - be the first!")
+				-- no "be the first!" for a player this lot refuses (their bid was the one cancelled)
+				setText(topLine, if isBarred(s) then "No bids yet" else "No bids yet - be the first!")
 				topLine.TextColor3 = C.textDark
 			end
 		else -- break
@@ -32092,6 +32371,11 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 			return
 		end
 		shown = want
+		if want and tight and not collapsed then
+			collapsed = true -- opens folded where even the compact panel would sit on the jump button
+			autoFolded = true
+			applyLayout()
+		end
 		side.Visible = want
 		syncAction()
 		if want then
@@ -32183,8 +32467,13 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		-- outbid / on top (works with or without an Event)
 		if prev and prev.Phase == "lot" and s.Phase == "lot" and prev.LotId == s.LotId and shown then
 			if prev.TopUserId == me and me ~= 0 and s.TopUserId ~= me then
-				flashPanel("OUTBID!", CLOCK_RED)
-				UIKit.play(UIKit.SND_SWOOSH, 0.6, 0.7)
+				if isBarred(s) then
+					-- the server took the top bid off (couldn't pay at the end, or a rebirth): nobody outbid them
+					flashPanel("BID CANCELLED", CLOCK_RED)
+				else
+					flashPanel("OUTBID!", CLOCK_RED)
+					UIKit.play(UIKit.SND_SWOOSH, 0.6, 0.7)
+				end
 			elseif prev.TopUserId ~= me and s.TopUserId == me then
 				flashPanel("YOU'RE ON TOP! 👑", Color3.fromRGB(240, 176, 40))
 			end
@@ -32280,6 +32569,7 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	end)
 	foldBtn.MouseButton1Click:Connect(function()
 		collapsed = not collapsed
+		autoFolded = false
 		applyLayout()
 		lastClockSec = -1
 		render()
@@ -32494,17 +32784,18 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	end
 	player:GetAttributeChangedSignal("Cash"):Connect(updateSellCash)
 
-	-- touch screens where the full panel would reach Roblox's jump button get the compact layout
-	local function wantCompact(vw: number, vh: number, scale: number, insetY: number): boolean
-		if not UserInputService.TouchEnabled then
-			return false
-		end
+	-- true when the expanded panel (panelH units tall) would reach Roblox's touch jump button
+	local function reachesJump(vw: number, vh: number, scale: number, insetY: number, panelH: number): boolean
 		local j = UIKit.jumpRect(vw, vh, insetY)
 		local left = vw - (PANEL_RIGHT + PANEL_W) * scale
 		local right = vw - PANEL_RIGHT * scale
 		local top = insetY + PANEL_TOP * scale
-		local bottom = insetY + (PANEL_TOP + FULL_H) * scale
+		local bottom = insetY + (PANEL_TOP + panelH) * scale
 		return left < j.x + j.w and right > j.x and top < j.y + j.h and bottom > j.y - 4
+	end
+	-- touch screens where the full panel would reach Roblox's jump button get the compact layout
+	local function wantCompact(vw: number, vh: number, scale: number, insetY: number): boolean
+		return UserInputService.TouchEnabled and reachesJump(vw, vh, scale, insetY, FULL_H)
 	end
 
 	-- everything the bid buttons' reasons depend on
@@ -32554,6 +32845,20 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 				lastClockSec = -1
 				render()
 			end
+			-- 4-inch phones (under ~350 px tall): even the compact panel reaches the jump button, so it opens folded
+			local nowTight = want and reachesJump(vw, vh, scale, insetY, COMPACT_H)
+			if nowTight ~= tight then
+				tight = nowTight
+				-- fold an open panel now; unfold one this rule folded once the screen is big enough again
+				local flip = if tight then shown and not collapsed else autoFolded and collapsed
+				if flip then
+					collapsed = tight
+					autoFolded = tight
+					applyLayout()
+					lastClockSec = -1
+					render()
+				end
+			end
 			local short = vh < 560
 			if sellCash.Visible ~= short then
 				sellCash.Visible = short
@@ -32564,17 +32869,23 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		IsCompact = function(): boolean
 			return compact
 		end,
-		-- not on the island (the pinned panel offers FLY THERE; TRAVEL shows LIVE)
+		-- TRAVEL's LIVE badge: not on the island, so bidding needs a balloon trip. False while this lot refuses the
+		-- local player's bids (state.Barred), so the badge never invites them over to bid on it
 		IsFar = function(): boolean
-			return isFar()
+			return isFar() and not isBarred(state)
+		end,
+		-- this lot refuses the local player's bids (their top bid on it was cancelled); a new lot clears it
+		IsBarred = function(): boolean
+			return isBarred(state)
 		end,
 		HasVisited = function(): boolean
 			return visited
 		end,
-		-- one line for the TRAVEL menu ("LIVE: Legendary Disco Dino")
+		-- one line for the TRAVEL menu ("LIVE: Legendary Disco Dino"); none for a lot that refuses the local
+		-- player's bids (the menu then shows its general line)
 		Summary = function(): string?
 			local s = state
-			if s and s.Phase == "lot" then
+			if s and s.Phase == "lot" and not isBarred(s) then
 				return "🔴 LIVE: " .. displayName(s.Def, s.Mut, s.Stage)
 			end
 			return nil
@@ -36346,9 +36657,10 @@ function Hud.Build()
 		end
 	end
 	local travel = buildOptional("TravelUI")
-	-- the auction panel's FLY THERE (watching from the village) takes the balloon with TRAVEL's own checks
-	hooks.FlyTo = function(destination: string)
-		if travel and travel.Go then
+	-- the auction panel's FLY THERE (watching from the village) takes the balloon with TRAVEL's own checks.
+	-- Set only when TRAVEL built: without it FLY THERE falls back to a hint instead of doing nothing
+	if travel and travel.Go then
+		hooks.FlyTo = function(destination: string)
 			travel.Go(destination)
 		end
 	end
@@ -36453,9 +36765,11 @@ function Hud.Build()
 			only(f)
 		end
 	end
-	hooks.OpenTravel = function()
-		if travelPanel and not travelPanel.Visible then
-			only(travelPanel)
+	if travelPanel then -- no TRAVEL menu: no hook, so the auction panel falls back to a hint
+		hooks.OpenTravel = function()
+			if travelPanel and not travelPanel.Visible then
+				only(travelPanel)
+			end
 		end
 	end
 	shopBtn.MouseButton1Click:Connect(function()
@@ -38080,12 +38394,14 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 		local num_ = thin(label(t, tostring(slot), UDim2.fromOffset(18, 16), UDim2.fromOffset(2, 1), WHITE), 1.4)
 		num_.Name = "Num"
 		num_.ZIndex = 3
-		-- ✖ (take the item out): shown on the picked spot only, so a tap meant to pick a spot never empties it
+		-- ✖ (take the item out): shown on the picked spot only, so a tap meant to pick a spot never empties it.
+		-- It sits on the tile's outer corner (tile x 36..60, y -9..15 of 52x52), away from the centre, so a tap
+		-- meant to un-pick the spot never empties it either; it stays inside the 8-unit gap to the next tile
 		local clear = Instance.new("TextButton")
 		clear.Name = "Clear"
 		clear.AnchorPoint = Vector2.new(0.5, 0.5)
-		clear.Position = UDim2.new(1, -13, 0, 13)
-		clear.Size = UDim2.fromOffset(30, 30)
+		clear.Position = UDim2.new(1, -4, 0, 3)
+		clear.Size = UDim2.fromOffset(24, 24)
 		clear.Text = "✖"
 		clear.Font = UIKit.FONT
 		clear.TextScaled = true
@@ -38104,12 +38420,14 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 		cp.Parent = clear
 		UIKit.mirrorText(clear, 1.5) -- the red gradient would tint the ✖ itself
 		clear.Parent = t
-		-- a bigger invisible hit area around the ✖ (on a phone the ✖ itself is ~18 px)
+		-- a bigger invisible hit area around the ✖ (on a phone the ✖ itself is ~14 px). It grows up and left only
+		-- (tile x 33..60, y -12..15; its inner corner is 13 units from the centre): the middle of the tile stays a
+		-- plain pick / un-pick tap
 		local clearHit = Instance.new("TextButton")
 		clearHit.Name = "ClearHit"
-		clearHit.AnchorPoint = Vector2.new(0.5, 0.5)
-		clearHit.Position = UDim2.new(1, -13, 0, 13)
-		clearHit.Size = UDim2.fromOffset(44, 44)
+		clearHit.AnchorPoint = Vector2.new(1, 0)
+		clearHit.Position = UDim2.new(1, 8, 0, -12)
+		clearHit.Size = UDim2.fromOffset(27, 27)
 		clearHit.BackgroundTransparency = 1
 		clearHit.Text = ""
 		clearHit.ZIndex = 6
