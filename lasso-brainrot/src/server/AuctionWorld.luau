@@ -231,6 +231,49 @@ local function buildSigns(groups: { [string]: Instance })
 	end
 end
 
+-- floating labels (the station's "SKY AUCTION" on its balloon): a BillboardGui on an invisible holder, sized in
+-- studs plus a few pixels (it reads like a sign up close and stays legible from the far lanes), pushed toward the
+-- camera by StudsOffset Z so it floats in front of the balloon; each line is a TextLabel on a rounded board
+local function buildBillboards(groups: { [string]: Instance })
+	for _, b in Data.Billboards or {} do
+		local holder = helper(b.Name, CFrame.new(v3(b.Pos)), groups[b.Group] or groups.Island)
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "Label"
+		local px = b.SizePx or { 0, 0 }
+		gui.Size = UDim2.new(b.Size[1], px[1], b.Size[2], px[2])
+		gui.StudsOffset = v3(b.Offset)
+		gui.MaxDistance = b.MaxDistance
+		gui.LightInfluence = 0
+		gui.AlwaysOnTop = false
+		for i, ln in b.Lines do
+			local l = Instance.new("TextLabel")
+			l.Name = "Line" .. i
+			l.Position = UDim2.fromScale(ln.Box[1], ln.Box[2])
+			l.Size = UDim2.fromScale(ln.Box[3], ln.Box[4])
+			l.BackgroundColor3 = rgb(ln.Bg)
+			l.BackgroundTransparency = 0
+			l.BorderSizePixel = 0
+			l.Font = Enum.Font.FredokaOne
+			l.TextScaled = true
+			l.Text = ln.Text
+			l.TextColor3 = rgb(ln.Color)
+			l.TextStrokeTransparency = 0
+			l.TextStrokeColor3 = rgb(ln.Stroke)
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0.25, 0)
+			corner.Parent = l
+			local pad = Instance.new("UIPadding")
+			pad.PaddingLeft = UDim.new(0.04, 0)
+			pad.PaddingRight = UDim.new(0.04, 0)
+			pad.PaddingTop = UDim.new(0.1, 0)
+			pad.PaddingBottom = UDim.new(0.1, 0)
+			pad.Parent = l
+			l.Parent = gui
+		end
+		gui.Parent = holder
+	end
+end
+
 ----------------------------------------------------------------------
 -- Lights, light beams, particles (few: phones)
 ----------------------------------------------------------------------
@@ -406,6 +449,7 @@ function AuctionWorld.Build(map: Instance): any
 	-- the look
 	guard("props", placeProps, groups)
 	guard("signs", buildSigns, groups)
+	guard("billboards", buildBillboards, groups)
 	guard("lights", buildLights, groups)
 	guard("fx", buildFx, groups)
 

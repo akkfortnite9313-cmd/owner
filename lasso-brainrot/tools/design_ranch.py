@@ -733,7 +733,8 @@ def b5():
     flags are Sway models), a golden gambrel barn roof on the keep, an arched golden barn gate, banners and a
     glowing golden star."""
     m = M()
-    # glowing star first: fx "glow" lights the template's first Neon part
+    # the Neon star carries the glow by itself: no fx "glow" PointLight (light budget: at most one light per ranch,
+    # the campfire's; 8 maxed plots x 4 lights would roughly double the map's ~23 PointLights)
     base = 0.6
     W, D, H = 11.4, 10.0, 10.5
     zc = -1.4
@@ -742,7 +743,6 @@ def b5():
     kx, kh, rh = 3.9, 2.6, 4.5
     ridge = top + rh
     m.E((1.2, 1.2, 0.5), (0, ridge + 1.6, zf - 0.6), "#fff1a8", m="Neon")
-    m.fx.append("glow")
     stone = main(1.0)
     m.B((W + 0.8, base, D + 0.8), (0, base / 2, zc), "#c9c3b8", m="Cobblestone").S()
     m.B((W, H, D), (0, base + H / 2, zc), stone, m="Slate").S().P()
@@ -1119,7 +1119,7 @@ def d_birdbath():
 
 def d_campfire():
     m = M()
-    # flames first: fx "lava" puts its light and sparks on the first Neon part
+    # flames first: fx "lava" puts its light and sparks on the first Neon part (the only PointLight a ranch has)
     m.E((0.9, 1.5, 0.9), (0, 0.95, 0), "#ff8a1f", m="Neon", tr=0.15)
     m.fx.append("lava")
     m.E((0.55, 1.1, 0.55), (0.12, 1.05, 0.1), "#ffd23f", m="Neon", tr=0.1)
@@ -1218,9 +1218,8 @@ def d_disco():
     """Dance floor with a metal arch; the mirror ball itself is a separate Spin model."""
     m = M()
     cols = ["#ff2fd0", "#22e5ff", "#ffcc00", "#39ff6a", "#9b5cff", "#ff7a1f", "#2f8fff", "#ff3b5c", "#f4f0ff"]
-    # glow light in the colour of the first Neon tile
+    # Neon tiles read as lit by themselves (no fx "glow" PointLight: light budget, see b5)
     m.B((1.3, 0.1, 1.3), (0, 0.14, 0), cols[0], m="Neon", tr=0.1)
-    m.fx.append("glow")
     k = 1
     for i in range(3):
         for j in range(3):
@@ -1313,9 +1312,8 @@ STATUE = {"Top": 1.75, "Height": 4.5, "Width": 3.6, "Plaque": [0, 0.95, 1.52, 2.
 def d_crystaltree():
     m = M()
     pal = ["#ff4fe8", "#3fe6ff", "#a35cff", "#bff8ff"]
-    # glow on the first Neon crystal
+    # Neon crystals read as lit by themselves (no fx "glow" PointLight: light budget, see b5)
     m.B((0.8, 1.4, 0.8), (0.0, 5.0, 0.0), "#c9a0ff", (20, 45, 15), m="Neon", tr=0.1)
-    m.fx.append("glow")
     m.E((2.6, 0.6, 2.2), (0, 0.3, 0), "#8b87a0", m="Slate").S()
     m.seg((0, 0.2, 0), (0, 2.6, 0.1), 0.65, "#e9e6f5", m="Marble")
     m.S()

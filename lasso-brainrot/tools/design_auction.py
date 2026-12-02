@@ -27,6 +27,7 @@ Data written (world coordinates):
   Prompts   ProximityPrompts (TravelPrompt x2, ConsignPrompt) on anchors
   Walls     invisible walls along the rail polygon; Rail = the polygon itself
   Signs     text boards (SurfaceGui text on Front / Back)
+  Billboards floating labels (BillboardGui on an invisible holder: the station's "SKY AUCTION" on its balloon)
   Lights, Beams, Emitters, Life   (<= 6 lights; Life markers go to map.Life)
 
 Run:  python3 tools/design_auction.py     (prints the part budget, the station spot and the layout checks)
@@ -924,6 +925,7 @@ lights = []
 beams = []
 emitters = []
 life = []
+billboards = []   # floating labels (BillboardGui on an invisible holder), see billboard()
 footprints = []   # (x, z, r) island-local props on the top (for the spacing checks)
 
 
@@ -966,6 +968,17 @@ def sign(x, y, z, yaw, size, color, front, back, text="#fff8e6", group="Island",
     signs.append({"CFrame": [round(x, 3), round(y, 3), round(z, 3), 0, round(yaw, 2), 0], "Size": [round(v, 3) for v in size],
                   "Color": hexrgb(color), "Material": material, "Front": front, "Back": back, "Text": hexrgb(text),
                   "Group": group, "PPU": ppu})
+
+
+def billboard(name, pos, size, offset, lines, group="Island", max_distance=300.0, size_px=(0, 0)):
+    """A floating label: BillboardGui (size = studs + size_px pixels, StudsOffset = offset in camera space: +Z toward
+    the camera) on an invisible holder at pos (world). lines: (text, text colour, background, stroke, (x, y, w, h) box
+    in label scale)."""
+    billboards.append({"Name": name, "Pos": [round(v, 3) for v in pos], "Size": [round(v, 3) for v in size],
+                       "SizePx": [int(v) for v in size_px], "Offset": [round(v, 3) for v in offset],
+                       "MaxDistance": max_distance, "Group": group,
+                       "Lines": [{"Text": t, "Color": hexrgb(c), "Bg": hexrgb(bg), "Stroke": hexrgb(st), "Box": [round(v, 3) for v in box]}
+                                 for t, c, bg, st, box in lines]})
 
 
 # ---------------------------------------------------------------- terrain: the floating island
@@ -1062,9 +1075,13 @@ put("skylectern", F[0] + SPOT_X + _lx, F[1] + SPOT_Z + _lz, SPOT_YAW + 180, ly=S
 put("skyrostrum", F[0] + SPOT_X, F[1] + SPOT_Z, SPOT_YAW, ly=STAGE_H)
 for (tx, tz) in SPOT_TOWERS:
     put("skyspot", tx, tz, yaw_to(tx, tz, PED_WORLD_L[0], PED_WORLD_L[2]), ly=0.0, r=1.6)
-# party balloons tied to the gold rope posts at the hall entrance and beside the stage
+# party balloons on the grass just past the ends of the seat tiers and beside the stage. Nobody sits or walks in
+# beyond the tier ends, so they stay out of every player's view of the stage (they used to stand on the entrance
+# rope posts, right between the camera and the stage for anyone in the back row or the aisle: the balloons are
+# non-colliding, so Roblox's Popper camera does not move in front of them; checked by the W3 harness sightlines)
+BUNCH_ENDS = [hall_pt(TIER_R0 + TIER_D * TIERS - 1.5, sd * (TIER_SPAN + 6.0)) for sd in (-1, 1)]
 for k, sd in enumerate((-1, 1)):
-    put("skybunch%d" % k, F[0] + sd * 2.3, F[1] + TIER_R0 + TIER_D * TIERS + 2.6, sd * 20, ly=1.75, attrs={"Sway": 5})
+    put("skybunch%d" % k, BUNCH_ENDS[k][0], BUNCH_ENDS[k][1], sd * 20, ly=0.0, attrs={"Sway": 5}, r=1.0)
     put("skybunch%d" % (1 - k), F[0] + sd * 20.6, F[1] - 11.2, sd * 40, ly=0.0, attrs={"Sway": 5}, r=1.0)
 
 # named hall anchors
@@ -1256,7 +1273,7 @@ put("skygavel", CONSIGN[0] + _gx, CONSIGN[1] + _gz, cyaw, ly=7.55, attrs={"Sway"
 dx_, dz_ = rot_y(0, -1.2, cyaw)
 dc = W(CONSIGN[0] + dx_, 1.4, CONSIGN[1] + dz_)
 anchor("ConsignDesk", "ConsignDesk", (8.4, 2.8, 2.4), (dc[0], dc[1], dc[2], 0, cyaw, 0), "#9a5a2e", "WoodPlanks")
-prompts.append({"Anchor": "ConsignDesk", "Name": "ConsignPrompt", "ActionText": "Sell a brainrot", "ObjectText": "🔨 Consign Desk",
+prompts.append({"Anchor": "ConsignDesk", "Name": "ConsignPrompt", "ActionText": "Sell a brainrot", "ObjectText": "🔨 Sell Yours",
                 "Hold": 0, "Distance": 10, "Destination": False})
 sx_, sz_ = rot_y(0, -3.83, cyaw)
 sign(*W(CONSIGN[0] + sx_, 4.7, CONSIGN[1] + sz_), cyaw + 180, (7.6, 2.0, 0.3), RED, "🔨 SELL YOURS", "", text="#fff2c4", material="SmoothPlastic")
@@ -1440,6 +1457,18 @@ sign(STX + _sgx, 4.75, STZ + _sgz, ST_YAW + 180, (5.2, 1.6, 0.35), "#ff5d8f", "�
      group="Station", material="SmoothPlastic")
 sign(STX + _sgx, 3.45, STZ + _sgz, ST_YAW + 180, (4.6, 0.9, 0.3), "#fff3dc", "Bid on rare brainrots!", "Bid on rare brainrots!",
      text="#c8325a", group="Station", material="SmoothPlastic", ppu=40)
+# a big floating "SKY AUCTION" label on the balloon: the post sign (5.2 x 1.6) is tiny next to the zone arches
+# (24 x 5) and reads only from close by. The label hangs across the balloon's waist (the lower lobe), pushed 6 studs
+# toward the camera (StudsOffset Z) so it always floats in front of the envelope (radius <= 5.1 at that height, sway
+# ~0.4); that low it stays in the default camera's picture (15 deg down) from the spawn pad and the square once you
+# face the station (a label over the crown at y 28+ is above the picture from there). Its size is studs + pixels, so
+# it still reads from the far ranch lanes. Close by, the post sign takes over.
+BB_SIZE, BB_SIZE_PX = (11.0, 3.0), (90, 24)
+BB_POS, BB_OFFSET = (STX, 0.8 + 12.0, STZ), (0.0, 0.0, 6.0)
+billboard("SkyAuctionBillboard", BB_POS, BB_SIZE, BB_OFFSET, [
+    ("🎈 SKY AUCTION", "#ffffff", "#ff5d8f", "#7a1838", (0.0, 0.0, 1.0, 0.64)),
+    ("Bid on rare brainrots!", "#c8325a", "#fff3dc", "#fff3dc", (0.12, 0.68, 0.76, 0.32)),
+], group="Station", size_px=BB_SIZE_PX)
 _tx, _tz = rot_y(0.0, -4.5, ST_YAW)
 put_world("tub0", STX + _tx, 0.8, STZ + _tz, 0)
 _bx, _bz = rot_y(3.43, 3.43, ST_YAW)                 # party balloons on the front-right mooring post
@@ -1550,6 +1579,10 @@ def checks():
             d = math.hypot(seat_pts[i][0] - seat_pts[j][0], seat_pts[i][1] - seat_pts[j][1])
             if d < 4.8:
                 bad.append("NPC seats %d and %d only %.1f apart" % (i + 1, j + 1, d))
+    # the tier-end balloon bunches: clear of the tiers and the spotlight towers, off the paths, inside the rail
+    for bx, bz in BUNCH_ENDS:
+        if hall_gap(bx, bz) < 1.5 or path_gap(bx, bz) < 1.5 or not in_poly(bx, bz, RAIL) or poly_dist(bx, bz, RAIL) < 3.0:
+            bad.append("tier-end balloon bunch at (%.1f, %.1f) too close to the hall / a path / the rail" % (bx, bz))
     dspot = math.hypot(SPOT_X, SPOT_Z - PED_Z)
     notes.append("auctioneer %.1f studs from the lot (Bonkfather half width 3.65 + widest Mega sweep ~7.9 = 11.6)" % dspot)
     if dspot < 11.6:
@@ -1689,6 +1722,11 @@ def main():
     lines += ["}", "", "A.Emitters = {"]
     for e in emitters:
         lines.append("\t%s," % lua(e))
+    lines += ["}", "", "-- floating labels: a BillboardGui (Size studs + SizePx pixels, StudsOffset = Offset) on an invisible holder at Pos;",
+              "-- Lines: TextLabels with a rounded background, Box = { x, y, w, h } in the label's scale",
+              "A.Billboards = {"]
+    for b in billboards:
+        lines.append("\t%s," % lua(b))
     lines += ["}", "", "-- extra ambient life markers for map.Life: { kind, x, y, z, radius, count }", "A.Life = {"]
     for lf in life:
         lines.append("\t%s," % lua(lf))
@@ -1699,12 +1737,12 @@ def main():
         json.dump({"center": [CX, TOP, CZ], "top": TOP, "F": F, "spawn": SPAWN, "stationSpawn": STATION_SPAWN, "bounds": BOUNDS,
                    "terrain": terrain, "templates": tdata, "place": place, "anchors": anchors, "prompts": prompts,
                    "walls": walls, "rail": rail_world, "signs": signs, "lights": lights, "beams": beams, "emitters": emitters,
-                   "life": life, "terrainColors": dw.TERRAIN_COLORS, "station": [STX, STZ, ST_YAW], "hall": HALL}, f)
+                   "billboards": billboards, "life": life, "terrainColors": dw.TERRAIN_COLORS, "station": [STX, STZ, ST_YAW], "hall": HALL}, f)
     npart = lambda pl: len(tparts(pl[0]))  # noqa: E731
     by_group = {}
     for pl in place:
         by_group[pl[7]] = by_group.get(pl[7], 0) + npart(pl)
-    fixed = len(anchors) + len(walls) + len(signs) + len(lights) + 1     # + the Fx anchor
+    fixed = len(anchors) + len(walls) + len(signs) + len(lights) + len(billboards) + 1     # + the Fx anchor
     total = sum(by_group.values()) + fixed
     print("terrain ops %d, placements %d, templates %d (own %d)" % (len(terrain), len(place), len(used), sum(1 for n in used if n in T)))
     big = sorted(((len(tparts(n)), n) for n in used), reverse=True)[:8]

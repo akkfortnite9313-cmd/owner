@@ -1406,8 +1406,45 @@ function Hud.Build()
 		end
 	end
 	local travel = buildOptional("TravelUI")
+	-- the auction panel's FLY THERE (watching from the village) takes the balloon with TRAVEL's own checks
+	hooks.FlyTo = function(destination: string)
+		if travel and travel.Go then
+			travel.Go(destination)
+		end
+	end
 	;(ranchBtn.Parent :: Frame).Visible = ranch ~= nil
 	;(travelBtn.Parent :: Frame).Visible = travel ~= nil
+
+	-- "LIVE" on the TRAVEL button while a juicy lot is up and the player is not on the island
+	local liveBadge = UIKit.pill(travelBtn.Parent, "LIVE", Color3.fromRGB(232, 48, 64), UDim2.fromOffset(50, 24), UDim2.new(1, 4, 0, -6), Vector2.new(1, 0))
+	liveBadge.Name = "Live"
+	liveBadge.ZIndex = 6
+	liveBadge.Visible = false
+	local liveScale = Instance.new("UIScale")
+	liveScale.Parent = liveBadge
+	local livePulse: Tween? = nil
+	local JUICY = { Legendary = true, Mythic = true, Secret = true }
+	local function updateLive()
+		local s = auction and auction.GetState()
+		local show = false
+		if travel and s and s.Phase == "lot" and auction.IsFar() then
+			local left = s.EndsAt - workspace:GetServerTimeNow()
+			show = left > 0 and (JUICY[s.Rarity] == true or s.Stage == 2 or not auction.HasVisited())
+		end
+		if show == liveBadge.Visible then
+			return
+		end
+		liveBadge.Visible = show
+		if livePulse then
+			livePulse:Cancel()
+			livePulse = nil
+		end
+		liveScale.Scale = 1
+		if show then
+			livePulse = tween(liveScale, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.18 })
+		end
+	end
+	hooks.OnAuctionChanged = updateLive
 	local ranchPanel: Frame? = ranch and ranch.Panel
 	local travelPanel: Frame? = travel and travel.Panel
 	local sellPanel: Frame? = auction and auction.SellPanel
@@ -1474,6 +1511,11 @@ function Hud.Build()
 	hooks.ShowModal = function(f: Frame)
 		if not f.Visible then
 			only(f)
+		end
+	end
+	hooks.OpenTravel = function()
+		if travelPanel and not travelPanel.Visible then
+			only(travelPanel)
 		end
 	end
 	shopBtn.MouseButton1Click:Connect(function()
@@ -1838,11 +1880,35 @@ function Hud.Build()
 	local function rescale()
 		local cam = workspace.CurrentCamera
 		local y = cam and cam.ViewportSize.Y or 0
+		local x = cam and cam.ViewportSize.X or 0
 		if y <= 1 then
 			y = 720 -- camera not ready yet
 		end
-		scale.Scale = math.clamp(y / 720, 0.6, 1.2)
-		layoutMenu(y, scale.Scale)
+		if x <= 1 then
+			x = 1280
+		end
+		local s = math.clamp(y / 720, 0.6, 1.2)
+		scale.Scale = s
+		layoutMenu(y, s)
+		local inset = UIKit.guiInsetY()
+		-- touch screens: the LASSO button's bottom edge stays above Roblox's jump button (on tablets the jump
+		-- button is 120 px at H-210, where the button's usual spot would touch it)
+		local lassoY = 270
+		if UserInputService.TouchEnabled then
+			local j = UIKit.jumpRect(x, y, inset)
+			lassoY = math.max(270, math.ceil((y - j.y + 8) / s + 75))
+		end
+		actionHolder.Position = UDim2.new(1, -97, 1, -lassoY)
+		actionHint.Position = UDim2.new(1, -8, 1, -lassoY - 108)
+		if auction and auction.Relayout then
+			local ok, err = pcall(auction.Relayout, x, y, s, inset)
+			if not ok then
+				warn("[Hud] auction relayout failed: " .. tostring(err))
+			end
+		end
+		if ranch and ranch.SetShort then
+			pcall(ranch.SetShort, y < 560)
+		end
 	end
 	-- CurrentCamera can be nil for a moment or get replaced: never index it blindly (an error
 	-- here would abort Hud.Build and leave the whole client without UI)

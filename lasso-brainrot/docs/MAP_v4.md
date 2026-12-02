@@ -366,6 +366,13 @@ than the fountain stands between the spawn pad and the arch.
 
 - **Parts budget:** total map parts (excluding creatures) <= 17000; the README quotes ~11,700 today. Suggested
   ranch share: about 2500-3500 new parts (8 barn strips ~120 each, landmarks, clumps, lane-side decor).
+  - **v4 update (supersedes the 17000 cap):** v4 adds the Sky Auction island and ranch upgrades.
+    - At boot the map is 17,871 parts: 15,976 world plus 1,895 island and village balloon station.
+    - Each maxed ranch adds about 572 parts. With 8 maxed ranches the map reaches about 22,445, plus about 3,100
+      creature parts.
+    - This is accepted. The new hard ceiling is 23,000 map parts, excluding creatures.
+    - Before adding anything big, trim first: island clouds and islets, or level 4-5 garden and trim parts.
+    - See `docs/SPEC_v4.md` §8.
 - **Part settings:**
   - everything is anchored;
   - parts smaller than ~1.5 studs get CastShadow = false;

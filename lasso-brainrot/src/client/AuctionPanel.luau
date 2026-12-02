@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(ReplicatedStorage.Shared.Util)
@@ -39,6 +40,15 @@ local FETCH_RETRY = 10
 local BID_PENDING = 1.2 -- seconds the bid buttons wait for the server's answer
 local RESEARCH_EVERY = 2 -- seconds between searches for island parts that are not there yet
 local PLUS_FRACTION = 1.25 -- the "+25%" button
+local FAR_FROM_HALL = 250 -- farther than this from HallZone = not on the island: bidding needs a balloon trip
+-- side panel heights: the full layout, and a compact one for touch screens where the full panel would reach
+-- Roblox's touch jump button (no queue row; SELL moves into the header)
+local FULL_H = 462
+local COMPACT_H = 322
+local COLLAPSED_H = 98
+local PANEL_W = 340
+local PANEL_RIGHT = 14 -- gap to the screen's right edge
+local PANEL_TOP = 8
 
 local PHASES = { lot = true, ["break"] = true, idle = true }
 local EVENTS = { new = true, bid = true, sold = true, unsold = true, cancel = true }
@@ -90,6 +100,9 @@ local function normalize(raw: any): any?
 	s.Bid = math.max(0, num(raw.Bid, 0))
 	s.HasBids = raw.HasBids == true
 	s.MinNext = math.max(0, math.ceil(num(raw.MinNext, if s.HasBids then Config.AuctionMinNext(s.Bid) else s.Bid)))
+	-- player lots only: the most this lot can go for (the server lowers higher bids to it)
+	local maxBid = num(raw.MaxBid, 0)
+	s.MaxBid = if maxBid > 0 then maxBid else nil
 	s.TopName = if type(raw.TopName) == "string" then raw.TopName else ""
 	s.TopUserId = num(raw.TopUserId, 0)
 	s.TopSeat = math.clamp(math.floor(num(raw.TopSeat, 0)), 0, 64)
@@ -126,7 +139,11 @@ end
 AuctionPanel.Normalize = normalize
 
 local function plusAmount(s: any): number
-	return math.max(s.MinNext, math.ceil(s.Bid * PLUS_FRACTION))
+	local p = math.max(s.MinNext, math.ceil(s.Bid * PLUS_FRACTION))
+	if s.MaxBid then
+		p = math.min(p, s.MaxBid)
+	end
+	return p
 end
 AuctionPanel.PlusAmount = plusAmount
 
@@ -153,7 +170,9 @@ local function ranchFull(): boolean
 end
 
 -- Why the local player can't bid on this lot right now (nil = they can). Mirrors the server's checks it can see.
-local function bidBlock(s: any?, inHall: boolean): string?
+-- The second result is "fly" when the reason is that the player is not even on the island (`far`): the panel
+-- then offers a balloon trip instead of a bid.
+local function bidBlock(s: any?, inHall: boolean, far: boolean?): (string?, string?)
 	if not s or s.Phase ~= "lot" then
 		return "Wait for the next lot"
 	end
@@ -163,11 +182,17 @@ local function bidBlock(s: any?, inHall: boolean): string?
 	if s.TopUserId ~= 0 and s.TopUserId == player.UserId then
 		return "You're the top bidder! 👑"
 	end
+	if s.MaxBid and s.MinNext > s.MaxBid then
+		return "Top price reached! Nobody can bid higher"
+	end
 	if remaining(s) <= 0 then
 		return "Closing..."
 	end
 	if not inHall then
-		return "Walk into the hall to bid"
+		if far then
+			return "Fly to the Sky Auction to bid! 🎈", "fly"
+		end
+		return "Walk into the hall to bid", nil
 	end
 	if player:GetAttribute("PlotIndex") == nil then
 		return "You need a ranch to bid"
@@ -192,13 +217,14 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	----------------------------------------------------------------------
 	-- side panel
 	----------------------------------------------------------------------
-	local EXPANDED = UDim2.fromOffset(340, 462)
-	local COLLAPSED = UDim2.fromOffset(340, 98)
+	local EXPANDED = UDim2.fromOffset(PANEL_W, FULL_H)
+	local EXPANDED_COMPACT = UDim2.fromOffset(PANEL_W, COMPACT_H)
+	local COLLAPSED = UDim2.fromOffset(PANEL_W, COLLAPSED_H)
 	local side = Instance.new("Frame")
 	side.Name = "AuctionPanel"
 	-- top-right: collapsed, it sits clear above the LASSO button
 	side.AnchorPoint = Vector2.new(1, 0)
-	side.Position = UDim2.new(1, -14, 0, 8)
+	side.Position = UDim2.new(1, -PANEL_RIGHT, 0, PANEL_TOP)
 	side.Size = EXPANDED
 	side.BackgroundColor3 = C.panel
 	side.Visible = false
@@ -230,6 +256,10 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	;(pinBtn.Parent :: Frame).Name = "PinHolder"
 	local foldBtn = button(side, "▾", C.blue, UDim2.fromOffset(38, 38), UDim2.new(1, -50, 0, 6), 10)
 	;(foldBtn.Parent :: Frame).Name = "FoldHolder"
+	-- compact layout only: SELL lives in the header (the full layout has a wide button at the bottom)
+	local sellMini = button(side, "SELL", C.orange, UDim2.fromOffset(76, 38), UDim2.new(1, -176, 0, 6), 10)
+	;(sellMini.Parent :: Frame).Name = "SellMiniHolder"
+	;(sellMini.Parent :: Frame).Visible = false
 
 	-- collapsed line: lot + bid + clock
 	local mini = ink(label(side, "", UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 60)), C.textBrown)
@@ -361,11 +391,70 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	local flashScale = Instance.new("UIScale")
 	flashScale.Parent = flashText
 
+	-- full / compact geometry of the expanded panel: {Size, Position} per element (nil = keep)
+	local bidHolder, plusHolder = bidBtn.Parent :: Frame, plusBtn.Parent :: Frame
+	local GEO = {
+		full = {
+			{ lotCard, UDim2.new(1, -20, 0, 132), UDim2.fromOffset(10, 8) },
+			{ lotName, UDim2.new(1, -116, 0, 30), UDim2.fromOffset(26, 8) },
+			{ megaBadge, UDim2.fromOffset(76, 26), UDim2.new(1, -8, 0, 9) },
+			{ lotInfo, UDim2.new(1, -36, 0, 20), UDim2.fromOffset(26, 42) },
+			{ lotIncome, UDim2.new(1, -36, 0, 26), UDim2.fromOffset(26, 66) },
+			{ lotSeller, UDim2.new(1, -36, 0, 20), UDim2.fromOffset(26, 98) },
+			{ bidBox, UDim2.new(1, -20, 0, 76), UDim2.fromOffset(10, 148) },
+			{ bidTitle, UDim2.new(1, -120, 0, 16), UDim2.fromOffset(12, 6) },
+			{ bidAmount, UDim2.new(1, -120, 0, 30), UDim2.fromOffset(12, 22) },
+			{ topLine, UDim2.new(1, -120, 0, 18), UDim2.fromOffset(12, 53) },
+			{ clockBox, UDim2.fromOffset(92, 56), nil },
+			{ bidHolder, UDim2.new(0.5, -15, 0, 52), UDim2.fromOffset(10, 232) },
+			{ plusHolder, UDim2.new(0.5, -15, 0, 52), UDim2.new(0.5, 5, 0, 232) },
+			{ reason, UDim2.new(1, -24, 0, 18), UDim2.fromOffset(12, 292) },
+			{ title, UDim2.new(1, -112, 0, 34), nil },
+		},
+		compact = {
+			{ lotCard, UDim2.new(1, -20, 0, 100), UDim2.fromOffset(10, 6) },
+			{ lotName, UDim2.new(1, -116, 0, 28), UDim2.fromOffset(26, 6) },
+			{ megaBadge, UDim2.fromOffset(76, 24), UDim2.new(1, -8, 0, 8) },
+			{ lotInfo, UDim2.new(1, -36, 0, 18), UDim2.fromOffset(26, 36) },
+			{ lotIncome, UDim2.new(1, -36, 0, 22), UDim2.fromOffset(26, 55) },
+			{ lotSeller, UDim2.new(1, -36, 0, 17), UDim2.fromOffset(26, 78) },
+			{ bidBox, UDim2.new(1, -20, 0, 70), UDim2.fromOffset(10, 112) },
+			{ bidTitle, UDim2.new(1, -120, 0, 15), UDim2.fromOffset(12, 5) },
+			{ bidAmount, UDim2.new(1, -120, 0, 28), UDim2.fromOffset(12, 20) },
+			{ topLine, UDim2.new(1, -120, 0, 17), UDim2.fromOffset(12, 49) },
+			{ clockBox, UDim2.fromOffset(92, 52), nil },
+			{ bidHolder, UDim2.new(0.5, -15, 0, 48), UDim2.fromOffset(10, 188) },
+			{ plusHolder, UDim2.new(0.5, -15, 0, 48), UDim2.new(0.5, 5, 0, 188) },
+			{ reason, UDim2.new(1, -24, 0, 18), UDim2.fromOffset(12, 244) },
+			{ title, UDim2.new(1, -194, 0, 34), nil },
+		},
+	}
+	local compact = false
+	local function applyGeometry()
+		for _, g in (if compact then GEO.compact else GEO.full) do
+			local obj = g[1] :: GuiObject
+			obj.Size = g[2]
+			if g[3] then
+				obj.Position = g[3]
+			end
+		end
+		queueRow.Visible = not compact
+		;(sellBtn.Parent :: Frame).Visible = not compact
+		;(sellMini.Parent :: Frame).Visible = compact
+		title.Text = if compact then "🔨 AUCTION" else "🔨 SKY AUCTION"
+	end
+
 	----------------------------------------------------------------------
 	-- SELL YOURS list (centre modal)
 	----------------------------------------------------------------------
 	local sell = UIKit.panel(gui, UDim2.fromOffset(600, 440), "🔨 SELL A BRAINROT", C.orange)
 	sell.Name = "SellPanel"
+	-- short (phone) screens: the centred panel covers the HUD's cash box, so the header shows the cash
+	local sellHeader = sell:FindFirstChild("Header") :: Frame
+	local sellTitle = sellHeader:FindFirstChild("Title") :: TextLabel
+	local sellCash = pill(sellHeader, "", C.green, UDim2.fromOffset(140, 34), UDim2.new(1, -68, 0.5, 0), Vector2.new(1, 0.5))
+	sellCash.Name = "Cash"
+	sellCash.Visible = false
 	local sellInfo = ink(label(sell, "The best bid wins! The house keeps " .. math.floor(A.HouseFee * 100 + 0.5) .. "%.", UDim2.new(1, -170, 0, 22), UDim2.fromOffset(20, 66)), C.textBrown)
 	sellInfo.Name = "Info"
 	sellInfo.TextXAlignment = Enum.TextXAlignment.Left
@@ -400,6 +489,8 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	local lastClockSec = -1
 	local lastHint = -math.huge
 	local flashToken = 0
+	local lastFar: boolean? = nil
+	local visited = false -- been on the island this session (the TRAVEL badge stops nagging)
 
 	local function hint(text: string, kind: string?)
 		local now = os.clock()
@@ -415,6 +506,16 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	local function setText(l: TextLabel, text: string)
 		if l.Text ~= text then
 			l.Text = text
+		end
+	end
+
+	-- tells the HUD that the lot or the player's whereabouts changed (TRAVEL's LIVE badge)
+	local function notifyHud()
+		if hooks.OnAuctionChanged then
+			local ok, err = pcall(hooks.OnAuctionChanged)
+			if not ok then
+				warn("[AuctionPanel] OnAuctionChanged failed: " .. tostring(err))
+			end
 		end
 	end
 
@@ -486,6 +587,16 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		end
 		local holder = prompt and prompt.Parent
 		return holder ~= nil and holder:IsA("BasePart") and (holder.Position - root.Position).Magnitude <= DESK_RANGE
+	end
+
+	-- not on the island at all (watching a pinned panel from the village): "walk into the hall" can't help
+	local function isFar(): boolean
+		local root = hrp()
+		if not root then
+			return false -- respawning: keep the hall wording for that moment
+		end
+		local zone = part("HallZone")
+		return zone == nil or (zone.Position - root.Position).Magnitude > FAR_FROM_HALL
 	end
 
 	----------------------------------------------------------------------
@@ -608,7 +719,7 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 				setText(b.Name, displayName(s.Def, s.Mut, s.Stage))
 				b.Name.TextColor3 = rarityColor(s.Rarity)
 				setText(b.Bid, (if s.HasBids then "BID " else "OPENING ") .. Util.Money(s.Bid))
-				setText(b.Top, if s.TopName ~= "" then "👑 " .. s.TopName else "No bids yet!")
+				setText(b.Top, if s.TopName ~= "" then "👑 " .. s.TopName elseif s.HasBids then "Top bidder left" else "No bids yet!")
 				setText(b.ClockSub, "LEFT")
 			end
 			setText(b.Clock, UIKit.clock(left))
@@ -648,7 +759,7 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 
 	local function renderButtons()
 		local s = state
-		local block = bidBlock(s, inHall)
+		local block, kind = bidBlock(s, inHall, isFar())
 		local pend = os.clock() - pendingBid < BID_PENDING
 		if not s or s.Phase ~= "lot" then
 			bidBtn.Parent.Visible = false
@@ -667,6 +778,13 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 			paint(bidBtn, C.grey)
 			paint(plusBtn, C.grey)
 			setText(reason, "")
+		elseif kind == "fly" then
+			-- watching from the village: the button becomes the way there
+			setText(bidBtn, "🎈 FLY THERE")
+			paint(bidBtn, C.blue)
+			paint(plusBtn, C.grey)
+			setText(reason, block :: string)
+			reason.TextColor3 = C.blue
 		elseif block then
 			paint(bidBtn, if top then Color3.fromRGB(240, 176, 40) else C.grey)
 			paint(plusBtn, C.grey)
@@ -726,7 +844,9 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		end
 		if collapsed then
 			if s.Phase == "lot" then
-				setText(mini, displayName(s.Def, s.Mut, s.Stage) .. " · " .. Util.Money(s.Bid) .. " · " .. UIKit.clock(left))
+				-- one short line (phones): the creature's own name, ⭐ for a Mega (the mutation is on the board)
+				local nm = if s.Def then s.Def.Name else "Mystery Brainrot"
+				setText(mini, (if s.Stage == 2 then "⭐" else "") .. nm .. " · " .. Util.Money(s.Bid) .. " · " .. UIKit.clock(left))
 			else
 				setText(mini, "☕ Next lot in " .. UIKit.clock(left))
 			end
@@ -770,6 +890,10 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 				topLine.TextColor3 = Color3.fromRGB(210, 140, 20)
 			elseif s.TopName ~= "" then
 				setText(topLine, "👑 " .. s.TopName)
+				topLine.TextColor3 = C.textDark
+			elseif s.HasBids then
+				-- the top bidder left (or rebirthed): the price stays, nobody holds it
+				setText(topLine, "Top bidder left - bid to take it!")
 				topLine.TextColor3 = C.textDark
 			else
 				setText(topLine, "No bids yet - be the first!")
@@ -839,7 +963,7 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	local function applyLayout()
 		body.Visible = not collapsed
 		mini.Visible = collapsed
-		side.Size = if collapsed then COLLAPSED else EXPANDED
+		side.Size = if collapsed then COLLAPSED elseif compact then EXPANDED_COMPACT else EXPANDED
 		foldBtn.Text = if collapsed then "▴" else "▾"
 		paint(pinBtn, if pinned then Color3.fromRGB(240, 176, 40) else C.grey)
 		syncAction()
@@ -958,6 +1082,7 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 			render()
 		end
 		updateBoard(true)
+		notifyHud()
 	end
 
 	fetchState = function()
@@ -984,14 +1109,28 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	----------------------------------------------------------------------
 	-- actions
 	----------------------------------------------------------------------
+	local function flyThere()
+		if hooks.FlyTo then
+			hooks.FlyTo("SkyAuction") -- TRAVEL's own checks (carrying, cooldown) apply
+		elseif hooks.OpenTravel then
+			hooks.OpenTravel()
+		else
+			hint("Fly to the Sky Auction to bid! 🎈", "info")
+		end
+	end
+
 	local function bid(plus: boolean)
 		local s = state
 		if os.clock() - pendingBid < BID_PENDING then
 			return
 		end
-		local block = bidBlock(s, inHall)
+		local block, kind = bidBlock(s, inHall, isFar())
+		if kind == "fly" and not plus then
+			flyThere()
+			return
+		end
 		if block then
-			hint(block, "error")
+			hint(block, if kind == "fly" then "info" else "error")
 			return
 		end
 		local amount = if plus then plusAmount(s) else s.MinNext
@@ -1063,8 +1202,10 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 						Slot = slot,
 						Listed = model:GetAttribute("Listed") == true,
 						Quick = math.floor((def.Income or 0) * Config.MutationMult(mut) * Config.SellMultiplier * (if stage == 2 then Config.Evolution.MegaSellMult or 1 else 1)),
-						EstLo = math.floor(base * A.PlayerValue[1]),
-						EstHi = math.floor(base * A.PlayerValue[2]),
+						-- what the seller receives: the lot's value range x the NPC stop points, minus the house fee
+						-- (lowest: the cheapest value x the lowest NPC stop, with a little slack; highest: the top value)
+						EstLo = math.floor(base * A.PlayerValue[1] * A.NpcMax[1] * (1 - A.HouseFee) * 0.95),
+						EstHi = math.floor(base * A.PlayerValue[2] * (1 - A.HouseFee)),
 					})
 				end
 			end
@@ -1090,7 +1231,7 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 			return "QUEUE FULL", "The auction queue is full! Try again in a minute."
 		end
 		if not inHall and not nearDesk() then
-			return "GO TO DESK", "Go to the 🔨 consign desk at the Sky Auction first!"
+			return "GO TO BOOTH", "Walk to the 🔨 SELL YOURS booth on the Sky Auction island first!"
 		end
 		return nil, nil
 	end
@@ -1116,14 +1257,14 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 			st.BackgroundColor3 = rarityColor(e.Def.Rarity)
 			corner(st, 4)
 			st.Parent = row
-			local nm = thin(label(row, displayName(e.Def, e.Mut, e.Stage), UDim2.new(0.66, -24, 0, 26), UDim2.fromOffset(22, 6), rarityColor(e.Def.Rarity)), 2)
+			local nm = thin(label(row, displayName(e.Def, e.Mut, e.Stage), UDim2.new(0.7, -24, 0, 26), UDim2.fromOffset(22, 6), rarityColor(e.Def.Rarity)), 2)
 			nm.Name = "EntryName"
 			nm.TextXAlignment = Enum.TextXAlignment.Left
-			local sub = ink(label(row, "Sell now " .. Util.Money(e.Quick) .. "  ·  Auction ~" .. Util.Money(e.EstLo) .. "-" .. Util.Money(e.EstHi), UDim2.new(0.66, -24, 0, 20), UDim2.fromOffset(22, 36)))
+			local sub = ink(label(row, "Sell now " .. Util.Money(e.Quick) .. " · Auction pays ~" .. Util.Money(e.EstLo) .. "-" .. Util.Money(e.EstHi), UDim2.new(0.7, -24, 0, 20), UDim2.fromOffset(22, 36)))
 			sub.Name = "Prices"
 			sub.TextXAlignment = Enum.TextXAlignment.Left
 			local short, why = consignBlock(e)
-			local b = button(row, short or "🔨 AUCTION", if short then C.grey else C.orange, UDim2.new(0.32, -12, 0, 46), UDim2.new(0.68, 0, 0, 7), 12)
+			local b = button(row, short or "🔨 AUCTION", if short then C.grey else C.orange, UDim2.new(0.28, -12, 0, 46), UDim2.new(0.72, 0, 0, 7), 12)
 			;(b.Parent :: Frame).Name = "ConsignHolder"
 			b.MouseButton1Click:Connect(function()
 				local s2, why2 = consignBlock(e)
@@ -1157,6 +1298,7 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		end
 	end)
 	sellBtn.MouseButton1Click:Connect(openSell)
+	sellMini.MouseButton1Click:Connect(openSell)
 
 	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt, who: Player?)
 		if (who == nil or who == player) and prompt.Name == "ConsignPrompt" then
@@ -1178,6 +1320,17 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 				if hallAcc >= IDLE_TICK - 1e-6 then
 					hallAcc = 0
 					setHall(checkHall())
+					local far = isFar()
+					if not far and hrp() then
+						visited = true
+					end
+					if far ~= lastFar then
+						lastFar = far
+						if shown then
+							renderButtons() -- arrived by balloon: FLY THERE becomes BID
+						end
+						notifyHud()
+					end
 					if not board then
 						local bp = part("Board")
 						if bp then
@@ -1218,6 +1371,26 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		end
 	end)
 
+	local function updateSellCash()
+		if sellCash.Visible then
+			setText(sellCash, "💰 " .. Util.Money(cash()))
+		end
+	end
+	player:GetAttributeChangedSignal("Cash"):Connect(updateSellCash)
+
+	-- touch screens where the full panel would reach Roblox's jump button get the compact layout
+	local function wantCompact(vw: number, vh: number, scale: number, insetY: number): boolean
+		if not UserInputService.TouchEnabled then
+			return false
+		end
+		local j = UIKit.jumpRect(vw, vh, insetY)
+		local left = vw - (PANEL_RIGHT + PANEL_W) * scale
+		local right = vw - PANEL_RIGHT * scale
+		local top = insetY + PANEL_TOP * scale
+		local bottom = insetY + (PANEL_TOP + FULL_H) * scale
+		return left < j.x + j.w and right > j.x and top < j.y + j.h and bottom > j.y - 4
+	end
+
 	-- everything the bid buttons' reasons depend on
 	for _, attr in { "Cash", "RanchCount", "Slots", "PlotIndex" } do
 		player:GetAttributeChangedSignal(attr):Connect(function()
@@ -1227,6 +1400,7 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		end)
 	end
 
+	applyGeometry()
 	applyLayout()
 	render()
 
@@ -1252,6 +1426,34 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		end,
 		GetBoard = function(): any
 			return board
+		end,
+		-- Hud calls this on every viewport change: compact layout on touch screens where the full panel would
+		-- reach the jump button, and the header cash pill on the SELL list on short screens
+		Relayout = function(vw: number, vh: number, scale: number, insetY: number)
+			local want = wantCompact(vw, vh, scale, insetY)
+			if want ~= compact then
+				compact = want
+				applyGeometry()
+				applyLayout()
+				lastClockSec = -1
+				render()
+			end
+			local short = vh < 560
+			if sellCash.Visible ~= short then
+				sellCash.Visible = short
+				sellTitle.Size = if short then UDim2.new(1, -230, 0, 40) else UDim2.new(1, -90, 0, 40)
+				updateSellCash()
+			end
+		end,
+		IsCompact = function(): boolean
+			return compact
+		end,
+		-- not on the island (the pinned panel offers FLY THERE; TRAVEL shows LIVE)
+		IsFar = function(): boolean
+			return isFar()
+		end,
+		HasVisited = function(): boolean
+			return visited
 		end,
 		-- one line for the TRAVEL menu ("LIVE: Legendary Disco Dino")
 		Summary = function(): string?

@@ -1701,6 +1701,15 @@ local function addToSet(set: RainbowSet, part: BasePart, role: number)
 	end
 end
 
+-- The gate sign's frame and crossbeam (WorldBuilder.buildPlot) are direct children of the plot model, not under
+-- Upgrades, but RanchStyle paints them with the main colour too: found by their size, as RanchStyle does
+-- (or by a Paint attribute, should the server ever tag them).
+local SIGN_FRAME = Vector3.new(19.8, 4.4, 0.3)
+local SIGN_BEAM = Vector3.new(21, 0.6, 0.9)
+local function nearSize(a: Vector3, b: Vector3): boolean
+	return ABS(a.X - b.X) < 0.01 and ABS(a.Y - b.Y) < 0.01 and ABS(a.Z - b.Z) < 0.01
+end
+
 -- (re)collects the paint parts, keeping the server colours of parts already known
 local function collectPaint(rp: RainbowPlot)
 	rp.Dirty = false
@@ -1712,15 +1721,28 @@ local function collectPaint(rp: RainbowPlot)
 	if not folder then
 		return
 	end
+	local function add(d: BasePart, role: number)
+		if keepOrig[d] then
+			set.Orig[d] = keepOrig[d]
+			set.Last[d] = keepLast[d]
+		end
+		addToSet(set, d, role)
+	end
 	for _, d in folder:GetDescendants() do
 		if d:IsA("BasePart") then
 			local role = d:GetAttribute("Paint")
 			if role == 1 or role == 2 then
-				if keepOrig[d] then
-					set.Orig[d] = keepOrig[d]
-					set.Last[d] = keepLast[d]
-				end
-				addToSet(set, d, role)
+				add(d, role)
+			end
+		end
+	end
+	for _, d in rp.Plot:GetChildren() do
+		if d:IsA("BasePart") then
+			local role = d:GetAttribute("Paint")
+			if role == 1 or role == 2 then
+				add(d, role)
+			elseif nearSize(d.Size, SIGN_FRAME) or nearSize(d.Size, SIGN_BEAM) then
+				add(d, 1)
 			end
 		end
 	end
@@ -2110,7 +2132,67 @@ local function lowerPaddle()
 	end
 end
 
-local function raisePaddle(seat: number)
+-- the NPC shouts as its paddle goes up: one pooled speech bubble over the raised paddle
+local SHOUTS = { "MINE!", "Ooh shiny!", "Take my money!", "Skibidi bid!", "Gimme gimme!", "$" }
+local SHOUT_TIME = 1.6
+local shoutGui: BillboardGui? = nil
+local shoutLabel: TextLabel? = nil
+local shoutScale: UIScale? = nil
+local shoutToken = 0
+local function shout(p: BasePart, price: number?)
+	if not playerGui then
+		return
+	end
+	if not shoutGui then
+		local g = newBillboard("BidShout")
+		g.Size = UDim2.fromScale(7, 1.6) -- studs
+		g.StudsOffset = Vector3.new(0, 3, 0)
+		g.MaxDistance = 90
+		local bubble = Instance.new("Frame")
+		bubble.Name = "Bubble"
+		bubble.AnchorPoint = Vector2.new(0.5, 0.5)
+		bubble.Position = UDim2.fromScale(0.5, 0.5)
+		bubble.Size = UDim2.fromScale(1, 1)
+		bubble.BackgroundColor3 = WHITE
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0.45, 0)
+		c.Parent = bubble
+		local st = Instance.new("UIStroke")
+		st.Thickness = 2.5
+		st.Color = INK
+		st.Parent = bubble
+		local sc = Instance.new("UIScale")
+		sc.Parent = bubble
+		bubble.Parent = g
+		local l = newLabel(bubble, "")
+		l.Size = UDim2.new(1, -12, 1, -6)
+		l.Position = UDim2.fromOffset(6, 3)
+		l.TextColor3 = INK
+		l.TextStrokeTransparency = 1
+		g.Parent = playerGui
+		shoutGui, shoutLabel, shoutScale = g, l, sc
+	end
+	local g, l, sc = shoutGui :: BillboardGui, shoutLabel :: TextLabel, shoutScale :: UIScale
+	local line = SHOUTS[math.random(1, #SHOUTS)]
+	if line == "$" then
+		line = if price and price > 0 then Util.Money(price) .. "!" else "MINE!"
+	end
+	l.Text = line
+	g.Adornee = p
+	g.Enabled = true
+	sc.Scale = 0.4
+	TweenService:Create(sc, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	shoutToken += 1
+	local my = shoutToken
+	task.delay(SHOUT_TIME, function()
+		if my == shoutToken then
+			g.Enabled = false
+			g.Adornee = nil
+		end
+	end)
+end
+
+local function raisePaddle(seat: number, price: number?)
 	local p = findPaddle(seat)
 	if not p then
 		return
@@ -2126,6 +2208,7 @@ local function raisePaddle(seat: number)
 	local my = raiseToken
 	local up = paddleBase[p] * CFrame.new(0, 2.4, 0) * CFrame.Angles(0, 0, RAD(-12))
 	TweenService:Create(p, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { CFrame = up }):Play()
+	shout(p, price)
 	task.delay(PADDLE_UP, function()
 		if my == raiseToken and raised == p then
 			lowerPaddle()
@@ -2158,7 +2241,7 @@ function Effects.AuctionState(state: any)
 		bangGavel(1)
 		local seat = tonumber(state.TopSeat) or 0
 		if seat > 0 and (tonumber(state.TopUserId) or 0) == 0 then
-			raisePaddle(seat)
+			raisePaddle(seat, tonumber(state.Bid))
 		else
 			lowerPaddle()
 		end

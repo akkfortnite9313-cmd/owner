@@ -392,6 +392,8 @@ function TravelUI.Build(gui: ScreenGui, hooks: any): any
 	return {
 		Panel = f,
 		Flight = flight,
+		-- a trip with the menu's own checks (carrying, cooldown); the auction panel's FLY THERE uses it
+		Go = go,
 		IsFlying = function(): boolean
 			return overlay ~= nil and overlay.Screen.Enabled
 		end,

@@ -208,11 +208,13 @@ local function reconcile(data: any)
 	DataService.TrimReceipts(receipts)
 	data.Receipts = receipts
 
-	-- ranch entries: add Stage / ReadyAt to old saves, drop broken entries
+	-- ranch entries: add Stage / ReadyAt to old saves, drop broken entries. An entry whose creature no longer
+	-- exists in Config (renamed/removed, or a corrupt save) is dropped too: it could never get a model or a Sell
+	-- prompt, so it would block a ranch slot forever.
 	local now = os.time()
 	local ranch = {}
 	for _, e in ipairs(data.Ranch) do
-		if type(e) == "table" and type(e.Id) == "string" then
+		if type(e) == "table" and type(e.Id) == "string" and Config.CreatureById[e.Id] then
 			if type(e.Mut) ~= "string" then
 				e.Mut = "Normal"
 			end

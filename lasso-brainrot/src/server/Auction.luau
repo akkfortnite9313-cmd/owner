@@ -21,6 +21,7 @@ local DESK_RANGE = 12 -- studs from the ConsignDesk that allow consigning outsid
 local REROLLS = 3 -- house lots too pricey for everyone present are re-rolled up to this many times
 local REROLL_CASH_MULT = 3 -- "too pricey": opening bid > this x the richest present player's cash
 local LOT_SPIN = 25 -- deg/s, Ambience turns the lot model
+local LOT_MAX_HEIGHT = 8 -- studs: a taller lot is scaled down so it never hides the Board's text from the seats
 local AUCTIONEER_ID = "Bonkfather"
 local ANNOUNCE_ORDER = Config.Rarities.Legendary.Order -- Legendary+ sales are announced to everyone
 
@@ -30,6 +31,12 @@ type Npc = {
 	Max: number, -- never bids above this (server only)
 	LastBid: number, -- 0 = has not bid on this lot yet
 	NextAt: number?, -- os.clock() when it raises (it is "thinking"); nil = not planning to
+}
+
+type BidRec = {
+	Amount: number,
+	Player: Player?, -- exactly one of Player / Npc
+	Npc: Npc?,
 }
 
 type Lot = {
@@ -44,12 +51,16 @@ type Lot = {
 	SellerName: string,
 	SellerUserId: number,
 	Entry: any?, -- the seller's ranch entry table (player lots)
+	Open: number, -- the opening bid
 	Bid: number, -- the opening bid until HasBids, then the top bid
 	HasBids: boolean,
+	MaxBid: number?, -- player lots: no bid goes above this (nil = no cap; see bidCap)
 	Top: Player?,
 	TopNpc: Npc?,
 	TopName: string,
 	TopUserId: number,
+	History: { BidRec }, -- every standing bid, oldest first (the last one is the top bid)
+	Barred: { [number]: boolean }, -- UserIds that could not pay this lot at its end: no more bids from them
 	Npcs: { Npc },
 	EndsAt: number, -- os.clock()
 	Model: Model?,
@@ -272,6 +283,16 @@ local function payoutOf(price: number): number
 	return math.max(0, math.floor(price * (1 - A.HouseFee)))
 end
 
+-- The highest bid a PLAYER lot accepts: one raise above the most any NPC could ever bid on this brainrot (the
+-- top of NpcMax x the top of HouseValue x its income), so a player can always beat every NPC. Without a cap a
+-- second account could move any amount of cash to the seller by overbidding on a junk lot. House lots need no
+-- cap: an overbid there only costs the bidder.
+local function bidCap(income: number, open: number): number
+	local valueTop = math.max(A.HouseValue[1], A.HouseValue[2], A.PlayerValue[1], A.PlayerValue[2])
+	local npcTop = math.max(A.NpcMax[1], A.NpcMax[2]) * valueTop * income
+	return math.max(open, Config.AuctionMinNext(math.ceil(npcTop)))
+end
+
 ----------------------------------------------------------------------
 -- State payload (plain values only: strings, finite numbers, booleans, dense arrays, string-keyed tables)
 ----------------------------------------------------------------------
@@ -316,6 +337,7 @@ local function buildState(event: any?): any
 		state.Bid = l.Bid
 		state.HasBids = l.HasBids
 		state.MinNext = minNext(l)
+		state.MaxBid = l.MaxBid -- player lots only: bids above it are lowered to it
 		state.TopName = l.TopName
 		state.TopUserId = l.TopUserId
 		state.TopSeat = if l.TopNpc then l.TopNpc.Seat else 0
@@ -534,6 +556,19 @@ local function buildStage()
 	end
 end
 
+-- The lot spins (Ambience moves every part of a Spin model each frame). CreatureBuilder welds every part to the
+-- Root, and writing the CFrame of one welded part moves its whole assembly, so a welded lot would cost ~N x N
+-- part moves per frame. Unwelded, anchored parts cost N, and nothing else ever moves the lot.
+local function freeze(model: Model)
+	for _, d in model:GetDescendants() do
+		if d:IsA("WeldConstraint") then
+			d:Destroy()
+		elseif d:IsA("BasePart") then
+			d.Anchored = true
+		end
+	end
+end
+
 local function buildLotModel(l: Lot)
 	local stage = info and info.LotStage
 	local folder = info and info.Folder
@@ -545,10 +580,18 @@ local function buildLotModel(l: Lot)
 		return
 	end
 	local root = model.PrimaryPart :: BasePart
-	local tagOk, tagErr = pcall(Builder.AddTag, model, l.Def, l.Mut, l.Income, l.Stage)
-	if not tagOk then
-		warn("[Auction] could not tag the lot: " .. tostring(tagErr))
+	-- Tall lots (Megas reach 13 studs) are shown at LOT_MAX_HEIGHT, so the Board behind the stage stays readable
+	-- from the seats. No name tag either: it would float right over the Board's text, and the Board and the
+	-- lot card in the auction panel already show the name, rarity, mutation and income.
+	if root.Size.Y > LOT_MAX_HEIGHT then
+		local okScale, scaleErr = pcall(function()
+			model:ScaleTo(LOT_MAX_HEIGHT / root.Size.Y)
+		end)
+		if not okScale then
+			warn("[Auction] could not scale the lot: " .. tostring(scaleErr))
+		end
 	end
+	freeze(model)
 	model.Name = "AuctionLot"
 	model:SetAttribute("LotId", l.Id)
 	model:SetAttribute("Spin", LOT_SPIN) -- set before parenting: Ambience reads it when the model appears
@@ -688,6 +731,7 @@ local function startLot()
 	end
 	local s = spec or pickHouseSpec()
 	local cap = if seller then playerLotCap(s.Def, s.Mut, s.Stage) else nil
+	local income = baseIncome(s.Def, s.Mut, s.Stage)
 	lastLotId += 1
 	local l: Lot = {
 		Id = lastLotId,
@@ -695,18 +739,22 @@ local function startLot()
 		CreatureId = s.Def.Id,
 		Mut = s.Mut,
 		Stage = s.Stage,
-		Income = baseIncome(s.Def, s.Mut, s.Stage),
+		Income = income,
 		Value = s.Value,
 		Seller = seller,
 		SellerName = if seller then seller.DisplayName else "House",
 		SellerUserId = if seller then seller.UserId else 0,
 		Entry = entry,
+		Open = s.Open,
 		Bid = s.Open,
 		HasBids = false,
+		MaxBid = if seller then bidCap(income, s.Open) else nil,
 		Top = nil,
 		TopNpc = nil,
 		TopName = "",
 		TopUserId = 0,
+		History = {},
+		Barred = {},
 		Npcs = makeNpcs(s.Value, cap),
 		EndsAt = os.clock() + A.LotSeconds,
 		Model = nil,
@@ -728,6 +776,7 @@ end
 -- A new top bid (player or NPC). Cash is only taken when the lot settles.
 local function applyBid(l: Lot, amount: number, player: Player?, npc: Npc?)
 	local prevTop = l.Top
+	table.insert(l.History, { Amount = amount, Player = player, Npc = npc })
 	l.Bid = amount
 	l.HasBids = true
 	l.Top = player
@@ -794,6 +843,60 @@ local function canPay(player: Player, price: number): boolean
 		and ctx.Ranch.GetPlot(player) ~= nil
 		and ctx.Ranch.FreeSlots(player) > 0
 		and (tonumber(d.Cash) or 0) >= price
+end
+
+-- Takes all of a player's bids off a lot (they left, rebirthed or could not pay at the end). If they were on
+-- top, their price does not stay: the latest bid still standing (an NPC's, or one of a player who is still here)
+-- is the top again, or the lot goes back to its opening. So a jump bid nobody pays for can never scare the NPCs
+-- off and leave a player's lot unsold or cheap. Returns true when the top bid changed.
+local function undoBids(l: Lot, player: Player): boolean
+	local kept: { BidRec } = {}
+	for _, b in l.History do
+		if b.Player ~= player then
+			table.insert(kept, b)
+		end
+	end
+	l.History = kept
+	if l.Top ~= player then
+		return false
+	end
+	-- bids of players who are gone or barred never come back as the top
+	while #kept > 0 do
+		local b = kept[#kept]
+		local p = b.Player
+		if b.Npc or (p and present(p) and not l.Barred[p.UserId]) then
+			break
+		end
+		table.remove(kept)
+	end
+	local b = kept[#kept]
+	if b then
+		l.Bid = b.Amount
+		l.HasBids = true
+		l.Top = b.Player
+		l.TopNpc = b.Npc
+		l.TopName = if b.Npc then b.Npc.Name else (b.Player :: Player).DisplayName
+		l.TopUserId = if b.Player then b.Player.UserId else 0
+	else
+		l.Bid = l.Open
+		l.HasBids = false
+		l.Top = nil
+		l.TopNpc = nil
+		l.TopName = ""
+		l.TopUserId = 0
+	end
+	for _, npc in l.Npcs do
+		npc.NextAt = nil -- think again about the new price
+	end
+	-- everyone (NPCs included) gets time to answer the lower price
+	local now = os.clock()
+	if l.EndsAt - now < A.SnipeSeconds then
+		l.EndsAt = now + A.SnipeSeconds
+	end
+	if l.Top then
+		notify(l.Top, "👑 You're the top bidder on " .. lotName(l) .. " again!", "good")
+	end
+	return true
 end
 
 local function cancelEvent(l: Lot): any
@@ -961,9 +1064,20 @@ local function tick()
 			return
 		end
 		npcStep(l, now, false)
-		-- a lot never ends while an NPC still wants to raise (it bids now and the lot runs on)
-		if now >= l.EndsAt and not npcStep(l, now, true) then
-			settle(l)
+		if now >= l.EndsAt then
+			-- the top player must be able to pay when the lot ends; if not, their bids are undone (no more bids
+			-- from them on this lot) and the lot runs on, so the others can bid again at the lower price
+			local top = l.Top
+			if top and not canPay(top, l.Bid) then
+				l.Barred[top.UserId] = true
+				undoBids(l, top)
+				notify(top, "You couldn't pay for " .. lotName(l) .. " (cash or ranch space), so your bid was cancelled.", "error")
+				broadcast(nil)
+			end
+			-- a lot never ends while an NPC still wants to raise (it bids now and the lot runs on)
+			if now >= l.EndsAt and not npcStep(l, now, true) then
+				settle(l)
+			end
 		end
 	end
 end
@@ -1074,11 +1188,25 @@ local function onBid(player: Player, lotId: any, amount: any)
 		notify(player, "You're already the top bidder!", "info")
 		return
 	end
+	if l.Barred[player.UserId] then
+		notify(player, "You couldn't pay for this lot, so you can't bid on it again.", "error")
+		return
+	end
 	local bid = math.floor(amount)
 	local need = minNext(l)
 	if bid < need then
 		notify(player, "Bid at least " .. Util.Money(need) .. "!", "error")
 		return
+	end
+	local cap = l.MaxBid
+	local lowered = false
+	if cap and bid > cap then
+		if need > cap then
+			notify(player, "This lot is at its top price! Nobody can bid higher.", "info")
+			return
+		end
+		bid = cap -- never more than the most this brainrot can go for
+		lowered = true
 	end
 	if bid > (tonumber(d.Cash) or 0) then
 		notify(player, "Not enough cash for a " .. Util.Money(bid) .. " bid!", "error")
@@ -1093,6 +1221,9 @@ local function onBid(player: Player, lotId: any, amount: any)
 		return
 	end
 	applyBid(l, bid, player, nil)
+	if lowered then
+		notify(player, "Your bid was lowered to " .. Util.Money(bid) .. ", the most this lot can go for.", "info")
+	end
 end
 
 local function onConsign(player: Player, slot: any)
@@ -1163,8 +1294,9 @@ end
 ----------------------------------------------------------------------
 -- Public API
 ----------------------------------------------------------------------
--- Takes back this player's queued / on-stage lot (the entry stays on their ranch, unlisted) and drops them as
--- the top bidder (the price stays; NPCs may raise again). Rebirth calls this before the ranch is wiped.
+-- Takes back this player's queued / on-stage lot (the entry stays on their ranch, unlisted) and takes their bids
+-- off the current lot (if they were on top, the latest bid still standing is the top again, or the opening; the
+-- lot runs at least SnipeSeconds more). Rebirth calls this before the ranch is wiped.
 function Auction.CancelPlayerLots(player: Player)
 	local changed = false
 	for i = #queue, 1, -1 do
@@ -1180,10 +1312,7 @@ function Auction.CancelPlayerLots(player: Player)
 		if l.Seller == player then
 			cancelLot(l) -- broadcasts (with the queue as it is now)
 			return
-		elseif l.Top == player then
-			l.Top = nil
-			l.TopName = ""
-			l.TopUserId = 0
+		elseif undoBids(l, player) then
 			changed = true
 		end
 	end

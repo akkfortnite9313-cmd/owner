@@ -55,8 +55,9 @@ AuctionWins = 0, AuctionSales = 0,
 PaintOwned / DecorOwned keep only known ids (`Config.PaintById` / `Config.DecorById`); Paint must be a known id that is
 owned (or "Classic") else "Classic"; Decor keeps keys "1".."10" whose value is an owned known decor id, an item in
 at most one slot (first slot by number wins). Ranch entries may carry a transient `Listed = true` (auction, never
-stored: reconcile already rebuilds entries with only Id/Mut/Stage/ReadyAt). Upgrades, paint and decor survive
-rebirth (Rebirth does not touch these fields).
+stored: reconcile already rebuilds entries with only Id/Mut/Stage/ReadyAt). Reconcile also drops ranch entries whose
+`Id` is not in `Config.CreatureById` (no compensation; rename creatures with an old->new id map first). Upgrades,
+paint and decor survive rebirth (Rebirth does not touch these fields).
 
 ## 2. Ranch upgrades (S2: RanchUpgrades.luau + Ranch.luau + Main)
 - `RanchUpgrades.Init(ctx)`; `ctx.RanchUp = RanchUpgrades`.
@@ -124,7 +125,8 @@ rebirth (Rebirth does not touch these fields).
   2 flower borders / 3 stone paths and border stones / 4 hedges and topiary / 5 royal garden (gold trim, flower arches).
   Pads trims: 1 none / 2 wood rim / 3 gold rim / 4 diamond gems / 5 rainbow ring. Garden level also sets the lawn
   (`plot.Base`) colour/material. Decor items (15, Config.Decor) as templates; Spin/Sway attributes for moving bits
-  (disco ball, UFO, arcade lights) so Ambience animates them; Fx "glow"/"fountain" where it helps (few lights!).
+  (disco ball, UFO, arcade lights) so Ambience animates them; Fx "fountain"/"steam" where it helps. Light budget: the only
+  PointLight a ranch adds is the Campfire's Fx "lava" (at most 1 per ranch, 8 on the map); no Fx "glow" in ranch templates.
 - Part budget per plot (on top of the hidden defaults): fence <= 220 parts, barn <= 260, garden <= 160, podium trims
   <= 120 (all 20), each decor item <= 45. Small bits `CastShadow = false` (BuildTemplate already does < 1.5 studs).
 - `RanchStyle.Apply(plot, look)`: builds the look into `plot.Model.Upgrades` (a Folder), incremental (keep pieces whose
@@ -134,8 +136,9 @@ rebirth (Rebirth does not touch these fields).
   main + cream trim `rgb(255, 246, 230)`; paint `Material` / `TrimNeon` honoured; Rainbow -> attribute `Rainbow = true`
   on `plot.Model.Upgrades`, the client cycles it); restyles `plot.Podiums` from `Config.RanchTracks.Pads.Levels[lv].Podium`
   (+ trims); sets `plot.Base` colour/material by Garden level; places decor in `RanchData.DecorSlots[i]`; the Statue
-  item = a pedestal + `Builder.Build(def, mut, stage)` of `look.StatueId`, every part gold (`rgb(255, 200, 60)`,
-  Metal, no Neon, transparency kept), scaled to fit 4.5 studs tall (if no StatueId: an empty pedestal with a "?" plaque).
+  item = a pedestal + `Builder.Build(def, "Normal", stage)` of `look.StatueId` (the mutation only names the plaque, so a
+  Diamond brainrot's statue is not see-through), every part gold (`rgb(255, 200, 60)`, Metal, no Neon, the creature's
+  own designed transparency kept), scaled to fit 4.5 studs tall (if no StatueId: an empty pedestal with a "?" plaque).
   Decor and upgrades never collide where players walk in front of pads (decor may collide only inside its footprint).
 - `RanchStyle.Reset(plot)`: destroys `Upgrades`, restores the default props, podiums (marble), lawn and sign frame.
 - Preview: `tools/preview/ranchup.js`: `mode=ranchup&fence=1..5&barn=..&pads=..&garden=..&paint=<id>&decor=<id,id,...|all>`
@@ -151,7 +154,8 @@ rebirth (Rebirth does not touch these fields).
   so nobody falls off by accident. Part budget <= 2600 (whole island + village station). Few PointLights (<= 6).
 - **Balloon station** in the village: a hot-air balloon tethered on a little dock near the square / spawn (pick a free
   spot from `tools/preview/world.json` placements; not on a path, not blocking the square, the spawn pad or a plot
-  gate), with a sign "🎈 Sky Auction".
+  gate), with a sign "🎈 Sky Auction" and a floating label (`AuctionData.Billboards`, built as the invisible part
+  `SkyAuctionBillboard` with a BillboardGui `Label`, TextLabels `Line1`/`Line2`, MaxDistance 300, at the balloon's waist).
 - `AuctionWorld.Build(map) -> info`: builds everything under `map.SkyAuction` (Model) plus the station under
   `map.SkyAuction` too (or `map.BalloonStation`); returns `{ Folder, Spawn = CFrame (arrival on the island, facing the
   hall), StationSpawn = CFrame (arrival in the village next to the station), HallZone = BasePart, LotStage = BasePart,
@@ -160,7 +164,7 @@ rebirth (Rebirth does not touch these fields).
   `workspace.Map.SkyAuction`): `Spawn`, `HallZone` (invisible box, CanCollide/CanQuery/CanTouch false, covering the
   amphitheatre), `LotStage` (the pedestal top: lots stand on its top centre), `AuctioneerSpot`, `BidderSeats/Seat1..6`
   (each facing the stage), `Board` (a flat part facing the audience, ~24 x 10, for a SurfaceGui), `ConsignDesk` (with a
-  ProximityPrompt named `ConsignPrompt`, ActionText "Sell a brainrot", HoldDuration 0), and two travel prompts: a
+  ProximityPrompt named `ConsignPrompt`, ActionText "Sell a brainrot", ObjectText "🔨 Sell Yours", HoldDuration 0), and two travel prompts: a
   `ProximityPrompt` named `TravelPrompt` with attribute `Destination = "SkyAuction"` at the village balloon and one with
   `Destination = "Village"` at the island's return balloon (ActionText "Fly to Sky Auction" / "Fly back to the village",
   ObjectText "🎈 Balloon", HoldDuration 0.5, MaxActivationDistance 12, RequiresLineOfSight false).
@@ -181,25 +185,35 @@ rebirth (Rebirth does not touch these fields).
 - Lot flow: break (`BreakSeconds`) -> lot (`LotSeconds`, a bid with < `SnipeSeconds` left sets the end to now +
   SnipeSeconds) -> settle -> break. The loop always runs (cheap); NPC-only lots just sell to an NPC.
 - Bids: `AuctionBid(lotId, amount)` C->S. Valid when: lot phase, lotId matches, the player's HumanoidRootPart is inside
-  `HallZone` (+6 studs margin), not the seller, amount >= MinNext, amount <= cash, a free ranch slot
-  (`Ranch.FreeSlots > 0`), `BidCooldown`. Accepted -> top bidder, broadcast; the previous top player gets
-  `ctx.Notify(..., "error")` "Outbid! ...". Cash is only taken at the end.
-- Settle: player on top -> re-check (still here, cash >= bid, free slot) -> take cash, `Ranch.Deposit(player, id, mut,
-  stage)`, `data.AuctionWins += 1`, save soon; if the re-check fails the best NPC wins at its last bid. Player lot ->
+  `HallZone` (+6 studs margin), not the seller, not barred from this lot, amount >= MinNext, amount <= cash, a free ranch
+  slot (`Ranch.FreeSlots > 0`), `BidCooldown`. Accepted -> top bidder, broadcast; the previous top player gets
+  `ctx.Notify(..., "error")` "Outbid! ...". Cash is only taken at the end. Every lot keeps `History` (all standing bids).
+  Player lots have `MaxBid = max(opening, Config.AuctionMinNext(ceil(max(NpcMax) x max(HouseValue, PlayerValue) x
+  Income)))`: one raise above the most any NPC could bid. A higher bid is lowered to MaxBid (toast); when MinNext > MaxBid
+  bids are refused ("This lot is at its top price!"). House lots have no cap.
+- Lot end: before settling, the top player is re-checked (still here, cash >= bid, free slot, a plot). If that fails,
+  their bids are removed, they are barred from this lot (by UserId), the latest standing bid (an NPC's or a present
+  player's) becomes the top again (or the opening, HasBids = false), and the lot runs SnipeSeconds more.
+- Settle: player on top -> take cash, `Ranch.Deposit(player, id, mut, stage)`, `data.AuctionWins += 1`, save soon. Player lot ->
   the seller (if still here and the entry is still theirs) gets `floor(price * (1 - HouseFee))`, the entry is removed
   with `Ranch.RemoveEntry`, `AuctionSales += 1`; nobody bid (rare) -> lot returned (`SetListed(false)`). Legendary+
   sales announce to everyone (`ctx.NotifyAll`).
 - Consign: `AuctionConsign(slot)` C->S: valid slot entry, not listed, queue not full, no other lot of this player
   queued or on stage, player in the hall or near the ConsignDesk (12 studs). -> `Ranch.SetListed(true)`, queued.
 - `Auction.CleanupPlayer(player)` (left) and `Auction.CancelPlayerLots(player)` (rebirth): cancel their queued/active
-  lot (unlist, entry stays), drop them as top bidder (the price stays; NPCs may raise again).
-- Stage visuals (server): the lot model (`Builder.Build(def, mut, stage)` + `Builder.AddTag`) on `LotStage`, with
-  attribute `Spin = 25` (Ambience turns it), destroyed after the lot; an auctioneer (e.g. `Bonkfather` stage 1, Gold
+  lot (unlist, entry stays) and remove all their bids. If they were on top, the previous standing bid is the top again
+  (that player is told "You're the top bidder on X again!") or the lot goes back to its opening, and the lot runs at
+  least SnipeSeconds more. Clients must not assume the bid only rises (it can drop with Event = nil).
+- Stage visuals (server): the lot model (`Builder.Build(def, mut, stage)`, no name tag: the Board and the lot card show
+  it) on `LotStage`, shown at most 8 studs tall (`Model:ScaleTo(8 / height)` in a pcall), its WeldConstraints destroyed
+  and every part anchored (so Ambience's spin moves N parts, not N assemblies), with attribute `Spin = 25`, destroyed
+  after the lot; an auctioneer (e.g. `Bonkfather` stage 1, Gold
   mutation) at `AuctioneerSpot` facing the seats, holding a `Gavel` part (a Model named `Gavel` with a pivot at the
   handle end); NPC bidders = small Common brainrots on `Seat1..6` with a BillboardGui name and a `Paddle` part.
 - State (`AuctionState` S->all, and `GetAuction` RemoteFunction `() -> state`): `{ Phase = "lot"|"break"|"idle", LotId,
   CreatureId, Mut, Stage, Rarity, Income (base income, per second), Value? (not sent), Seller = "House"|DisplayName,
-  SellerUserId (0 = house), Bid, HasBids, MinNext, TopName, TopUserId (0 = NPC/none), TopSeat (NPC seat 1..6 or 0),
+  SellerUserId (0 = house), Bid, HasBids, MinNext, MaxBid? (player lots only, >= Bid), TopName, TopUserId (0 = NPC/none),
+  TopSeat (NPC seat 1..6 or 0),
   EndsAt / BreakEndsAt (workspace:GetServerTimeNow() based), Queue = { {CreatureId, Mut, Stage, Seller}, ... },
   Event = nil | { Kind = "new"|"bid"|"sold"|"unsold"|"cancel", Name?, Price?, WinnerUserId?, CreatureId? } }`.
   Fire on every change (new lot, bid, settle, queue change), never on a timer.
@@ -243,3 +257,46 @@ RemoteEvents: `RanchUpgrade` (C->S track), `RanchPaint` (C->S paintId), `RanchBu
 `RanchPlaceDecor` (C->S slot, decorId), `RanchUpgraded` (S->all plotIndex, kind, value, ownerUserId), `AuctionState`
 (S->all state), `AuctionBid` (C->S lotId, amount), `AuctionConsign` (C->S slot), `Travel` (C->S destination),
 `TravelFx` (S->C destination, seconds). RemoteFunctions: `GetRanch`, `GetAuction`.
+
+## 8. After the v4 review (what changed from the plan above)
+An independent review (integration, Roblox engine, economy and exploits, visuals and UX) found 30 issues, none critical.
+The sections above are already updated; the rest of the changes are listed here.
+- **Economy retune (Config):**
+  - Top tiers are a long-term goal: L4/L5 costs Fence 15M/20B, Barn 30M/50B, Podiums 20M/30B, Garden 10M/10B. Decor
+    Trophy 25M, Rainbow Arch 150M, Statue 2B, Crystal Tree 20B, UFO 150B. Paints Royal Gold 50M, Neon Night 1B,
+    Rainbow 25B. The economy model has L5 arriving on day 4-17.
+  - Barn offline: 50%/8h, 55%/10h, 60%/12h, 65%/14h, 75%/16h. At most a 12 h-equivalent, so playing longer still pays.
+  - Comfort: +0.67% per point (`ComfortBonusPerPoint = 0.0066667`); the 10 best items reach the +50% cap.
+  - House lots are worth 600-1500 s of base income; Secret RarityWeight is 1.
+  - Royal Gold is a smooth gold with a glowing trim, no Metal (Metal read as brown).
+- **Auction fairness:** bid history, bars for non-payers, and MaxBid on player lots (sections 5 and above). Defaulting
+  can no longer wreck someone's sale, and overbidding your own junk lot can no longer move cash between accounts.
+- **Island:** a floating "🎈 SKY AUCTION / Bid on rare brainrots!" label on the village balloon. The hall's party
+  balloons stand past the ends of the seat tiers, so no seat or aisle camera sees them in front of the stage.
+- **Client:**
+  - On touch screens where the full Sky Auction panel would reach the jump button (`UIKit.jumpRect`), the panel uses a
+    compact layout: no UP NEXT row, SELL in the header. The LASSO button is lifted clear of the jump button on tablets.
+  - A pinned auction panel away from the island offers "🎈 FLY THERE" (`TravelUI.Go("SkyAuction")`).
+  - TRAVEL shows a pulsing LIVE badge during Legendary+, Mega or first-visit lots while the player is off the island.
+  - Decor ✖ shows only on the picked spot, with a "✖ TAKE OUT" button; decor cards are fully tappable; text >= 9 px at
+    800x360.
+  - Cash pills in the RANCH and SELL headers below 560 px height.
+  - Upgrade cards show the gain ("+5% more income").
+  - The SELL estimate shows what the seller receives after the fee.
+  - "Top bidder left - bid to take it!" when HasBids is true and TopName is "".
+  - BID and +25% respect MaxBid ("Top price reached!").
+  - NPC bidders shout from one reused speech bubble.
+  - Rainbow paint also cycles the gate sign frame and crossbeam, found by size like RanchStyle does.
+  - New client APIs: `UIKit.guiInsetY`, `UIKit.jumpRect`, `TravelUI.Go`, `AuctionPanel.Relayout/IsCompact/IsFar/HasVisited`
+    (`BidBlock` returns `(reason, kind)`), `RanchPanel.SetShort/GainText`, Hud hooks `FlyTo`, `OpenTravel`,
+    `OnAuctionChanged`.
+- **Whole-map budget** (StreamingEnabled is off, so every client loads all of it):
+  - 17,871 map parts at boot (world 15,976 + island 1,895). Each maxed ranch adds about 572, so 8 maxed ranches give
+    about 22,445, plus about 3,100 creature parts.
+  - This is accepted for v4 and supersedes MAP_v4 §12's 17,000 cap. Treat 23,000 map parts (excluding creatures) as
+    the new hard ceiling.
+  - Before adding more, trim first: island cloud and islet parts, or garden and trim parts at levels 4-5.
+- **Deferred (ideas, not defects):**
+  - A paint preview on your own ranch before buying.
+  - A UIScale floor for very small phones (needs every panel's grid redone).
+  - A "🎈 Sky Auction" arrow on the spawn signpost (the station is about 72° left of the spawn's facing).

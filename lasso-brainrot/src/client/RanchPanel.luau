@@ -148,6 +148,32 @@ local function effectText(track: string, lv: any): string
 end
 RanchPanel.EffectText = effectText
 
+-- what buying the next level adds, in a few words ("+5% more income"; the summary line shows the totals)
+local function gainText(track: string, cur: any, nxt: any): string
+	if track == "Fence" then
+		return "+" .. pct((nxt.Bonus or 0) - (cur.Bonus or 0)) .. " more income"
+	elseif track == "Barn" then
+		local dr = (nxt.OfflineRate or 0) - (cur.OfflineRate or 0)
+		local dh = (nxt.OfflineHours or 0) - (cur.OfflineHours or 0)
+		local parts = {}
+		if dr > 1e-9 then
+			table.insert(parts, "+" .. pct(dr) .. " offline")
+		end
+		if dh > 1e-9 then
+			table.insert(parts, "+" .. tostring(math.floor(dh * 10 + 0.5) / 10) .. "h" .. (if dr > 1e-9 then "" else " offline"))
+		end
+		return if #parts > 0 then table.concat(parts, " · ") else effectText(track, nxt)
+	elseif track == "Pads" then
+		local d = (cur.GrowMult or 1) - (nxt.GrowMult or 1)
+		return if d > 1e-9 then "+" .. pct(d) .. " faster growth" else effectText(track, nxt)
+	elseif track == "Garden" then
+		local d = (nxt.DecorSlots or 0) - (cur.DecorSlots or 0)
+		return if d > 0 then "+" .. tostring(d) .. " decor spot" .. (if d == 1 then "" else "s") else effectText(track, nxt)
+	end
+	return effectText(track, nxt)
+end
+RanchPanel.GainText = gainText
+
 -- first Garden level that unlocks this decor spot
 local function gardenLevelFor(slot: number): number
 	for i, lv in levelsOf("Garden") do
@@ -174,6 +200,10 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 	title.Size = UDim2.new(1, -230, 0, 40)
 	local levelPill = pill(header, "⭐ Lv 1", Color3.fromRGB(255, 176, 30), UDim2.fromOffset(120, 34), UDim2.new(1, -68, 0.5, 0), Vector2.new(1, 0.5))
 	levelPill.Name = "Level"
+	-- short (phone) screens: the centred panel covers the HUD's cash box, so the header shows the cash too
+	local cashPill = pill(header, "", C.green, UDim2.fromOffset(140, 34), UDim2.new(1, -196, 0.5, 0), Vector2.new(1, 0.5))
+	cashPill.Name = "Cash"
+	cashPill.Visible = false
 
 	local tabs = UIKit.tabRow(f, { "Upgrades", "Paint", "Decor" }, TAB_TEXT, TAB_COLORS, UDim2.fromOffset(16, 64), UDim2.new(1, -32, 0, 46))
 	local well = UIKit.well(f, UDim2.new(1, -32, 1, -134), UDim2.fromOffset(16, 118))
@@ -324,7 +354,12 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 	----------------------------------------------------------------------
 	-- Paint page
 	----------------------------------------------------------------------
+	local paintInfo = ink(label(well, "🎨 Colours your barn, fence & sign. Just for looks!", UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 6)), C.textBrown)
+	paintInfo.Name = "PaintInfo"
+	paintInfo.Visible = false
 	local paintPage = UIKit.scroller(well, "PaintPage")
+	paintPage.Position = UDim2.fromOffset(0, 30)
+	paintPage.Size = UDim2.new(1, 0, 1, -30)
 	local pg = Instance.new("UIGridLayout")
 	pg.CellSize = UDim2.fromOffset(112, 128)
 	pg.CellPadding = UDim2.fromOffset(10, 10)
@@ -443,11 +478,12 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 		local num_ = thin(label(t, tostring(slot), UDim2.fromOffset(18, 16), UDim2.fromOffset(2, 1), WHITE), 1.4)
 		num_.Name = "Num"
 		num_.ZIndex = 3
+		-- ✖ (take the item out): shown on the picked spot only, so a tap meant to pick a spot never empties it
 		local clear = Instance.new("TextButton")
 		clear.Name = "Clear"
 		clear.AnchorPoint = Vector2.new(0.5, 0.5)
-		clear.Position = UDim2.new(1, -4, 0, 4)
-		clear.Size = UDim2.fromOffset(22, 22)
+		clear.Position = UDim2.new(1, -13, 0, 13)
+		clear.Size = UDim2.fromOffset(30, 30)
 		clear.Text = "✖"
 		clear.Font = UIKit.FONT
 		clear.TextScaled = true
@@ -466,21 +502,38 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 		cp.Parent = clear
 		UIKit.mirrorText(clear, 1.5) -- the red gradient would tint the ✖ itself
 		clear.Parent = t
-		tiles[slot] = { Button = t, Stroke = ts, Icon = icon, Clear = clear }
+		-- a bigger invisible hit area around the ✖ (on a phone the ✖ itself is ~18 px)
+		local clearHit = Instance.new("TextButton")
+		clearHit.Name = "ClearHit"
+		clearHit.AnchorPoint = Vector2.new(0.5, 0.5)
+		clearHit.Position = UDim2.new(1, -13, 0, 13)
+		clearHit.Size = UDim2.fromOffset(44, 44)
+		clearHit.BackgroundTransparency = 1
+		clearHit.Text = ""
+		clearHit.ZIndex = 6
+		clearHit.Visible = false
+		clearHit.Parent = t
+		tiles[slot] = { Button = t, Stroke = ts, Icon = icon, Clear = clear, ClearHit = clearHit }
 	end
 
-	local decorHint = ink(label(decorPage, "", UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 98)), C.textBrown)
+	local decorHint = ink(label(decorPage, "", UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 100)), C.textBrown)
 	decorHint.Name = "Hint"
+	-- picked spot with an item in it: a big "take it out" button on the hint line
+	local takeOut = button(decorPage, "✖ TAKE OUT", C.red, UDim2.fromOffset(150, 32), UDim2.new(1, -12, 0, 96), 10)
+	local takeOutHolder = takeOut.Parent :: Frame
+	takeOutHolder.Name = "TakeOutHolder"
+	takeOutHolder.AnchorPoint = Vector2.new(1, 0)
+	takeOutHolder.Visible = false
 
 	local itemsHolder = Instance.new("Frame")
 	itemsHolder.Name = "ItemsHolder"
 	itemsHolder.BackgroundTransparency = 1
-	itemsHolder.Position = UDim2.fromOffset(0, 120)
-	itemsHolder.Size = UDim2.new(1, 0, 1, -120)
+	itemsHolder.Position = UDim2.fromOffset(0, 134)
+	itemsHolder.Size = UDim2.new(1, 0, 1, -134)
 	itemsHolder.Parent = decorPage
 	local itemsPage = UIKit.scroller(itemsHolder, "Items")
 	local ig = Instance.new("UIGridLayout")
-	ig.CellSize = UDim2.fromOffset(144, 116)
+	ig.CellSize = UDim2.fromOffset(144, 120)
 	ig.CellPadding = UDim2.fromOffset(8, 8)
 	ig.FillDirectionMaxCells = 4
 	ig.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -489,18 +542,26 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 
 	local items: { [string]: any } = {}
 	for i, d in Config.Decor do
-		local it = card(itemsPage, UDim2.fromOffset(144, 116))
+		local it = card(itemsPage, UDim2.fromOffset(144, 120))
 		it.Name = d.Id
 		it.LayoutOrder = i
-		local icon = label(it, d.Icon or "", UDim2.fromOffset(40, 40), UDim2.new(0.5, -20, 0, 4))
+		local icon = label(it, d.Icon or "", UDim2.fromOffset(38, 38), UDim2.new(0.5, -19, 0, 3))
 		icon.Name = "Icon"
-		local nm = thin(label(it, d.Name, UDim2.new(1, -10, 0, 20), UDim2.fromOffset(5, 46)), 1.8)
+		local nm = thin(label(it, d.Name, UDim2.new(1, -10, 0, 19), UDim2.fromOffset(5, 42)), 1.8)
 		nm.Name = "ItemName"
-		local cf = ink(label(it, "💖 +" .. tostring(d.Comfort or 0) .. " comfort", UDim2.new(1, -10, 0, 15), UDim2.fromOffset(5, 67)), COMFORT_PINK)
+		local cf = ink(label(it, "💖 +" .. tostring(d.Comfort or 0) .. " comfort", UDim2.new(1, -10, 0, 15), UDim2.fromOffset(5, 62)), COMFORT_PINK)
 		cf.Name = "ComfortText"
-		local b = button(it, "", C.green, UDim2.new(1, -16, 0, 25), UDim2.fromOffset(8, 84), 9)
+		local b = button(it, "", C.green, UDim2.new(1, -16, 0, 32), UDim2.fromOffset(8, 80), 9)
 		;(b.Parent :: Frame).Name = "ActionHolder"
-		items[d.Id] = { Frame = it, Button = b, Def = d }
+		-- the whole card above the button is a tap target too (like the paint swatches)
+		local hit = Instance.new("TextButton")
+		hit.Name = "Hit"
+		hit.BackgroundTransparency = 1
+		hit.Size = UDim2.new(1, 0, 0, 78)
+		hit.Text = ""
+		hit.ZIndex = 6
+		hit.Parent = it
+		items[d.Id] = { Frame = it, Button = b, Hit = hit, Def = d }
 	end
 
 	local pages = { Upgrades = upPage, Paint = paintPage, Decor = decorPage }
@@ -570,7 +631,7 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 			else
 				local cost = nxt.Cost or 0
 				r.Next.Text = "➜ " .. tostring(nxt.Name)
-				r.NextFx.Text = effectText(track, nxt)
+				r.NextFx.Text = gainText(track, cur, nxt)
 				local key = "up:" .. track
 				if isPending(key) then
 					setBtn(r.Buy, "...", C.grey)
@@ -644,7 +705,7 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 			elseif def then
 				gradient(t.Button, Color3.fromRGB(255, 214, 140))
 				t.Icon.Text = def.Icon or "?"
-				t.Clear.Visible = true
+				t.Clear.Visible = selectedSlot == slot
 			else
 				gradient(t.Button, Color3.fromRGB(196, 232, 170))
 				t.Icon.Text = "+"
@@ -653,8 +714,15 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 			local sel = selectedSlot == slot
 			t.Stroke.Color = if sel then Color3.fromRGB(255, 190, 30) else INK
 			t.Stroke.Thickness = if sel then 4.5 else 2.5
+			t.ClearHit.Visible = t.Clear.Visible
 		end
-		if selectedSlot then
+		local pickedId = selectedSlot and data.Decor[selectedSlot]
+		local pickedDef = pickedId and Config.DecorById[pickedId]
+		takeOutHolder.Visible = pickedDef ~= nil
+		decorHint.Size = if pickedDef then UDim2.new(1, -180, 0, 22) else UDim2.new(1, -24, 0, 22)
+		if pickedDef then
+			decorHint.Text = "Spot " .. selectedSlot .. ": " .. (pickedDef.Icon or "") .. " " .. pickedDef.Name .. ". Tap an item to swap it!"
+		elseif selectedSlot then
 			decorHint.Text = "Spot " .. selectedSlot .. " picked: tap an item to put it there!"
 		elseif data.Slots == 0 then
 			decorHint.Text = "Upgrade your Garden to get decor spots!"
@@ -723,6 +791,13 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 		for key, page in pages do
 			page.Visible = data ~= nil and key == currentTab
 		end
+		paintInfo.Visible = paintPage.Visible
+		if cashPill.Visible then
+			local ct = "💰 " .. Util.Money(money)
+			if cashPill.Text ~= ct then
+				cashPill.Text = ct
+			end
+		end
 		if currentTab == "Upgrades" then
 			refreshUpgrades(money)
 		elseif currentTab == "Paint" then
@@ -786,6 +861,8 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 			end)
 		end)
 	end
+
+	local clearSpot: (slot: number) -> ()
 
 	-- true when this purchase may go ahead now (asks for a second tap on big ones)
 	local function confirmed(key: string, cost: number): boolean
@@ -869,6 +946,21 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 		end)
 	end
 
+	-- empties a garden spot (the item stays owned)
+	clearSpot = function(slot: number)
+		if not data or not data.Decor[slot] then
+			return
+		end
+		local key = "decor:" .. tostring(data.Decor[slot])
+		if isPending(key) then
+			return
+		end
+		if selectedSlot == slot then
+			selectedSlot = nil
+		end
+		send(key, "RanchPlaceDecor", slot, "")
+	end
+
 	for slot, t in tiles do
 		t.Button.MouseButton1Click:Connect(function()
 			if not data then
@@ -882,22 +974,20 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 			refresh()
 		end)
 		t.Clear.MouseButton1Click:Connect(function()
-			if not data or not data.Decor[slot] then
-				return
-			end
-			local key = "decor:" .. tostring(data.Decor[slot])
-			if isPending(key) then
-				return
-			end
-			if selectedSlot == slot then
-				selectedSlot = nil
-			end
-			send(key, "RanchPlaceDecor", slot, "")
+			clearSpot(slot)
+		end)
+		t.ClearHit.MouseButton1Click:Connect(function()
+			clearSpot(slot)
 		end)
 	end
+	takeOut.MouseButton1Click:Connect(function()
+		if selectedSlot then
+			clearSpot(selectedSlot)
+		end
+	end)
 
 	for id, it in items do
-		it.Button.MouseButton1Click:Connect(function()
+		local function onItem()
 			if not data then
 				return
 			end
@@ -918,7 +1008,7 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 			local target = selectedSlot
 			if placed and (target == nil or target == placed) then
 				selectedSlot = placed -- show where it is
-				hint("It's in spot " .. placed .. ". Tap ✖ there to take it out.", "info")
+				hint("It's in spot " .. placed .. ". Tap ✖ TAKE OUT to take it out.", "info")
 				refresh()
 				return
 			end
@@ -929,7 +1019,9 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 			end
 			selectedSlot = nil
 			send(key, "RanchPlaceDecor", target, id)
-		end)
+		end
+		it.Button.MouseButton1Click:Connect(onItem)
+		it.Hit.MouseButton1Click:Connect(onItem)
 	end
 
 	----------------------------------------------------------------------
@@ -1014,6 +1106,17 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 	return {
 		Panel = f,
 		Refresh = refresh,
+		-- Hud: short (phone) screens show the cash in the header (the panel covers the HUD's cash box)
+		SetShort = function(on: boolean)
+			if cashPill.Visible == on then
+				return
+			end
+			cashPill.Visible = on
+			title.Size = if on then UDim2.new(1, -370, 0, 40) else UDim2.new(1, -230, 0, 40)
+			if on then
+				cashPill.Text = "💰 " .. Util.Money(cash())
+			end
+		end,
 		IsStale = function(): boolean
 			return stale
 		end,

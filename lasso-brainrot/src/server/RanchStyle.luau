@@ -267,7 +267,10 @@ local function goldStatue(look: Look): Model?
 	if not def or not Builder then
 		return nil
 	end
-	local ok, res = pcall(Builder.Build, def, look.StatueMut, look.StatueStage)
+	-- built WITHOUT the mutation: a mutation only restyles the body (Paint) parts, and every part turns gold below
+	-- anyway, but Diamond also makes the body 20% see-through, which would give a ghostly glass statue. The
+	-- mutation still shows on the plaque (addStatue). Only the creature's own designed transparency stays.
+	local ok, res = pcall(Builder.Build, def, "Normal", look.StatueStage)
 	if not ok then
 		warn("[RanchStyle] statue of " .. tostring(look.StatueId) .. " failed: " .. tostring(res))
 		return nil

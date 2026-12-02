@@ -469,6 +469,31 @@ function UIKit.clock(seconds: number): string
 end
 
 ----------------------------------------------------------------------
+-- Screen helpers
+----------------------------------------------------------------------
+-- height of the Roblox top bar in pixels (the HUD's ScreenGui starts below it)
+function UIKit.guiInsetY(): number
+	local ok, y = pcall(function()
+		local topLeft = game:GetService("GuiService"):GetGuiInset()
+		return topLeft.Y
+	end)
+	if ok and type(y) == "number" and y >= 0 and y < 200 then
+		return y
+	end
+	return 58
+end
+
+-- The rect (screen pixels, top bar included) of Roblox's touch jump button, as the default PlayerModule
+-- places it: 70 px at (W-95, H-90) when the touch area's shorter side is 500 px or less, else 120 px at
+-- (W-170, H-210). The touch area is the screen below the top bar.
+function UIKit.jumpRect(vw: number, vh: number, insetY: number): { x: number, y: number, w: number, h: number }
+	if math.min(vw, vh - insetY) <= 500 then
+		return { x = vw - 95, y = vh - 90, w = 70, h = 70 }
+	end
+	return { x = vw - 170, y = vh - 210, w = 120, h = 120 }
+end
+
+----------------------------------------------------------------------
 -- 2D sounds (built-in Roblox sounds already used by the game; a missing one only logs a warning)
 ----------------------------------------------------------------------
 UIKit.SND_PING = "rbxasset://sounds/electronicpingshort.wav"

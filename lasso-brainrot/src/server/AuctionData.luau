@@ -1884,9 +1884,9 @@ A.Place = {
 	{ "skyrostrum", -12.5, 154.4, -553.5, 215.96, 1, false, "Island" },
 	{ "skyspot", -28, 152, -532, 306.87, 1, false, "Island" },
 	{ "skyspot", 28, 152, -532, 53.13, 1, false, "Island" },
-	{ "skybunch0", -2.3, 153.75, -518.4, 340, 1, { Sway = 5 }, "Island" },
+	{ "skybunch0", -23.301, 152, -539.429, 340, 1, { Sway = 5 }, "Island" },
 	{ "skybunch1", -20.6, 152, -558.2, 320, 1, { Sway = 5 }, "Island" },
-	{ "skybunch1", 2.3, 153.75, -518.4, 20, 1, { Sway = 5 }, "Island" },
+	{ "skybunch1", 23.301, 152, -539.429, 20, 1, { Sway = 5 }, "Island" },
 	{ "skybunch0", 20.6, 152, -558.2, 40, 1, { Sway = 5 }, "Island" },
 	{ "skypier", 0, 152, -535, 26, 1, false, "Island" },
 	{ "skyrail", 0, 152, -535, 0, 1, false, "Island" },
@@ -2025,7 +2025,7 @@ A.Anchors = {
 
 A.Prompts = {
 	{ Anchor = "IslandBasket", Name = "TravelPrompt", ActionText = "Fly back to the village", ObjectText = "🎈 Balloon", Hold = 0.5, Distance = 12, Destination = "Village" },
-	{ Anchor = "ConsignDesk", Name = "ConsignPrompt", ActionText = "Sell a brainrot", ObjectText = "🔨 Consign Desk", Hold = 0, Distance = 10, Destination = false },
+	{ Anchor = "ConsignDesk", Name = "ConsignPrompt", ActionText = "Sell a brainrot", ObjectText = "🔨 Sell Yours", Hold = 0, Distance = 10, Destination = false },
 	{ Anchor = "StationBasket", Name = "TravelPrompt", ActionText = "Fly to Sky Auction", ObjectText = "🎈 Balloon", Hold = 0.5, Distance = 12, Destination = "SkyAuction" },
 }
 
@@ -2214,6 +2214,12 @@ A.Emitters = {
 	{ Kind = "burner", Pos = { 28.275, 161.7, -477.028 }, Group = "Island" },
 	{ Kind = "mist", Pos = { -30.549, 100.8, -492.953 }, Group = "Island" },
 	{ Kind = "burner", Pos = { 21, 10, -5 }, Group = "Station" },
+}
+
+-- floating labels: a BillboardGui (Size studs + SizePx pixels, StudsOffset = Offset) on an invisible holder at Pos;
+-- Lines: TextLabels with a rounded background, Box = { x, y, w, h } in the label's scale
+A.Billboards = {
+	{ Name = "SkyAuctionBillboard", Pos = { 21, 12.8, -5 }, Size = { 11, 3 }, SizePx = { 90, 24 }, Offset = { 0, 0, 6 }, MaxDistance = 300, Group = "Station", Lines = { { Text = "🎈 SKY AUCTION", Color = { 255, 255, 255 }, Bg = { 255, 93, 143 }, Stroke = { 122, 24, 56 }, Box = { 0, 0, 1, 0.64 } }, { Text = "Bid on rare brainrots!", Color = { 200, 50, 90 }, Bg = { 255, 243, 220 }, Stroke = { 255, 243, 220 }, Box = { 0.12, 0.68, 0.76, 0.32 } } } },
 }
 
 -- extra ambient life markers for map.Life: { kind, x, y, z, radius, count }

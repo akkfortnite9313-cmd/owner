@@ -10,7 +10,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildMap, prop, mood, avatar, hud, D2R } from './world.js';
-import { tagHtml } from './scenes.js';
 import { buildParts, material } from './prims.js';
 
 // world.js draws terrain through a double sRGB conversion (it stands in for Roblox's textured terrain): same here
@@ -104,6 +103,61 @@ function signs(ctx, A, which) {
   }
 }
 
+// floating labels (AuctionWorld: a BillboardGui sized in studs + pixels on an invisible holder; unlit, not fogged,
+// depth tested): a sprite; its StudsOffset (camera space, +Z toward the camera) and the pixel part of its size are
+// applied once the camera is placed (placeBillboards)
+function roundRect(x, x0, y0, w, h, r) {
+  x.beginPath(); x.moveTo(x0 + r, y0); x.arcTo(x0 + w, y0, x0 + w, y0 + h, r); x.arcTo(x0 + w, y0 + h, x0, y0 + h, r);
+  x.arcTo(x0, y0 + h, x0, y0, r); x.arcTo(x0, y0, x0 + w, y0, r); x.closePath();
+}
+function labelTexture(b, ws, hs) {
+  const ppu = 64, W = Math.round(ws * ppu), H = Math.round(hs * ppu);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  for (const ln of b.Lines) {
+    const [bx, by, bw, bh] = [ln.Box[0] * W, ln.Box[1] * H, ln.Box[2] * W, ln.Box[3] * H];
+    roundRect(x, bx, by, bw, bh, Math.min(bw, bh) * 0.25); x.fillStyle = toHex(ln.Bg); x.fill();
+    // TextScaled inside the UIPadding (4% sides, 10% top / bottom)
+    const iw = bw * 0.92, ih = bh * 0.8;
+    let size = Math.round(ih * 0.92);
+    x.font = `700 ${size}px Fredoka, Arial Rounded MT Bold, Arial`;
+    const fit = x.measureText(ln.Text).width;
+    if (fit > iw) size = Math.floor(size * iw / fit);
+    x.font = `700 ${size}px Fredoka, Arial Rounded MT Bold, Arial`;
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    x.lineWidth = Math.max(2, size / 9); x.strokeStyle = toHex(ln.Stroke); x.strokeText(ln.Text, bx + bw / 2, by + bh / 2 + 2);
+    x.fillStyle = toHex(ln.Color); x.fillText(ln.Text, bx + bw / 2, by + bh / 2 + 2);
+  }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function billboards(ctx, A, which) {
+  ctx.billboards = ctx.billboards || [];
+  for (const b of A.billboards || []) {
+    if ((b.Group === 'Station') !== (which === 'Station')) continue;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ fog: false, toneMapped: false, transparent: true }));
+    sp.position.set(...b.Pos);
+    sp.userData.billboard = b;
+    ctx.scene.add(sp); ctx.billboards.push(sp);
+  }
+}
+function placeBillboards(ctx) {
+  ctx.camera.updateMatrixWorld(true);
+  const e = ctx.camera.matrixWorld.elements;
+  const right = new THREE.Vector3(e[0], e[1], e[2]), up = new THREE.Vector3(e[4], e[5], e[6]), back = new THREE.Vector3(e[8], e[9], e[10]);
+  const cam = new THREE.Vector3().setFromMatrixPosition(ctx.camera.matrixWorld);
+  for (const sp of ctx.billboards || []) {
+    const b = sp.userData.billboard, px = b.SizePx || [0, 0];
+    sp.position.set(...b.Pos).addScaledVector(right, b.Offset[0]).addScaledVector(up, b.Offset[1]).addScaledVector(back, b.Offset[2]);
+    // the pixel part stays the same on screen: convert it to studs at the label's depth (the text re-fits, like TextScaled)
+    const depth = Math.max(0.5, -sp.position.clone().sub(cam).dot(back));
+    const pxPerStud = ctx.H / (2 * depth * Math.tan(ctx.camera.fov * D2R / 2));
+    const ws = b.Size[0] + px[0] / pxPerStud, hs = b.Size[1] + px[1] / pxPerStud;
+    sp.scale.set(ws, hs, 1);
+    sp.material.map = labelTexture(b, ws, hs); sp.material.needsUpdate = true;
+  }
+}
+
 function props(ctx, A, groups) {
   const T = { templates: A.templates };
   const out = [];
@@ -164,6 +218,7 @@ function buildIsland(ctx, A, params) {
   props(ctx, A, ['Island', 'Sky']);
   anchors(ctx, A, 'Island');
   signs(ctx, A, 'Island');
+  billboards(ctx, A, 'Island');
   beams(ctx, A);
   lights(ctx, A, 'Island');
   if (params.get('debug') === '1') debug(ctx, A);
@@ -187,10 +242,12 @@ function cast(ctx, A, params) {
   if (ctx.models[key]) {
     const meta = ctx.models[key].meta;
     const lot = ctx.buildCreature(ctx.models, key, meta.scale);
-    lot.position.set(stage.x, stage.y + lot.userData.height / 2 + 0.1, stage.z);
+    // mirror of Auction.luau: lots taller than 8 studs are shown at 8 (ScaleTo), and the lot has no name tag
+    let h = lot.userData.height;
+    if (h > 8) { lot.scale.multiplyScalar(8 / h); h = 8; }
+    lot.position.set(stage.x, stage.y + h / 2 + 0.1, stage.z);
     facing(lot, stage, seatC); lot.rotation.y += 0.35;
     ctx.scene.add(lot);
-    ctx.tags.push({ obj: lot, lift: lot.userData.height / 2 + 0.6, html: tagHtml(meta, 16, params.get('mut') || null) });
   }
   const spot = topOf(anchor('AuctioneerSpot'));
   if (ctx.models.Bonkfather) {
@@ -325,6 +382,7 @@ async function stationScene(ctx, A, params) {
   props(ctx, A, ['Station']);
   anchors(ctx, A, 'Station');
   signs(ctx, A, 'Station');
+  billboards(ctx, A, 'Station');
   lights(ctx, A, 'Station');
   if (params.get('island') !== '0') {        // the island far behind the village
     terrain(ctx, A);
@@ -365,4 +423,5 @@ export async function buildScene(mode, ctx, params) {
   }
   if (params.get('fov')) ctx.camera.fov = Number(params.get('fov'));
   ctx.camera.updateProjectionMatrix();
+  placeBillboards(ctx);
 }
