@@ -50,14 +50,28 @@ PaintOwned = {},   -- [paintId] = true   ("Classic" always counts as owned)
 DecorOwned = {},   -- [decorId] = true
 Decor = {},        -- [tostring(slot)] = decorId, slots "1".."10"
 AuctionWins = 0, AuctionSales = 0,
+Unknown = {},      -- what a newer update added (kept, never played; see below)
 ```
-`reconcile`: RanchUp keeps only the 4 track keys, each an integer clamped to 1..#Levels (missing -> 1);
+`reconcile`: RanchUp keeps only the 4 track keys, each an integer clamped to 1..#Levels (missing -> 1; higher levels and unknown tracks are kept in
+`Unknown.RanchUp`);
 PaintOwned / DecorOwned keep only known ids (`Config.PaintById` / `Config.DecorById`); Paint must be a known id that is
 owned (or "Classic") else "Classic"; Decor keeps keys "1".."10" whose value is an owned known decor id, an item in
 at most one slot (first slot by number wins). Ranch entries may carry a transient `Listed = true` (auction, never
-stored: reconcile already rebuilds entries with only Id/Mut/Stage/ReadyAt). Reconcile also drops ranch entries whose
-`Id` is not in `Config.CreatureById` (no compensation; rename creatures with an old->new id map first). Upgrades,
-paint and decor survive rebirth (Rebirth does not touch these fields).
+stored: reconcile already rebuilds entries with only Id/Mut/Stage/ReadyAt). Upgrades, paint and decor survive rebirth
+(Rebirth does not touch these fields).
+
+**Version skew.** Whatever a newer update added that this build does not know is kept, not dropped (after a publish,
+Roblox keeps old servers running and players still reach them). Reconcile moves it to `Unknown`:
+- ranch entries whose `Id` is not in `Config.CreatureById` go to `Unknown.Ranch` as `{Id, Mut, Stage, ReadyAt, Reb}`;
+  they take no slot, get no model, earn nothing and get no Index entry;
+- unknown PaintOwned / DecorOwned ids go to `Unknown.PaintOwned` / `Unknown.DecorOwned`;
+- RanchUp levels above a track's top, and tracks this build lacks, go to `Unknown.RanchUp`.
+Each load puts back what the build knows: a kept creature returns to the ranch when there is a free slot (else it
+waits), ids return to the owned sets, a track takes the higher stored level. `Reb` = the rebirth count when the
+creature was kept; a later rebirth drops it. Lists hold at most 40 entries, ids at most 60 characters. The paint in
+use and the decor placement of an unknown item still fall back (Classic, empty spot). A renamed creature still needs
+an old->new id map, or it waits in `Unknown` for ever. Future updates should add new ids or fields, not new values of
+an existing field (a future `Stage = 3` would still be clamped by this build).
 
 ## 2. Ranch upgrades (S2: RanchUpgrades.luau + Ranch.luau + Main)
 - `RanchUpgrades.Init(ctx)`; `ctx.RanchUp = RanchUpgrades`.
@@ -155,7 +169,8 @@ paint and decor survive rebirth (Rebirth does not touch these fields).
 - **Balloon station** in the village: a hot-air balloon tethered on a little dock near the square / spawn (pick a free
   spot from `tools/preview/world.json` placements; not on a path, not blocking the square, the spawn pad or a plot
   gate), with a sign "🎈 Sky Auction" and a floating label (`AuctionData.Billboards`, built as the invisible part
-  `SkyAuctionBillboard` with a BillboardGui `Label`, TextLabels `Line1`/`Line2`, MaxDistance 300, at the balloon's waist).
+  `SkyAuctionBillboard` with a BillboardGui `Label`, TextLabels `Line1`/`Line2`, MaxDistance 300, at y 12.3 by the balloon, pushed 9 studs toward the camera with
+  `StudsOffset` Z so the balloon's upper lobe does not clip it at the default 15° camera pitch).
 - `AuctionWorld.Build(map) -> info`: builds everything under `map.SkyAuction` (Model) plus the station under
   `map.SkyAuction` too (or `map.BalloonStation`); returns `{ Folder, Spawn = CFrame (arrival on the island, facing the
   hall), StationSpawn = CFrame (arrival in the village next to the station), HallZone = BasePart, LotStage = BasePart,
@@ -188,11 +203,12 @@ paint and decor survive rebirth (Rebirth does not touch these fields).
   `HallZone` (+6 studs margin), not the seller, not barred from this lot, amount >= MinNext, amount <= cash, a free ranch
   slot (`Ranch.FreeSlots > 0`), `BidCooldown`. Accepted -> top bidder, broadcast; the previous top player gets
   `ctx.Notify(..., "error")` "Outbid! ...". Cash is only taken at the end. Every lot keeps `History` (all standing bids).
-  Player lots have `MaxBid = max(opening, Config.AuctionMinNext(ceil(max(NpcMax) x max(HouseValue, PlayerValue) x
-  Income)))`: one raise above the most any NPC could bid. A higher bid is lowered to MaxBid (toast); when MinNext > MaxBid
-  bids are refused ("This lot is at its top price!"). House lots have no cap.
+  Player lots have `MaxBid = max(opening, Config.AuctionMinNext(ceil(max(NpcMax) x max(PlayerValue) x Income)))`: one
+  raise above the most an NPC can bid on a player lot (player lots are valued in PlayerValue), about 218 s of base
+  income. A higher bid is lowered to MaxBid (toast); when MinNext > MaxBid bids are refused ("This lot is at its top
+  price!"). House lots have no cap.
 - Lot end: before settling, the top player is re-checked (still here, cash >= bid, free slot, a plot). If that fails,
-  their bids are removed, they are barred from this lot (by UserId), the latest standing bid (an NPC's or a present
+  their bids are removed, they are barred from this lot (by UserId, see below), the latest standing bid (an NPC's or a present
   player's) becomes the top again (or the opening, HasBids = false), and the lot runs SnipeSeconds more.
 - Settle: player on top -> take cash, `Ranch.Deposit(player, id, mut, stage)`, `data.AuctionWins += 1`, save soon. Player lot ->
   the seller (if still here and the entry is still theirs) gets `floor(price * (1 - HouseFee))`, the entry is removed
@@ -204,6 +220,10 @@ paint and decor survive rebirth (Rebirth does not touch these fields).
   lot (unlist, entry stays) and remove all their bids. If they were on top, the previous standing bid is the top again
   (that player is told "You're the top bidder on X again!") or the lot goes back to its opening, and the lot runs at
   least SnipeSeconds more. Clients must not assume the bid only rises (it can drop with Event = nil).
+- Bars: whenever the top bidder's bids are taken off (could not pay at the end, left, or rebirthed), that UserId is
+  barred from this lot. A rejoin is a new Player with the same UserId and cannot bid on it again, so each account can
+  stretch a lot by SnipeSeconds this way only once. Refusal toast: "Your top bid on this lot was cancelled, so you
+  can't bid on it again." A bidder who leaves while not on top is not barred.
 - Stage visuals (server): the lot model (`Builder.Build(def, mut, stage)`, no name tag: the Board and the lot card show
   it) on `LotStage`, shown at most 8 studs tall (`Model:ScaleTo(8 / height)` in a pcall), its WeldConstraints destroyed
   and every part anchored (so Ambience's spin moves N parts, not N assemblies), with attribute `Spin = 25`, destroyed
@@ -213,7 +233,8 @@ paint and decor survive rebirth (Rebirth does not touch these fields).
 - State (`AuctionState` S->all, and `GetAuction` RemoteFunction `() -> state`): `{ Phase = "lot"|"break"|"idle", LotId,
   CreatureId, Mut, Stage, Rarity, Income (base income, per second), Value? (not sent), Seller = "House"|DisplayName,
   SellerUserId (0 = house), Bid, HasBids, MinNext, MaxBid? (player lots only, >= Bid), TopName, TopUserId (0 = NPC/none),
-  TopSeat (NPC seat 1..6 or 0),
+  TopSeat (NPC seat 1..6 or 0), Barred? (sorted list of the UserIds this lot refuses; lot phase only, left out while
+  nobody is barred),
   EndsAt / BreakEndsAt (workspace:GetServerTimeNow() based), Queue = { {CreatureId, Mut, Stage, Seller}, ... },
   Event = nil | { Kind = "new"|"bid"|"sold"|"unsold"|"cancel", Name?, Price?, WinnerUserId?, CreatureId? } }`.
   Fire on every change (new lot, bid, settle, queue change), never on a timer.
@@ -260,7 +281,9 @@ RemoteEvents: `RanchUpgrade` (C->S track), `RanchPaint` (C->S paintId), `RanchBu
 
 ## 8. After the v4 review (what changed from the plan above)
 An independent review (integration, Roblox engine, economy and exploits, visuals and UX) found 30 issues, none critical.
-The sections above are already updated; the rest of the changes are listed here.
+A second independent review of those repairs found 10 more (2 major: unknown save data was deleted on an older server,
+and tapping a picked decor spot emptied it). The sections above are already updated; the rest of the changes are
+listed here.
 - **Economy retune (Config):**
   - Top tiers are a long-term goal: L4/L5 costs Fence 15M/20B, Barn 30M/50B, Podiums 20M/30B, Garden 10M/10B. Decor
     Trophy 25M, Rainbow Arch 150M, Statue 2B, Crystal Tree 20B, UFO 150B. Paints Royal Gold 50M, Neon Night 1B,
@@ -269,21 +292,32 @@ The sections above are already updated; the rest of the changes are listed here.
   - Comfort: +0.67% per point (`ComfortBonusPerPoint = 0.0066667`); the 10 best items reach the +50% cap.
   - House lots are worth 600-1500 s of base income; Secret RarityWeight is 1.
   - Royal Gold is a smooth gold with a glowing trim, no Metal (Metal read as brown).
-- **Auction fairness:** bid history, bars for non-payers, and MaxBid on player lots (sections 5 and above). Defaulting
-  can no longer wreck someone's sale, and overbidding your own junk lot can no longer move cash between accounts.
-- **Island:** a floating "🎈 SKY AUCTION / Bid on rare brainrots!" label on the village balloon. The hall's party
+- **Auction fairness:** bid history, bars, and MaxBid on player lots (section 5). Defaulting can no longer wreck
+  someone's sale. An alt's overbid is lowered to MaxBid, one raise above what NPCs could pay for that brainrot, so an
+  alt-to-main round trip moves about as much as a normal NPC sale (~50-150 s of the brainrot's income), not ~1,500 s.
+  A top bidder who leaves or rebirths can stretch a lot only once (barred on it by UserId).
+- **Version skew (data):** creatures, paints, decor, levels and tracks from a newer update are kept in `data.Unknown`
+  on a server running this build and come back on a newer one (section 1); nothing a player owns is deleted.
+- **Island:** a floating "🎈 SKY AUCTION / Bid on rare brainrots!" label on the village balloon (y 12.3, StudsOffset
+  Z 9, so the balloon's upper lobe does not clip "SKY AUCTION" at the default 15° camera pitch). The hall's party
   balloons stand past the ends of the seat tiers, so no seat or aisle camera sees them in front of the stage.
 - **Client:**
   - On touch screens where the full Sky Auction panel would reach the jump button (`UIKit.jumpRect`), the panel uses a
     compact layout: no UP NEXT row, SELL in the header. The LASSO button is lifted clear of the jump button on tablets.
+  - Where even the compact panel would reach the jump button (under ~350 px tall, e.g. 568x320), the panel opens folded
+    each time it appears and folds if the screen turns that small while it is open; a tap unfolds it. A fold made this
+    way is undone on a bigger screen; a fold the player made is kept.
+  - Without TravelUI (it failed to build) Hud sets no `FlyTo` / `OpenTravel` hooks, and FLY THERE shows a hint toast.
   - A pinned auction panel away from the island offers "🎈 FLY THERE" (`TravelUI.Go("SkyAuction")`).
   - TRAVEL shows a pulsing LIVE badge during Legendary+, Mega or first-visit lots while the player is off the island.
   - Decor ✖ shows only on the picked spot, with a "✖ TAKE OUT" button; decor cards are fully tappable; text >= 9 px at
-    800x360.
+    800x360. The ✖ (24 units) and its 27-unit hit area sit on the spot's outer corner, clear of the tile centre, so
+    tapping a picked spot again un-picks it.
   - Cash pills in the RANCH and SELL headers below 560 px height.
   - Upgrade cards show the gain ("+5% more income").
   - The SELL estimate shows what the seller receives after the fee.
-  - "Top bidder left - bid to take it!" when HasBids is true and TopName is "".
+  - A "Top bidder left!" guard line if a state ever has HasBids true and TopName "" (the current server never sends
+    one: `Auction.undoBids` restores the latest standing bid or reopens the lot).
   - BID and +25% respect MaxBid ("Top price reached!").
   - NPC bidders shout from one reused speech bubble.
   - Rainbow paint also cycles the gate sign frame and crossbeam, found by size like RanchStyle does.
