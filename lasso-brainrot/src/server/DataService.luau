@@ -83,6 +83,11 @@ function DataService.Default()
 		Decor = {}, -- [tostring(slot)] = decorId, slots "1".."10" (string keys: DataStores reject mixed tables)
 		AuctionWins = 0,
 		AuctionSales = 0,
+		-- What a newer update added that this build doesn't know (players can still land on a server running an
+		-- older build after an update). Kept out of play and saved as it is, so nothing is lost; a server that
+		-- knows it puts it back. Ranch = creature entries ({Id, Mut, Stage, ReadyAt, Reb}), PaintOwned and
+		-- DecorOwned = [id] = true, RanchUp = [track] = level (a track this build lacks, or a level above its top).
+		Unknown = {},
 	}
 end
 
@@ -118,28 +123,70 @@ local function clampInt(n: any, lo: number, hi: number, fallback: number): numbe
 	return math.clamp(math.floor(n), lo, hi)
 end
 
--- copies only [knownId] = true pairs (unknown ids, non-string keys and non-true values are dropped)
-local function knownSet(t: any, known: { [string]: any }): { [string]: boolean }
-	local out = {}
-	if type(t) == "table" then
-		for k, v in t do
-			if v == true and type(k) == "string" and known[k] ~= nil then
-				out[k] = true
+-- data.Unknown: at most this many entries per list, ids at most this long (junk in a corrupt save can't grow it)
+local UNKNOWN_MAX = 40
+local ID_MAX_LEN = 60
+
+-- an id a newer update could have added (a short non-empty string)
+local function idLike(id: any): boolean
+	return type(id) == "string" and #id > 0 and #id <= ID_MAX_LEN
+end
+
+-- [id] = true pairs of all the given sets: ids this build knows are returned first, the others second (capped).
+-- Non-string keys, overlong ids and non-true values are dropped.
+local function splitSet(sets: { any }, known: { [string]: any }): ({ [string]: boolean }, { [string]: boolean })
+	local out, kept, n = {}, {}, 0
+	for _, t in sets do
+		if type(t) == "table" then
+			for k, v in t do
+				if v == true and idLike(k) then
+					if known[k] ~= nil then
+						out[k] = true
+					elseif not kept[k] and n < UNKNOWN_MAX then
+						kept[k] = true
+						n += 1
+					end
+				end
 			end
 		end
 	end
-	return out
+	return out, kept
 end
 
 -- Ranch upgrades, paint and decor: only known ids, owned items, sane levels (docs/SPEC_v4.md section 1).
-local function reconcileRanchLook(data: any)
-	local up = {}
+-- What a newer update added (a paint or decor id, a track or a level this build lacks) is moved to `unknown`
+-- (the new data.Unknown) instead of being dropped, and what this build knows comes back from `oldUnknown`.
+local function reconcileRanchLook(data: any, oldUnknown: any, unknown: any)
+	local raw = data.RanchUp
+	local rawKept = if type(oldUnknown.RanchUp) == "table" then oldUnknown.RanchUp else {}
+	local levels = {} -- [track] = the highest whole level stored for it (data.RanchUp or data.Unknown.RanchUp)
+	for _, t in { raw, rawKept } do
+		for track, lv in t do
+			if idLike(track) and finite(lv) then
+				levels[track] = math.max(levels[track] or 1, math.floor(lv))
+			end
+		end
+	end
+	local up, upKept, n = {}, {}, 0
 	for _, track in Config.RanchTrackOrder do
-		up[track] = clampInt(data.RanchUp[track], 1, #Config.RanchTracks[track].Levels, 1)
+		local top = #Config.RanchTracks[track].Levels
+		up[track] = clampInt(levels[track], 1, top, 1)
+		if (levels[track] or 1) > top then
+			upKept[track] = math.min(levels[track], 1000)
+			n += 1
+		end
+	end
+	for track, lv in levels do
+		if not Config.RanchTracks[track] and lv >= 2 and n < UNKNOWN_MAX then
+			upKept[track] = math.min(lv, 1000)
+			n += 1
+		end
 	end
 	data.RanchUp = up
+	unknown.RanchUp = upKept
 
-	local paints = knownSet(data.PaintOwned, Config.PaintById)
+	local paints
+	paints, unknown.PaintOwned = splitSet({ data.PaintOwned, oldUnknown.PaintOwned }, Config.PaintById)
 	paints.Classic = nil -- always owned, never stored
 	data.PaintOwned = paints
 	local paint = data.Paint
@@ -147,7 +194,8 @@ local function reconcileRanchLook(data: any)
 		data.Paint = "Classic"
 	end
 
-	local owned = knownSet(data.DecorOwned, Config.DecorById)
+	local owned
+	owned, unknown.DecorOwned = splitSet({ data.DecorOwned, oldUnknown.DecorOwned }, Config.DecorById)
 	data.DecorOwned = owned
 	local old = data.Decor
 	local decor, placed = {}, {}
@@ -208,36 +256,73 @@ local function reconcile(data: any)
 	DataService.TrimReceipts(receipts)
 	data.Receipts = receipts
 
-	-- ranch entries: add Stage / ReadyAt to old saves, drop broken entries. An entry whose creature no longer
-	-- exists in Config (renamed/removed, or a corrupt save) is dropped too: it could never get a model or a Sell
-	-- prompt, so it would block a ranch slot forever.
+	-- ranch entries: add Stage / ReadyAt to old saves, drop broken entries. An entry whose creature this build
+	-- doesn't know (added by a newer update, or renamed) could never get a model or a Sell prompt, so it would
+	-- block a ranch slot forever: it goes to data.Unknown.Ranch instead (no slot, never shown, saved) and comes
+	-- back on the first load by a build that knows it and has a free slot for it. Reb = the rebirth count it was
+	-- kept at: a rebirth since then wiped it with the rest of the ranch.
 	local now = os.time()
-	local ranch = {}
+	local oldUnknown = data.Unknown
+	local unknown = {}
+	local ranch, kept = {}, {}
+	local function keep(e: any, reb: number)
+		if #kept < UNKNOWN_MAX then
+			table.insert(kept, {
+				Id = e.Id,
+				Mut = if idLike(e.Mut) then e.Mut else "Normal",
+				Stage = if e.Stage == 2 then 2 else 1,
+				ReadyAt = if finite(e.ReadyAt) then math.floor(e.ReadyAt) else now,
+				Reb = reb,
+			})
+		end
+	end
+	local function add(e: any, wasKept: boolean)
+		if type(e) ~= "table" or not idLike(e.Id) then
+			return
+		end
+		local reb = data.Rebirths
+		if wasKept and finite(e.Reb) then
+			if e.Reb < data.Rebirths then
+				return -- rebirthed since it was kept
+			end
+			reb = math.floor(e.Reb)
+		end
+		if not Config.CreatureById[e.Id] or (wasKept and #ranch >= data.Slots) then
+			keep(e, reb) -- unknown here, or known again but the ranch is full (it waits for a free slot)
+			return
+		end
+		if type(e.Mut) ~= "string" then
+			e.Mut = "Normal"
+		end
+		if e.Stage ~= 1 and e.Stage ~= 2 then
+			e.Stage = 1
+		end
+		local grow = DataService.GrowTime(e.Id)
+		if not finite(e.ReadyAt) then
+			e.ReadyAt = now + grow
+		else
+			-- never longer than a full grow from now (grow times were lowered, or a bad clock)
+			e.ReadyAt = math.min(math.floor(e.ReadyAt), now + grow)
+		end
+		data.Index[e.Id] = true
+		if e.Stage == 2 then
+			data.MegaIndex[e.Id] = true
+		end
+		table.insert(ranch, { Id = e.Id, Mut = e.Mut, Stage = e.Stage, ReadyAt = e.ReadyAt })
+	end
 	for _, e in ipairs(data.Ranch) do
-		if type(e) == "table" and type(e.Id) == "string" and Config.CreatureById[e.Id] then
-			if type(e.Mut) ~= "string" then
-				e.Mut = "Normal"
-			end
-			if e.Stage ~= 1 and e.Stage ~= 2 then
-				e.Stage = 1
-			end
-			local grow = DataService.GrowTime(e.Id)
-			if not finite(e.ReadyAt) then
-				e.ReadyAt = now + grow
-			else
-				-- never longer than a full grow from now (grow times were lowered, or a bad clock)
-				e.ReadyAt = math.min(math.floor(e.ReadyAt), now + grow)
-			end
-			data.Index[e.Id] = true
-			if e.Stage == 2 then
-				data.MegaIndex[e.Id] = true
-			end
-			table.insert(ranch, { Id = e.Id, Mut = e.Mut, Stage = e.Stage, ReadyAt = e.ReadyAt })
+		add(e, false)
+	end
+	if type(oldUnknown.Ranch) == "table" then
+		for _, e in ipairs(oldUnknown.Ranch) do
+			add(e, true)
 		end
 	end
 	data.Ranch = ranch
+	unknown.Ranch = kept
 
-	reconcileRanchLook(data)
+	reconcileRanchLook(data, oldUnknown, unknown)
+	data.Unknown = unknown
 end
 
 -- What a write stores. A ranch entry up for auction carries a transient Listed flag (docs/SPEC_v4.md): the

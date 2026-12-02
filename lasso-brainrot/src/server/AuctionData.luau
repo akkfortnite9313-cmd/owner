@@ -2219,7 +2219,7 @@ A.Emitters = {
 -- floating labels: a BillboardGui (Size studs + SizePx pixels, StudsOffset = Offset) on an invisible holder at Pos;
 -- Lines: TextLabels with a rounded background, Box = { x, y, w, h } in the label's scale
 A.Billboards = {
-	{ Name = "SkyAuctionBillboard", Pos = { 21, 12.8, -5 }, Size = { 11, 3 }, SizePx = { 90, 24 }, Offset = { 0, 0, 6 }, MaxDistance = 300, Group = "Station", Lines = { { Text = "🎈 SKY AUCTION", Color = { 255, 255, 255 }, Bg = { 255, 93, 143 }, Stroke = { 122, 24, 56 }, Box = { 0, 0, 1, 0.64 } }, { Text = "Bid on rare brainrots!", Color = { 200, 50, 90 }, Bg = { 255, 243, 220 }, Stroke = { 255, 243, 220 }, Box = { 0.12, 0.68, 0.76, 0.32 } } } },
+	{ Name = "SkyAuctionBillboard", Pos = { 21, 12.3, -5 }, Size = { 11, 3 }, SizePx = { 90, 24 }, Offset = { 0, 0, 9 }, MaxDistance = 300, Group = "Station", Lines = { { Text = "🎈 SKY AUCTION", Color = { 255, 255, 255 }, Bg = { 255, 93, 143 }, Stroke = { 122, 24, 56 }, Box = { 0, 0, 1, 0.64 } }, { Text = "Bid on rare brainrots!", Color = { 200, 50, 90 }, Bg = { 255, 243, 220 }, Stroke = { 255, 243, 220 }, Box = { 0.12, 0.68, 0.76, 0.32 } } } },
 }
 
 -- extra ambient life markers for map.Life: { kind, x, y, z, radius, count }

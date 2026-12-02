@@ -480,6 +480,8 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	local resultBig, resultSmall = "", ""
 	local pinned = false
 	local collapsed = false
+	local tight = false -- touch screen too short even for the compact panel: it opens folded (Relayout)
+	local autoFolded = false -- folded by that rule, not by the player: unfolds again on a bigger screen
 	local suppressed = false
 	local inHall = false
 	local shown = false
@@ -892,8 +894,9 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 				setText(topLine, "👑 " .. s.TopName)
 				topLine.TextColor3 = C.textDark
 			elseif s.HasBids then
-				-- the top bidder left (or rebirthed): the price stays, nobody holds it
-				setText(topLine, "Top bidder left - bid to take it!")
+				-- guard only: when the top bidder leaves or rebirths, the server (Auction.undoBids) gives the top back
+				-- to the latest bid still standing or reopens the lot (HasBids false), so it never sends a bid with no name
+				setText(topLine, "Top bidder left!")
 				topLine.TextColor3 = C.textDark
 			else
 				setText(topLine, "No bids yet - be the first!")
@@ -976,6 +979,11 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 			return
 		end
 		shown = want
+		if want and tight and not collapsed then
+			collapsed = true -- opens folded where even the compact panel would sit on the jump button
+			autoFolded = true
+			applyLayout()
+		end
 		side.Visible = want
 		syncAction()
 		if want then
@@ -1164,6 +1172,7 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	end)
 	foldBtn.MouseButton1Click:Connect(function()
 		collapsed = not collapsed
+		autoFolded = false
 		applyLayout()
 		lastClockSec = -1
 		render()
@@ -1378,17 +1387,18 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 	end
 	player:GetAttributeChangedSignal("Cash"):Connect(updateSellCash)
 
-	-- touch screens where the full panel would reach Roblox's jump button get the compact layout
-	local function wantCompact(vw: number, vh: number, scale: number, insetY: number): boolean
-		if not UserInputService.TouchEnabled then
-			return false
-		end
+	-- true when the expanded panel (panelH units tall) would reach Roblox's touch jump button
+	local function reachesJump(vw: number, vh: number, scale: number, insetY: number, panelH: number): boolean
 		local j = UIKit.jumpRect(vw, vh, insetY)
 		local left = vw - (PANEL_RIGHT + PANEL_W) * scale
 		local right = vw - PANEL_RIGHT * scale
 		local top = insetY + PANEL_TOP * scale
-		local bottom = insetY + (PANEL_TOP + FULL_H) * scale
+		local bottom = insetY + (PANEL_TOP + panelH) * scale
 		return left < j.x + j.w and right > j.x and top < j.y + j.h and bottom > j.y - 4
+	end
+	-- touch screens where the full panel would reach Roblox's jump button get the compact layout
+	local function wantCompact(vw: number, vh: number, scale: number, insetY: number): boolean
+		return UserInputService.TouchEnabled and reachesJump(vw, vh, scale, insetY, FULL_H)
 	end
 
 	-- everything the bid buttons' reasons depend on
@@ -1437,6 +1447,20 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 				applyLayout()
 				lastClockSec = -1
 				render()
+			end
+			-- 4-inch phones (under ~350 px tall): even the compact panel reaches the jump button, so it opens folded
+			local nowTight = want and reachesJump(vw, vh, scale, insetY, COMPACT_H)
+			if nowTight ~= tight then
+				tight = nowTight
+				-- fold an open panel now; unfold one this rule folded once the screen is big enough again
+				local flip = if tight then shown and not collapsed else autoFolded and collapsed
+				if flip then
+					collapsed = tight
+					autoFolded = tight
+					applyLayout()
+					lastClockSec = -1
+					render()
+				end
 			end
 			local short = vh < 560
 			if sellCash.Visible ~= short then

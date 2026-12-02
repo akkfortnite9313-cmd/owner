@@ -1458,13 +1458,16 @@ sign(STX + _sgx, 4.75, STZ + _sgz, ST_YAW + 180, (5.2, 1.6, 0.35), "#ff5d8f", "ð
 sign(STX + _sgx, 3.45, STZ + _sgz, ST_YAW + 180, (4.6, 0.9, 0.3), "#fff3dc", "Bid on rare brainrots!", "Bid on rare brainrots!",
      text="#c8325a", group="Station", material="SmoothPlastic", ppu=40)
 # a big floating "SKY AUCTION" label on the balloon: the post sign (5.2 x 1.6) is tiny next to the zone arches
-# (24 x 5) and reads only from close by. The label hangs across the balloon's waist (the lower lobe), pushed 6 studs
-# toward the camera (StudsOffset Z) so it always floats in front of the envelope (radius <= 5.1 at that height, sway
-# ~0.4); that low it stays in the default camera's picture (15 deg down) from the spawn pad and the square once you
-# face the station (a label over the crown at y 28+ is above the picture from there). Its size is studs + pixels, so
-# it still reads from the far ranch lanes. Close by, the post sign takes over.
+# (24 x 5) and reads only from close by. The label hangs across the balloon's waist (the lower lobe), pushed 9 studs
+# toward the camera (StudsOffset Z, camera space) so it floats in front of the whole envelope: a pitched camera also
+# lifts the label (Z sin pitch) and tilts its top back, and the pixel part makes it taller far away, so with 6 studs
+# the top of "SKY AUCTION" went inside the upper lobe (radius 6.6) at the default 15 deg pitch; 9 studs keeps both
+# lines clear up to 20 deg (W3 harness ray test). That low it stays in the default camera's picture (15 deg down)
+# from the spawn pad and the square once you face the station (a label over the crown at y 28+ is above the picture
+# from there; y 12.3 keeps its top edge under 34 deg from the spawn pad). Its size is studs + pixels, so it still
+# reads from the far ranch lanes. Close by, the post sign takes over.
 BB_SIZE, BB_SIZE_PX = (11.0, 3.0), (90, 24)
-BB_POS, BB_OFFSET = (STX, 0.8 + 12.0, STZ), (0.0, 0.0, 6.0)
+BB_POS, BB_OFFSET = (STX, 0.8 + 11.5, STZ), (0.0, 0.0, 9.0)
 billboard("SkyAuctionBillboard", BB_POS, BB_SIZE, BB_OFFSET, [
     ("ðŸŽˆ SKY AUCTION", "#ffffff", "#ff5d8f", "#7a1838", (0.0, 0.0, 1.0, 0.64)),
     ("Bid on rare brainrots!", "#c8325a", "#fff3dc", "#fff3dc", (0.12, 0.68, 0.76, 0.32)),

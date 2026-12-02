@@ -1406,9 +1406,10 @@ function Hud.Build()
 		end
 	end
 	local travel = buildOptional("TravelUI")
-	-- the auction panel's FLY THERE (watching from the village) takes the balloon with TRAVEL's own checks
-	hooks.FlyTo = function(destination: string)
-		if travel and travel.Go then
+	-- the auction panel's FLY THERE (watching from the village) takes the balloon with TRAVEL's own checks.
+	-- Set only when TRAVEL built: without it FLY THERE falls back to a hint instead of doing nothing
+	if travel and travel.Go then
+		hooks.FlyTo = function(destination: string)
 			travel.Go(destination)
 		end
 	end
@@ -1513,9 +1514,11 @@ function Hud.Build()
 			only(f)
 		end
 	end
-	hooks.OpenTravel = function()
-		if travelPanel and not travelPanel.Visible then
-			only(travelPanel)
+	if travelPanel then -- no TRAVEL menu: no hook, so the auction panel falls back to a hint
+		hooks.OpenTravel = function()
+			if travelPanel and not travelPanel.Visible then
+				only(travelPanel)
+			end
 		end
 	end
 	shopBtn.MouseButton1Click:Connect(function()

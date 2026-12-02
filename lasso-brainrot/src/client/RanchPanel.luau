@@ -478,12 +478,14 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 		local num_ = thin(label(t, tostring(slot), UDim2.fromOffset(18, 16), UDim2.fromOffset(2, 1), WHITE), 1.4)
 		num_.Name = "Num"
 		num_.ZIndex = 3
-		-- ✖ (take the item out): shown on the picked spot only, so a tap meant to pick a spot never empties it
+		-- ✖ (take the item out): shown on the picked spot only, so a tap meant to pick a spot never empties it.
+		-- It sits on the tile's outer corner (tile x 36..60, y -9..15 of 52x52), away from the centre, so a tap
+		-- meant to un-pick the spot never empties it either; it stays inside the 8-unit gap to the next tile
 		local clear = Instance.new("TextButton")
 		clear.Name = "Clear"
 		clear.AnchorPoint = Vector2.new(0.5, 0.5)
-		clear.Position = UDim2.new(1, -13, 0, 13)
-		clear.Size = UDim2.fromOffset(30, 30)
+		clear.Position = UDim2.new(1, -4, 0, 3)
+		clear.Size = UDim2.fromOffset(24, 24)
 		clear.Text = "✖"
 		clear.Font = UIKit.FONT
 		clear.TextScaled = true
@@ -502,12 +504,14 @@ function RanchPanel.Build(gui: ScreenGui, hooks: any): any
 		cp.Parent = clear
 		UIKit.mirrorText(clear, 1.5) -- the red gradient would tint the ✖ itself
 		clear.Parent = t
-		-- a bigger invisible hit area around the ✖ (on a phone the ✖ itself is ~18 px)
+		-- a bigger invisible hit area around the ✖ (on a phone the ✖ itself is ~14 px). It grows up and left only
+		-- (tile x 33..60, y -12..15; its inner corner is 13 units from the centre): the middle of the tile stays a
+		-- plain pick / un-pick tap
 		local clearHit = Instance.new("TextButton")
 		clearHit.Name = "ClearHit"
-		clearHit.AnchorPoint = Vector2.new(0.5, 0.5)
-		clearHit.Position = UDim2.new(1, -13, 0, 13)
-		clearHit.Size = UDim2.fromOffset(44, 44)
+		clearHit.AnchorPoint = Vector2.new(1, 0)
+		clearHit.Position = UDim2.new(1, 8, 0, -12)
+		clearHit.Size = UDim2.fromOffset(27, 27)
 		clearHit.BackgroundTransparency = 1
 		clearHit.Text = ""
 		clearHit.ZIndex = 6
