@@ -57,14 +57,18 @@ Unknown = {},      -- what a newer update added (kept, never played; see below)
 PaintOwned / DecorOwned keep only known ids (`Config.PaintById` / `Config.DecorById`); Paint must be a known id that is
 owned (or "Classic") else "Classic"; Decor keeps keys "1".."10" whose value is an owned known decor id, an item in
 at most one slot (first slot by number wins). Ranch entries may carry a transient `Listed = true` (auction, never
-stored: reconcile already rebuilds entries with only Id/Mut/Stage/ReadyAt). Upgrades, paint and decor survive rebirth
+stored: a save writes a copy of each entry with `Listed` removed). A ranch entry, in play or kept, also keeps up to 16
+short scalar fields a newer build added (Id/Mut/Stage/ReadyAt/Reb/Listed do not count); this build never reads them.
+`Rebirths` loads as a whole number >= 0. `Ranch` and `Unknown.Ranch` are read in numeric key order, so a null hole or
+an object with numeric string keys (a hand edit) loses nothing. Keys that are not strings are removed from the top
+level of a save. Upgrades, paint and decor survive rebirth
 (Rebirth does not touch these fields).
 
 **Version skew.** Whatever a newer update added that this build does not know is kept, not dropped (after a publish,
 Roblox keeps old servers running and players still reach them). Reconcile moves it to `Unknown`:
-- ranch entries whose `Id` is not in `Config.CreatureById`, and entries beyond this build's `Slots`, go to
-  `Unknown.Ranch` as `{Id, Mut, Stage, ReadyAt, Reb}` plus up to 16 short scalar fields copied from the entry (a newer
-  build's own per-creature fields; never `Listed`); Stage keeps any whole value >= 1. They take no slot, get no model,
+- ranch entries whose `Id` is not in `Config.CreatureById`, entries beyond this build's `Slots`, and known creatures
+  with a whole `Stage` >= 3 (a stage this build lacks) go to `Unknown.Ranch` as `{Id, Mut, Stage, ReadyAt, Reb}` plus
+  up to 16 newer fields; Stage keeps any whole value >= 1. They take no slot, get no model,
   earn nothing and get no Index entry. After every load `#Ranch <= Slots`;
 - unknown PaintOwned / DecorOwned ids go to `Unknown.PaintOwned` / `Unknown.DecorOwned`;
 - RanchUp levels above a track's top, and tracks this build lacks, go to `Unknown.RanchUp`;
@@ -73,7 +77,9 @@ Roblox keeps old servers running and players still reach them). Reconcile moves 
 - parts of `Unknown` this build does not know (a newer build keeps more kinds of things there) are carried over as
   they are.
 Each load puts back what the build knows: a kept creature returns to the ranch when there is a free slot (else it
-waits; the join shows a "Brainrot(s) waiting" popup: free a slot and rejoin), ids return to the owned sets, a track
+waits; the join shows a "Brainrot(s) waiting" popup: free a slot and rejoin, or, when a bigger Slots level is kept
+in `Unknown.Upgrades`, "safe but not shown: this server runs an older version ... Join a new server"; creatures
+waiting for a newer stage are not counted), ids return to the owned sets, a track
 takes the higher stored level, an upgrade takes the higher of the live and the kept level (clamped to that build's
 Max, still kept while above it). `Reb` = the rebirth count when it was kept (never above Rebirths); a later rebirth
 drops a kept creature or upgrade level (rebirth wipes the ranch and resets the upgrades). `Unknown.Ranch` holds at
@@ -81,8 +87,10 @@ most 500 entries (a warn names how many were dropped past that); the other lists
 most 60 characters. Upgrade levels leave `DataService.Load` already within Start..Max (Main's join clamp is a safety
 net). The paint in
 use and the decor placement of an unknown item still fall back (Classic, empty spot). A renamed creature still needs
-an old->new id map, or it waits in `Unknown` for ever. Future updates should add new ids or fields, not new values of
-an existing field (a future `Stage = 3` would still be clamped by this build).
+an old->new id map, or it waits in `Unknown` for ever. A creature sold at auction on an old server reaches the winner
+as a fresh entry (`Ranch.Deposit`), so its newer fields are lost there. Future updates should prefer new ids or new
+short fields over new values of an existing field (on this build a Stage above 2 on a known creature waits in
+`Unknown.Ranch`; any other unknown value of an existing field is reset).
 
 ## 2. Ranch upgrades (S2: RanchUpgrades.luau + Ranch.luau + Main)
 - `RanchUpgrades.Init(ctx)`; `ctx.RanchUp = RanchUpgrades`.
@@ -294,7 +302,9 @@ RemoteEvents: `RanchUpgrade` (C->S track), `RanchPaint` (C->S paintId), `RanchBu
 An independent review (integration, Roblox engine, economy and exploits, visuals and UX) found 30 issues, none critical.
 A second independent review of those repairs found 10 more (2 major: unknown save data was deleted on an older server,
 and tapping a picked decor spot emptied it), and a third review of the second round's repairs found 6 more (1 critical:
-a 40-entry cap could still drop kept creatures after a few server hops). The sections above are already updated; the rest of the changes are
+a 40-entry cap could still drop kept creatures after a few server hops). A fourth check of the save code found 7
+edge cases for future updates and hand-edited saves (newer per-creature fields and stages, fractional Rebirths, holey
+or object-shaped lists, an array-shaped save, the popup text when an update added slots), all fixed. The sections above are already updated; the rest of the changes are
 listed here.
 - **Economy retune (Config):**
   - Top tiers are a long-term goal: L4/L5 costs Fence 15M/20B, Barn 30M/50B, Podiums 20M/30B, Garden 10M/10B. Decor
