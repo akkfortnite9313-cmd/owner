@@ -65,7 +65,7 @@ function DataService.Default()
 		Range = 1,
 		Slots = 6,
 		Rebirths = 0,
-		Ranch = {}, -- array of { Id = "Bonkus", Mut = "Normal", Stage = 1|2, ReadyAt = unix seconds }
+		Ranch = {}, -- array of { Id = "Bonkus", Mut = "Normal", Stage = 1|2, ReadyAt = unix seconds } (+ a newer build's own fields)
 		Index = {}, -- [creatureId] = true (ever caught)
 		MegaIndex = {}, -- [creatureId] = true (ever evolved to Mega)
 		IndexClaimed = {}, -- [tostring(zoneId)] = true (string keys: DataStores reject mixed key tables)
@@ -130,13 +130,60 @@ end
 local UNKNOWN_MAX = 40
 local ID_MAX_LEN = 60
 -- data.Unknown.Ranch: every kept entry is a real brainrot, and a few hops between old and new servers with a full
--- 20-slot ranch already keep more than 40, so it has its own cap; it only bounds junk in a corrupt save (~60 KB)
+-- 20-slot ranch already keep more than 40, so it has its own cap; it only bounds junk in a corrupt save (~1.1 MB at
+-- most, with 16 long newer fields on every entry: well under the 4 MB a key can hold)
 local RANCH_KEEP_MAX = 500
-local ENTRY_FIELDS_MAX = 16 -- fields copied from a kept ranch entry (a newer build's own short fields)
+local ENTRY_FIELDS_MAX = 16 -- newer fields copied from a ranch entry (a newer build's own short per-creature fields)
+local MAX_STAGE = 2 -- the stages this build plays: 1 and 2 (Mega)
 
 -- an id a newer update could have added (a short non-empty string)
 local function idLike(id: any): boolean
 	return type(id) == "string" and #id > 0 and #id <= ID_MAX_LEN
+end
+
+-- ranch entry fields this build sets itself (and the transient auction flag): never copied as a newer field
+local ENTRY_OWN = { Id = true, Mut = true, Stage = true, ReadyAt = true, Reb = true, Listed = true }
+
+-- A newer build's own per-creature fields on a ranch entry (a level, a nickname, a flag): short scalars only, at
+-- most ENTRY_FIELDS_MAX. This build never reads them, but keeps them on the entry, in play or kept, so a visit to an
+-- older server loses nothing.
+local function entryExtras(e: any): { [string]: any }
+	local out, n = {}, 0
+	for f, v in e do
+		if n >= ENTRY_FIELDS_MAX then
+			break
+		end
+		if idLike(f) and not ENTRY_OWN[f] and (type(v) == "boolean" or finite(v) or idLike(v)) then
+			out[f] = v
+			n += 1
+		end
+	end
+	return out
+end
+
+-- A list stored as an array, with null holes (a nil gap), or as an object with numeric string keys ({"1": ..}; a
+-- hand edit can leave either): its values in index order, nothing after a hole lost.
+local function listOf(t: any): { any }
+	local keys = {}
+	if type(t) == "table" then
+		for k in t do
+			local n = tonumber(k)
+			if n and n == n then
+				table.insert(keys, { n, k })
+			end
+		end
+	end
+	table.sort(keys, function(a, b)
+		if a[1] ~= b[1] then
+			return a[1] < b[1]
+		end
+		return type(a[2]) < type(b[2]) -- 1 before "1"
+	end)
+	local out = table.create(#keys)
+	for _, nk in keys do
+		table.insert(out, t[nk[2]])
+	end
+	return out
 end
 
 -- [id] = true pairs of all the given sets: ids this build knows are returned first, the others second (capped).
@@ -278,12 +325,22 @@ function DataService.TrimReceipts(receipts: { [string]: number })
 end
 
 local function reconcile(data: any)
+	-- a save stored as an array (never written by the game): its number keys next to the fields below would make a
+	-- mixed table that every write refuses, the load's own write-back included
+	for k in data do
+		if type(k) ~= "string" then
+			data[k] = nil
+		end
+	end
 	for k, v in DataService.Default() do
 		-- wrong type, NaN or inf (a broken number would spread into every sum and could fail the save)
 		if data[k] == nil or type(data[k]) ~= type(v) or (type(v) == "number" and not finite(data[k])) then
 			data[k] = v
 		end
 	end
+	-- a whole count: kept creatures and upgrade levels compare their Reb tag with it (a fractional count would drop
+	-- them on the next load)
+	data.Rebirths = clampInt(data.Rebirths, 0, math.huge, 0)
 
 	data.Index = stringSet(data.Index)
 	data.MegaIndex = stringSet(data.MegaIndex)
@@ -316,8 +373,9 @@ local function reconcile(data: any)
 	-- doesn't know (added by a newer update, or renamed) could never get a model or a Sell prompt, so it would
 	-- block a ranch slot forever: it goes to data.Unknown.Ranch instead (no slot, never shown, saved) and comes
 	-- back on the first load by a build that knows it and has a free slot for it. So does an entry beyond this
-	-- build's Slots (no pad would show it). Reb = the rebirth count it was kept at: a rebirth since then wiped it
-	-- with the rest of the ranch.
+	-- build's Slots (no pad would show it), and one with a Stage this build lacks (resetting it would lose it for
+	-- good). Reb = the rebirth count it was kept at: a rebirth since then wiped it with the rest of the ranch. Every
+	-- entry keeps a newer build's own short fields (entryExtras).
 	local now = os.time()
 	local ranch, kept, dropped = {}, {}, 0
 	local function keep(e: any, reb: number)
@@ -325,18 +383,9 @@ local function reconcile(data: any)
 			dropped += 1
 			return
 		end
-		-- kept as it is: fields a newer build added to its entries (short scalars) and a Stage this build lacks
-		-- survive; the build that knows the creature cleans the entry when it comes back
-		local k, n = {}, 0
-		for f, v in e do
-			if n >= ENTRY_FIELDS_MAX then
-				break
-			end
-			if idLike(f) and f ~= "Listed" and (type(v) == "boolean" or finite(v) or idLike(v)) then
-				k[f] = v
-				n += 1
-			end
-		end
+		-- kept as it is: fields a newer build added to its entries and a Stage this build lacks survive; the build
+		-- that knows the creature cleans the entry when it comes back
+		local k = entryExtras(e)
 		k.Id = e.Id
 		k.Mut = if idLike(e.Mut) then e.Mut else "Normal"
 		k.Stage = if finite(e.Stage) and e.Stage >= 1 then math.floor(e.Stage) else 1
@@ -361,6 +410,11 @@ local function reconcile(data: any)
 			keep(e, reb)
 			return
 		end
+		-- a Stage this build lacks (a newer update added it): it waits for a build that knows that stage
+		if finite(e.Stage) and e.Stage >= MAX_STAGE + 1 then
+			keep(e, reb)
+			return
+		end
 		if type(e.Mut) ~= "string" then
 			e.Mut = "Normal"
 		end
@@ -378,15 +432,15 @@ local function reconcile(data: any)
 		if e.Stage == 2 then
 			data.MegaIndex[e.Id] = true
 		end
-		table.insert(ranch, { Id = e.Id, Mut = e.Mut, Stage = e.Stage, ReadyAt = e.ReadyAt })
+		local entry = entryExtras(e)
+		entry.Id, entry.Mut, entry.Stage, entry.ReadyAt = e.Id, e.Mut, e.Stage, e.ReadyAt
+		table.insert(ranch, entry)
 	end
-	for _, e in ipairs(data.Ranch) do
+	for _, e in listOf(data.Ranch) do
 		add(e, false)
 	end
-	if type(oldUnknown.Ranch) == "table" then
-		for _, e in ipairs(oldUnknown.Ranch) do
-			add(e, true)
-		end
+	for _, e in listOf(oldUnknown.Ranch) do
+		add(e, true)
 	end
 	data.Ranch = ranch
 	unknown.Ranch = kept
@@ -399,7 +453,7 @@ local function reconcile(data: any)
 end
 
 -- What a write stores. A ranch entry up for auction carries a transient Listed flag (docs/SPEC_v4.md): the
--- copy written leaves it out (only Id/Mut/Stage/ReadyAt are stored), the live data keeps it.
+-- copy written leaves it out (every other field of the entry is stored), the live data keeps it.
 local function storable(d: any): any
 	local listed = false
 	for _, e in d.Ranch do
@@ -414,7 +468,9 @@ local function storable(d: any): any
 	local copy = table.clone(d)
 	local ranch = table.create(#d.Ranch)
 	for i, e in d.Ranch do
-		ranch[i] = { Id = e.Id, Mut = e.Mut, Stage = e.Stage, ReadyAt = e.ReadyAt }
+		local c = table.clone(e)
+		c.Listed = nil
+		ranch[i] = c
 	end
 	copy.Ranch = ranch
 	return copy

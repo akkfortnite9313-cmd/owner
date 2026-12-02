@@ -402,15 +402,24 @@ local function onPlayerAdded(player: Player)
 	-- brainrots this build knows that wait in data.Unknown.Ranch for a free slot (the ranch was full when the save
 	-- loaded; DataService puts them back on a later join with a free slot): say so, or they look lost
 	local waiting = 0
-	local unknownRanch = if type(d.Unknown) == "table" then d.Unknown.Ranch else nil
-	if type(unknownRanch) == "table" then
-		for _, e in unknownRanch do
-			if type(e) == "table" and Config.CreatureById[e.Id] then
+	local unknown = if type(d.Unknown) == "table" then d.Unknown else {}
+	if type(unknown.Ranch) == "table" then
+		for _, e in unknown.Ranch do
+			-- (one with a Stage above 2, which this build lacks, waits for an updated server, not for a slot)
+			if type(e) == "table" and Config.CreatureById[e.Id] and not (type(e.Stage) == "number" and e.Stage > 2) then
 				waiting += 1
 			end
 		end
 	end
-	if waiting == 1 then
+	-- a Slots level above this build's Max is kept in data.Unknown.Upgrades: the ranch is bigger on an updated
+	-- server, and they come back there without selling anything
+	local moreSlots = type(unknown.Upgrades) == "table" and type(unknown.Upgrades.Slots) == "table"
+	if waiting > 0 and moreSlots then
+		local one = waiting == 1
+		ctx.Popup(player, if one then "Brainrot waiting" else "Brainrots waiting",
+			waiting .. " of your brainrots " .. (if one then "is" else "are") .. " safe but not shown: this server runs an older version with"
+				.. " fewer ranch slots. Join a new server to get " .. (if one then "it" else "them") .. " back!")
+	elseif waiting == 1 then
 		ctx.Popup(player, "Brainrot waiting", "1 of your brainrots is waiting for a free ranch slot. Free up a slot and rejoin to get it back!")
 	elseif waiting > 1 then
 		ctx.Popup(player, "Brainrots waiting", waiting .. " of your brainrots are waiting for a free ranch slot. Free up slots and rejoin to get them back!")
