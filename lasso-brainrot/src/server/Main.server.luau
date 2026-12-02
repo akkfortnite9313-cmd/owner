@@ -12,7 +12,24 @@ local Util = require(ReplicatedStorage.Shared.Util)
 local DataService = require(script.Parent.DataService)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 local Ranch = require(script.Parent.Ranch)
+local RanchUpgrades = require(script.Parent.RanchUpgrades)
 local Creatures = require(script.Parent.Creatures)
+
+-- Optional features (Sky Auction, travel) live in modules that may be missing or broken: each one is required
+-- and started in a pcall, so one broken feature never stops the game (saving, income, catching).
+local function optional(name: string): any?
+	local inst = script.Parent:FindFirstChild(name)
+	if not inst then
+		warn("[Main] " .. name .. " is missing: that feature is off")
+		return nil
+	end
+	local ok, mod = pcall(require, inst)
+	if not ok or type(mod) ~= "table" then
+		warn("[Main] " .. name .. " failed to load: " .. tostring(mod))
+		return nil
+	end
+	return mod
+end
 
 ----------------------------------------------------------------------
 -- Remotes
@@ -37,6 +54,16 @@ for _, name in {
 	"Dodged", -- S->C uid
 	"ThrowRejected", -- S->C uid: the server refused this ThrowLasso (the client drops its lasso-loop effect)
 	"ClaimIndex", -- C->S zoneId
+	"RanchUpgrade", -- C->S track: buy the next level of Fence / Barn / Pads / Garden
+	"RanchPaint", -- C->S paintId: buy (if not owned) and apply a paint
+	"RanchBuyDecor", -- C->S decorId: buy a decoration (owned forever)
+	"RanchPlaceDecor", -- C->S slot, decorId: place an owned decoration ("" clears the spot)
+	"RanchUpgraded", -- S->all plotIndex, kind (track / "Paint" / "Decor"), value, ownerUserId
+	"AuctionState", -- S->all state
+	"AuctionBid", -- C->S lotId, amount
+	"AuctionConsign", -- C->S slot
+	"Travel", -- C->S destination ("SkyAuction" | "Ranch" | "Village")
+	"TravelFx", -- S->C destination, seconds
 } do
 	local r = Instance.new("RemoteEvent")
 	r.Name = name
@@ -45,6 +72,8 @@ for _, name in {
 end
 for _, name in {
 	"GetIndex", -- C->S () -> { Found = {[id]=true}, Mega = {[id]=true}, Claimed = {[zoneId]=bool} }
+	"GetRanch", -- C->S () -> RanchUpgrades.GetRanch (levels, paint, decor, totals)
+	"GetAuction", -- C->S () -> auction state
 } do
 	local r = Instance.new("RemoteFunction")
 	r.Name = name
@@ -94,6 +123,7 @@ function ctx.IncomeMult(player: Player): number
 	local m = profile and Config.RebirthMult(profile.Data.Rebirths) or 1
 	if profile then
 		m *= 1 + indexBonusOf(profile.Data)
+		m *= 1 + RanchUpgrades.IncomeBonus(profile.Data) -- fence + garden comfort
 	end
 	if player:GetAttribute("DoubleCash") then
 		m *= 2
@@ -143,6 +173,7 @@ function ctx.Sync(player: Player)
 	player:SetAttribute("Income", Ranch.Income(player))
 	player:SetAttribute("LuckUntil", d.LuckUntil)
 	player:SetAttribute("IndexBonus", indexBonusOf(d))
+	RanchUpgrades.SyncAttributes(player, d) -- RanchLevel, RanchBonus, Comfort, RanchRev
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then
 		(ls:FindFirstChild("Cash") :: StringValue).Value = Util.Money(d.Cash);
@@ -151,10 +182,30 @@ function ctx.Sync(player: Player)
 end
 
 ctx.World = WorldBuilder.Build()
+-- the Sky Auction island + village balloon station (nil if that module is missing or broken: the auction
+-- then stays idle and travel to it is refused)
+do
+	local AuctionWorld = optional("AuctionWorld")
+	if AuctionWorld and type(AuctionWorld.Build) == "function" then
+		local ok, info = pcall(AuctionWorld.Build, ctx.World.Map)
+		if ok and type(info) == "table" then
+			ctx.SkyAuction = info
+		else
+			warn("[Main] AuctionWorld.Build failed: " .. tostring(info))
+		end
+	end
+end
 -- the loading screen (ReplicatedFirst) waits for this
 workspace:SetAttribute("WorldReady", true)
 Ranch.Init(ctx)
 ctx.Ranch = Ranch
+ctx.RanchUp = RanchUpgrades
+do
+	local ok, err = pcall(RanchUpgrades.Init, ctx)
+	if not ok then
+		warn("[Main] RanchUpgrades.Init failed: " .. tostring(err))
+	end
+end
 ctx.Creatures = Creatures
 -- a creature bug must not take saving, income and purchases down with it
 do
@@ -162,6 +213,38 @@ do
 	if not ok then
 		warn("[Main] Creatures.Init failed: " .. tostring(err))
 	end
+end
+
+-- Until the Auction module answers, GetAuction says "idle" (an InvokeServer without a handler would hang).
+Remotes.GetAuction.OnServerInvoke = function()
+	return { Phase = "idle", Queue = {} }
+end
+-- Sky Auction and travel: ctx.Auction / ctx.Travel are only set while their module started fine.
+local function startOptional(name: string): any?
+	local mod = optional(name)
+	if not mod or type(mod.Init) ~= "function" then
+		return nil
+	end
+	ctx[name] = mod
+	local ok, err = pcall(mod.Init, ctx)
+	if not ok then
+		warn("[Main] " .. name .. ".Init failed: " .. tostring(err))
+		ctx[name] = nil
+		return nil
+	end
+	return mod
+end
+if not startOptional("Auction") then
+	local function off(player: Player)
+		ctx.Notify(player, "The Sky Auction is closed right now.", "error")
+	end
+	Remotes.AuctionBid.OnServerEvent:Connect(off)
+	Remotes.AuctionConsign.OnServerEvent:Connect(off)
+end
+if not startOptional("Travel") then
+	Remotes.Travel.OnServerEvent:Connect(function(player: Player)
+		ctx.Notify(player, "The balloon isn't flying right now.", "error")
+	end)
 end
 
 ----------------------------------------------------------------------
@@ -342,11 +425,13 @@ local function onPlayerAdded(player: Player)
 	end
 	Ranch.Rebuild(player)
 
-	-- offline earnings
+	-- offline earnings (share and cap from the Barn level)
 	local income = Ranch.Income(player)
 	if d.LastOnline > 0 and income > 0 then
-		local away = math.clamp(os.time() - d.LastOnline, 0, Config.OfflineCapSeconds)
-		local earned = math.floor(away * income * Config.OfflineRate)
+		local rate, cap = RanchUpgrades.Offline(d)
+		local away = math.clamp(os.time() - d.LastOnline, 0, cap)
+		-- rounded, not floored: 12 h x 70% must pay 30240, not 30239.999...
+		local earned = math.floor(away * income * rate + 0.5)
 		if earned > 0 and away > 60 then
 			d.Cash += earned
 			ctx.Popup(player, "Welcome back!", "Your brainrots earned " .. Util.Money(earned) .. " while you were away (" .. Util.Time(away) .. ").")
@@ -391,6 +476,17 @@ Players.PlayerRemoving:Connect(function(player)
 	started[player] = nil
 	waitingForPlot[player] = nil
 	pcall(Creatures.CleanupPlayer, player)
+	-- their lot / top bid goes before the plot (the auction unlists the entry on the ranch it still knows)
+	if ctx.Auction then
+		local ok, err = pcall(ctx.Auction.CleanupPlayer, player)
+		if not ok then
+			warn("[Main] Auction.CleanupPlayer failed: " .. tostring(err))
+		end
+	end
+	if ctx.Travel and type(ctx.Travel.CleanupPlayer) == "function" then
+		pcall(ctx.Travel.CleanupPlayer, player)
+	end
+	RanchUpgrades.CleanupPlayer(player)
 	local hadPlot = Ranch.GetPlot(player) ~= nil
 	Ranch.ReleasePlot(player)
 	if hadPlot then
@@ -484,12 +580,19 @@ Remotes.Rebirth.OnServerEvent:Connect(function(player)
 		return
 	end
 	Creatures.CleanupPlayer(player)
+	-- a lot on the auction is taken back before its entry is wiped (ranch upgrades, paint and decor stay)
+	if ctx.Auction then
+		local ok, err = pcall(ctx.Auction.CancelPlayerLots, player)
+		if not ok then
+			warn("[Main] Auction.CancelPlayerLots failed: " .. tostring(err))
+		end
+	end
 	d.Rebirths += 1
 	d.Cash = 0
 	d.Power = Config.Upgrades.Power.Start
 	d.Range = Config.Upgrades.Range.Start
 	d.Slots = Config.Upgrades.Slots.Start
-	d.Ranch = {} -- Index, MegaIndex and IndexClaimed are kept forever
+	d.Ranch = {} -- Index, MegaIndex, IndexClaimed and the ranch upgrades / paint / decor are kept forever
 	Ranch.Rebuild(player)
 	-- Power is back to the start, so every zone gate closes again for them (the gates span the whole map):
 	-- bring them home instead of leaving them locked inside a zone they can no longer catch in.

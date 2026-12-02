@@ -75,6 +75,14 @@ function DataService.Default()
 		DailyDay = 0,
 		DailyStreak = 0,
 		LuckUntil = 0,
+		-- ranch upgrades, paint and decor (docs/SPEC_v4.md): bought with cash, kept through rebirths
+		RanchUp = { Fence = 1, Barn = 1, Pads = 1, Garden = 1 }, -- [track] = level (1 = the free start)
+		Paint = "Classic",
+		PaintOwned = {}, -- [paintId] = true ("Classic" always counts as owned and is never stored)
+		DecorOwned = {}, -- [decorId] = true
+		Decor = {}, -- [tostring(slot)] = decorId, slots "1".."10" (string keys: DataStores reject mixed tables)
+		AuctionWins = 0,
+		AuctionSales = 0,
 	}
 end
 
@@ -100,6 +108,65 @@ end
 
 local function finite(n: any): boolean
 	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+end
+
+-- a whole number in lo..hi (fallback for junk: wrong type, NaN, inf)
+local function clampInt(n: any, lo: number, hi: number, fallback: number): number
+	if not finite(n) then
+		return fallback
+	end
+	return math.clamp(math.floor(n), lo, hi)
+end
+
+-- copies only [knownId] = true pairs (unknown ids, non-string keys and non-true values are dropped)
+local function knownSet(t: any, known: { [string]: any }): { [string]: boolean }
+	local out = {}
+	if type(t) == "table" then
+		for k, v in t do
+			if v == true and type(k) == "string" and known[k] ~= nil then
+				out[k] = true
+			end
+		end
+	end
+	return out
+end
+
+-- Ranch upgrades, paint and decor: only known ids, owned items, sane levels (docs/SPEC_v4.md section 1).
+local function reconcileRanchLook(data: any)
+	local up = {}
+	for _, track in Config.RanchTrackOrder do
+		up[track] = clampInt(data.RanchUp[track], 1, #Config.RanchTracks[track].Levels, 1)
+	end
+	data.RanchUp = up
+
+	local paints = knownSet(data.PaintOwned, Config.PaintById)
+	paints.Classic = nil -- always owned, never stored
+	data.PaintOwned = paints
+	local paint = data.Paint
+	if not Config.PaintById[paint] or (paint ~= "Classic" and not paints[paint]) then
+		data.Paint = "Classic"
+	end
+
+	local owned = knownSet(data.DecorOwned, Config.DecorById)
+	data.DecorOwned = owned
+	local old = data.Decor
+	local decor, placed = {}, {}
+	for slot = 1, Config.DecorSlotsMax do
+		local key = tostring(slot)
+		local id = old[key]
+		if type(id) ~= "string" or not owned[id] then
+			id = old[slot] -- a number key (never written by the game) still counts as its slot
+		end
+		-- one of each item at a time: the first slot by number keeps it
+		if type(id) == "string" and owned[id] and not placed[id] then
+			decor[key] = id
+			placed[id] = true
+		end
+	end
+	data.Decor = decor
+
+	data.AuctionWins = clampInt(data.AuctionWins, 0, math.huge, 0)
+	data.AuctionSales = clampInt(data.AuctionSales, 0, math.huge, 0)
 end
 
 -- Keeps only the newest MAX_RECEIPTS purchase ids ({[purchaseId] = unix time}).
@@ -167,6 +234,30 @@ local function reconcile(data: any)
 		end
 	end
 	data.Ranch = ranch
+
+	reconcileRanchLook(data)
+end
+
+-- What a write stores. A ranch entry up for auction carries a transient Listed flag (docs/SPEC_v4.md): the
+-- copy written leaves it out (only Id/Mut/Stage/ReadyAt are stored), the live data keeps it.
+local function storable(d: any): any
+	local listed = false
+	for _, e in d.Ranch do
+		if type(e) == "table" and e.Listed ~= nil then
+			listed = true
+			break
+		end
+	end
+	if not listed then
+		return d
+	end
+	local copy = table.clone(d)
+	local ranch = table.create(#d.Ranch)
+	for i, e in d.Ranch do
+		ranch[i] = { Id = e.Id, Mut = e.Mut, Stage = e.Stage, ReadyAt = e.ReadyAt }
+	end
+	copy.Ranch = ranch
+	return copy
 end
 
 local function key(player: Player): string
@@ -291,7 +382,7 @@ local function writeProfile(player: Player, profile: Profile): boolean
 				-- the leave save frees the lock, so the next session can load right away
 				d.Lock = if profile.Releasing then nil else { Job = game.JobId, Id = profile.SessionId, Time = os.time() }
 				freed = profile.Releasing == true
-				return d, userIds
+				return storable(d), userIds
 			end)
 		end)
 		if ok then

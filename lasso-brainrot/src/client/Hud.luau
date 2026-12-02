@@ -13,241 +13,43 @@ local player = Players.LocalPlayer
 
 local Hud = {}
 
-local FONT = Enum.Font.FredokaOne
-local WHITE = Color3.new(1, 1, 1)
-local INK = Color3.fromRGB(27, 27, 43)
-local GOLD = Color3.fromRGB(255, 210, 60)
+local UIKit = require(script.Parent:WaitForChild("UIKit", 10) :: ModuleScript)
 
-local C = {
-	green = Color3.fromRGB(47, 174, 70),
-	orange = Color3.fromRGB(255, 138, 28),
-	purple = Color3.fromRGB(154, 63, 224),
-	blue = Color3.fromRGB(47, 143, 232),
-	red = Color3.fromRGB(226, 64, 64),
-	grey = Color3.fromRGB(130, 130, 140),
-	teal = Color3.fromRGB(28, 184, 168),
-	panel = Color3.fromRGB(255, 246, 228),
-	panelDark = Color3.fromRGB(255, 226, 178),
-}
-
-local KIND_COLORS = {
-	info = C.blue,
-	good = C.green,
-	error = C.red,
-	money = C.green,
-	rare = C.purple,
-}
+local FONT = UIKit.FONT
+local WHITE = UIKit.WHITE
+local INK = UIKit.INK
+local GOLD = UIKit.GOLD
+local C = UIKit.C
+local KIND_COLORS = UIKit.KIND_COLORS
 
 local kp = NumberSequenceKeypoint.new
 
-local function corner(parent: Instance, r: number?)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, r or 14)
-	c.Parent = parent
-	return c
-end
+local corner = UIKit.corner
+local stroke = UIKit.stroke
+local gradient = UIKit.gradient
+local label = UIKit.label
+local button = UIKit.button
+local paint = UIKit.paint
+local tween = UIKit.tween
+local panel = UIKit.panel
+local popIn = UIKit.popIn
+local pill = UIKit.pill
+local dot = UIKit.dot
+local thin = UIKit.thin
 
-local function stroke(parent: Instance, thickness: number?, mode: Enum.ApplyStrokeMode?)
-	local s = Instance.new("UIStroke")
-	s.Thickness = thickness or 3
-	s.Color = INK
-	s.ApplyStrokeMode = mode or Enum.ApplyStrokeMode.Border
-	s.Parent = parent
-	return s
-end
-
--- vertical gradient from a lighter tint to the base colour
-local function gradient(parent: GuiObject, color: Color3)
-	local g = parent:FindFirstChild("Grad") :: UIGradient?
-	if not g then
-		local ng = Instance.new("UIGradient")
-		ng.Name = "Grad"
-		ng.Rotation = 90
-		ng.Parent = parent
-		g = ng
+-- v4 panels live in their own modules; a broken one must never take the HUD down with it
+local function optionalModule(name: string): any
+	local ms = script.Parent:FindFirstChild(name) or script.Parent:WaitForChild(name, 2)
+	if not (ms and ms:IsA("ModuleScript")) then
+		warn("[Hud] " .. name .. " module missing")
+		return nil
 	end
-	(g :: UIGradient).Color = ColorSequence.new(color:Lerp(WHITE, 0.32), color)
-	parent.BackgroundColor3 = WHITE
-end
-
-local function label(parent: Instance, text: string, size: UDim2, pos: UDim2?, color: Color3?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
-	l.Size = size
-	l.Position = pos or UDim2.new()
-	l.Font = FONT
-	l.TextScaled = true
-	l.Text = text
-	l.TextColor3 = color or WHITE
-	stroke(l, 2.5, Enum.ApplyStrokeMode.Contextual)
-	l.Parent = parent
-	return l
-end
-
--- A "3D" button: container + shadow + gradient button. Returns the TextButton.
-local function button(parent: Instance, text: string, color: Color3, size: UDim2, pos: UDim2?, radius: number?): TextButton
-	local holder = Instance.new("Frame")
-	holder.Name = text .. "Holder"
-	holder.BackgroundTransparency = 1
-	holder.Size = size
-	holder.Position = pos or UDim2.new()
-	holder.Parent = parent
-
-	local shadow = Instance.new("Frame")
-	shadow.Name = "Shadow"
-	shadow.Size = UDim2.fromScale(1, 1)
-	shadow.Position = UDim2.fromOffset(0, 5)
-	shadow.BackgroundColor3 = INK
-	corner(shadow, radius)
-	shadow.Parent = holder
-
-	local b = Instance.new("TextButton")
-	b.Name = "Button"
-	b.Size = UDim2.fromScale(1, 1)
-	b.AutoButtonColor = false
-	b.Font = FONT
-	b.TextScaled = true
-	b.Text = text
-	b.TextColor3 = WHITE
-	gradient(b, color)
-	corner(b, radius)
-	stroke(b, 3)
-	stroke(b, 2.5, Enum.ApplyStrokeMode.Contextual)
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0.14, 0)
-	pad.PaddingBottom = UDim.new(0.14, 0)
-	pad.PaddingLeft = UDim.new(0.08, 0)
-	pad.PaddingRight = UDim.new(0.08, 0)
-	pad.Parent = b
-	b.Parent = holder
-
-	-- press feedback: sink into the shadow
-	b.MouseButton1Down:Connect(function()
-		b.Position = UDim2.fromOffset(0, 4)
-	end)
-	local function up()
-		b.Position = UDim2.fromOffset(0, 0)
+	local ok, mod = pcall(require, ms)
+	if ok and type(mod) == "table" and type(mod.Build) == "function" then
+		return mod
 	end
-	b.MouseButton1Up:Connect(up)
-	b.MouseLeave:Connect(up)
-	return b
-end
-
-local function paint(b: GuiObject, color: Color3)
-	gradient(b, color)
-end
-
-local function tween(obj: Instance, info: TweenInfo, props: { [string]: any }): Tween
-	local t = TweenService:Create(obj, info, props)
-	t:Play()
-	return t
-end
-
-local function panel(parent: Instance, size: UDim2, title: string, accent: Color3): Frame
-	local f = Instance.new("Frame")
-	f.Size = size
-	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.Position = UDim2.fromScale(0.5, 0.5)
-	f.BackgroundColor3 = C.panel
-	f.Visible = false
-	corner(f, 22)
-	stroke(f, 4)
-	f.Parent = parent
-	local g = Instance.new("UIGradient")
-	g.Rotation = 90
-	g.Color = ColorSequence.new(C.panel, C.panelDark)
-	g.Parent = f
-
-	local header = Instance.new("Frame")
-	header.Name = "Header"
-	header.Size = UDim2.new(1, 0, 0, 56)
-	header.BackgroundColor3 = accent
-	corner(header, 22)
-	gradient(header, accent)
-	header.Parent = f
-	local fill = Instance.new("Frame") -- squares off the header's bottom corners
-	fill.BorderSizePixel = 0
-	fill.Size = UDim2.new(1, 0, 0, 22)
-	fill.Position = UDim2.new(0, 0, 1, -22)
-	fill.BackgroundColor3 = accent
-	fill.Parent = header
-	local title_ = label(header, title, UDim2.new(1, -90, 0, 40), UDim2.new(0, 20, 0, 8))
-	title_.Name = "Title"
-	title_.TextXAlignment = Enum.TextXAlignment.Left
-
-	local close = button(f, "X", C.red, UDim2.fromOffset(44, 44), UDim2.new(1, -56, 0, 6), 12)
-	close.MouseButton1Click:Connect(function()
-		f.Visible = false
-	end)
-	return f
-end
-
-local function popIn(f: GuiObject)
-	local scale = f:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
-	scale.Parent = f
-	scale.Scale = 0.85
-	TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-end
-
--- small pill-shaped badge (Mega, NEW!, ...)
-local function pill(parent: Instance, text: string, color: Color3, size: UDim2, pos: UDim2, anchor: Vector2?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.AnchorPoint = anchor or Vector2.zero
-	l.Position = pos
-	l.Size = size
-	l.Font = FONT
-	l.TextScaled = true
-	l.Text = text
-	l.TextColor3 = WHITE
-	l.ZIndex = 4
-	gradient(l, color)
-	corner(l, 8)
-	stroke(l, 2)
-	stroke(l, 1.5, Enum.ApplyStrokeMode.Contextual)
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 2)
-	pad.PaddingBottom = UDim.new(0, 2)
-	pad.PaddingLeft = UDim.new(0, 4)
-	pad.PaddingRight = UDim.new(0, 4)
-	pad.Parent = l
-	l.Parent = parent
-	return l
-end
-
--- round "!" / "✓" notification dot
-local function dot(parent: Instance, text: string, color: Color3, size: number, pos: UDim2): TextLabel
-	local d = Instance.new("TextLabel")
-	d.Name = "Dot"
-	d.AnchorPoint = Vector2.new(0.5, 0.5)
-	d.Position = pos
-	d.Size = UDim2.fromOffset(size, size)
-	d.Font = FONT
-	d.TextScaled = true
-	d.Text = text
-	d.TextColor3 = WHITE
-	d.ZIndex = 5
-	d.Visible = false
-	gradient(d, color)
-	local round = Instance.new("UICorner")
-	round.CornerRadius = UDim.new(0.5, 0) -- stays round while the size pulses
-	round.Parent = d
-	stroke(d, 2.5)
-	stroke(d, 1.5, Enum.ApplyStrokeMode.Contextual)
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0.12, 0)
-	pad.PaddingBottom = UDim.new(0.12, 0)
-	pad.Parent = d
-	d.Parent = parent
-	return d
-end
-
--- thinner outline for small text (the default 2.5 px stroke eats tiny letters on phones)
-local function thin(l: TextLabel, thickness: number?): TextLabel
-	local s = l:FindFirstChildOfClass("UIStroke")
-	if s then
-		s.Thickness = thickness or 1.6
-	end
-	return l
+	warn("[Hud] " .. name .. " unavailable: " .. tostring(mod))
+	return nil
 end
 
 ----------------------------------------------------------------------
@@ -300,21 +102,7 @@ for _, list in ZONE_CREATURES do
 end
 
 -- Remotes are created by the server; never block the HUD on them.
-local remotesFolder: Instance? = nil
-local function getRemote(name: string, className: string): Instance?
-	if not (remotesFolder and remotesFolder.Parent) then
-		remotesFolder = ReplicatedStorage:FindFirstChild("Remotes") or ReplicatedStorage:WaitForChild("Remotes", 10)
-	end
-	local folder = remotesFolder
-	if not folder then
-		return nil
-	end
-	local r = folder:FindFirstChild(name) or folder:WaitForChild(name, 10)
-	if r and r:IsA(className) then
-		return r
-	end
-	return nil
-end
+local getRemote = UIKit.getRemote
 
 -- CreatureBuilder pulls in the big model table: load it the first time the index opens.
 local builderMod: any = nil
@@ -1401,25 +1189,30 @@ function Hud.Build()
 	local banner = label(gui, "", UDim2.fromOffset(380, 30), UDim2.new(0.5, -190, 0, 88), Color3.fromRGB(255, 225, 100))
 	banner.Visible = false
 
-	-- Left menu
+	-- Left menu: one column, or two on short (phone) screens (see layoutMenu below)
+	local MENU_W, MENU_H, MENU_GAP_X, MENU_GAP_Y = 132, 54, 10, 12
 	local menu = Instance.new("Frame")
+	menu.Name = "Menu"
 	menu.BackgroundTransparency = 1
 	menu.AnchorPoint = Vector2.new(0, 0.5)
 	menu.Position = UDim2.new(0, 12, 0.47, 0)
-	menu.Size = UDim2.fromOffset(132, 4 * 54 + 3 * 14 + 6)
+	menu.Size = UDim2.fromOffset(MENU_W, 4 * MENU_H + 3 * MENU_GAP_Y)
 	menu.Parent = gui
-	local list = Instance.new("UIListLayout")
-	list.Padding = UDim.new(0, 14)
-	list.SortOrder = Enum.SortOrder.LayoutOrder
-	list.Parent = menu
-	local shopBtn = button(menu, "🛒 SHOP", C.orange, UDim2.fromOffset(132, 54))
-	local indexBtn = button(menu, "📖 INDEX", C.teal, UDim2.fromOffset(132, 54))
-	local rebirthBtn = button(menu, "♻️ REBIRTH", C.purple, UDim2.fromOffset(132, 54))
-	local storeBtn = button(menu, "💎 STORE", C.blue, UDim2.fromOffset(132, 54))
-	;(shopBtn.Parent :: Frame).LayoutOrder = 1
-	;(indexBtn.Parent :: Frame).LayoutOrder = 2
-	;(rebirthBtn.Parent :: Frame).LayoutOrder = 3
-	;(storeBtn.Parent :: Frame).LayoutOrder = 4
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.fromOffset(MENU_W, MENU_H)
+	grid.CellPadding = UDim2.fromOffset(MENU_GAP_X, MENU_GAP_Y)
+	grid.FillDirection = Enum.FillDirection.Vertical
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = menu
+	local shopBtn = button(menu, "🛒 SHOP", C.orange, UDim2.fromOffset(MENU_W, MENU_H))
+	local ranchBtn = button(menu, "🏠 RANCH", C.green, UDim2.fromOffset(MENU_W, MENU_H))
+	local indexBtn = button(menu, "📖 INDEX", C.teal, UDim2.fromOffset(MENU_W, MENU_H))
+	local travelBtn = button(menu, "🎈 TRAVEL", C.pink, UDim2.fromOffset(MENU_W, MENU_H))
+	local rebirthBtn = button(menu, "♻️ REBIRTH", C.purple, UDim2.fromOffset(MENU_W, MENU_H))
+	local storeBtn = button(menu, "💎 STORE", C.blue, UDim2.fromOffset(MENU_W, MENU_H))
+	for i, b in { shopBtn, ranchBtn, indexBtn, travelBtn, rebirthBtn, storeBtn } do
+		(b.Parent :: Frame).LayoutOrder = i
+	end
 	local anyPaid = false
 	for _, id in Config.GamePasses do
 		if id ~= 0 then
@@ -1439,7 +1232,9 @@ function Hud.Build()
 	local actionBtn = button(gui, "🤠 LASSO", C.orange, ACTION_SIZE, UDim2.new(1, -97, 1, -270), 75)
 	local actionHolder = actionBtn.Parent :: Frame
 	actionHolder.AnchorPoint = Vector2.new(0.5, 0.5)
-	local actionHint = label(gui, "", UDim2.fromOffset(230, 24), UDim2.new(1, -212, 1, -378), WHITE)
+	-- right-anchored so it never runs off the screen edge (it used to stick out 18 px)
+	local actionHint = label(gui, "", UDim2.fromOffset(220, 24), UDim2.new(1, -8, 1, -378), WHITE)
+	actionHint.AnchorPoint = Vector2.new(1, 0)
 	local pingRing = Instance.new("Frame")
 	pingRing.Name = "Ping"
 	pingRing.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1580,6 +1375,43 @@ function Hud.Build()
 	local index = buildIndex(gui, indexBtn, hooks)
 	local indexPanel = index.Panel :: Frame
 
+	-- v4 panels (each optional: a missing or broken module only loses its own button)
+	local actionVisible = true
+	hooks.MenuButton = ranchBtn
+	hooks.Map = workspace:FindFirstChild("Map")
+	hooks.SetActionVisible = function(on: boolean)
+		actionVisible = on
+	end
+	local function buildOptional(name: string): any
+		local mod = optionalModule(name)
+		if not mod then
+			return nil
+		end
+		local ok, res = pcall(mod.Build, gui, hooks)
+		if ok and type(res) == "table" and typeof(res.Panel) == "Instance" then
+			return res
+		end
+		warn("[Hud] " .. name .. ".Build failed: " .. tostring(res))
+		return nil
+	end
+	local ranch = buildOptional("RanchPanel")
+	hooks.MenuButton = nil
+	local auction = buildOptional("AuctionPanel")
+	hooks.AuctionSummary = function(): string?
+		return auction and auction.Summary()
+	end
+	hooks.WatchAuction = function()
+		if auction then
+			auction.Pin(true)
+		end
+	end
+	local travel = buildOptional("TravelUI")
+	;(ranchBtn.Parent :: Frame).Visible = ranch ~= nil
+	;(travelBtn.Parent :: Frame).Visible = travel ~= nil
+	local ranchPanel: Frame? = ranch and ranch.Panel
+	local travelPanel: Frame? = travel and travel.Panel
+	local sellPanel: Frame? = auction and auction.SellPanel
+
 	-- Popup
 	local popup = panel(gui, UDim2.fromOffset(460, 300), "", C.green)
 	local popupTitle = (popup:FindFirstChild("Header") :: Frame):FindFirstChild("Title") :: TextLabel
@@ -1606,8 +1438,15 @@ function Hud.Build()
 		end
 	end)
 
+	-- centre panels: one at a time (the Sky Auction side panel steps aside while one is open)
+	local centre: { Frame } = { shop, rebirth, store, indexPanel }
+	for _, extra in { ranchPanel, travelPanel, sellPanel } do
+		if extra then
+			table.insert(centre, extra)
+		end
+	end
 	local function only(f: Frame)
-		for _, other in { shop, rebirth, store, indexPanel } do
+		for _, other in centre do
 			if other ~= f then
 				other.Visible = false
 			end
@@ -1615,6 +1454,26 @@ function Hud.Build()
 		f.Visible = not f.Visible
 		if f.Visible then
 			popIn(f)
+		end
+	end
+	local function anyCentreOpen(): boolean
+		for _, f in centre do
+			if f.Visible then
+				return true
+			end
+		end
+		return false
+	end
+	for _, f in centre do
+		f:GetPropertyChangedSignal("Visible"):Connect(function()
+			if auction then
+				auction.SetSuppressed(anyCentreOpen())
+			end
+		end)
+	end
+	hooks.ShowModal = function(f: Frame)
+		if not f.Visible then
+			only(f)
 		end
 	end
 	shopBtn.MouseButton1Click:Connect(function()
@@ -1628,6 +1487,16 @@ function Hud.Build()
 	end)
 	storeBtn.MouseButton1Click:Connect(function()
 		only(store)
+	end)
+	ranchBtn.MouseButton1Click:Connect(function()
+		if ranchPanel then
+			only(ranchPanel)
+		end
+	end)
+	travelBtn.MouseButton1Click:Connect(function()
+		if travelPanel then
+			only(travelPanel)
+		end
 	end)
 
 	-- Big announcements sit above everything else
@@ -1644,6 +1513,13 @@ function Hud.Build()
 		RebirthButton = rebirthGo,
 		StoreButtons = storeButtons,
 		IndexButton = indexBtn,
+		RanchButton = ranchBtn,
+		TravelButton = travelBtn,
+		Menu = menu,
+		RanchPanel = ranchPanel,
+		TravelPanel = travelPanel,
+		AuctionPanel = auction and auction.Panel,
+		SellPanel = sellPanel,
 	}
 
 	-- cash box "bump" when money comes in (bigger for sales/rewards than for the income tick)
@@ -1901,8 +1777,60 @@ function Hud.Build()
 		end
 	end
 
+	function api.OpenRanch()
+		if ranchPanel and not ranchPanel.Visible then
+			only(ranchPanel)
+		end
+	end
+
+	function api.OpenTravel()
+		if travelPanel and not travelPanel.Visible then
+			only(travelPanel)
+		end
+	end
+
+	function api.OpenSell()
+		if auction then
+			auction.OpenSell()
+		end
+	end
+
+	-- Effects asks this when a RanchUpgraded for the local player arrives: was it bought from the panel?
+	function api.WasRanchPurchase(kind: any, value: any): boolean
+		return ranch ~= nil and ranch.WasPurchase(kind, value)
+	end
+
+	-- the Sky Auction hall hides the LASSO button (no wild brainrots up there)
+	function api.SetActionVisible(on: boolean)
+		actionHolder.Visible = on
+		actionHint.Visible = on
+	end
+	hooks.SetActionVisible = function(on: boolean)
+		actionVisible = on
+		api.SetActionVisible(on)
+	end
+	api.SetActionVisible(actionVisible)
+
 	hooks.Toast = api.Toast
 	hooks.Announce = api.BigAnnounce
+
+	-- The menu as one column, or two on short screens: a phone in landscape (e.g. 800 x 360) has room for
+	-- about 330 px of GUI below the top bar, and one column of six buttons would run into the thumbstick.
+	local function layoutMenu(viewportY: number, uiScale: number)
+		local n = 0
+		for _, c in menu:GetChildren() do
+			if c:IsA("GuiObject") and c.Visible then
+				n += 1
+			end
+		end
+		n = math.max(n, 1)
+		local units = viewportY / math.max(uiScale, 0.01) -- screen height in GUI units
+		local oneColH = n * MENU_H + (n - 1) * MENU_GAP_Y
+		local cols = if viewportY < 560 or units * 0.47 + oneColH / 2 > units * 0.78 then 2 else 1
+		local rows = math.ceil(n / cols)
+		grid.FillDirectionMaxCells = rows
+		menu.Size = UDim2.fromOffset(cols * MENU_W + (cols - 1) * MENU_GAP_X, rows * MENU_H + (rows - 1) * MENU_GAP_Y)
+	end
 
 	-- scale everything down on small (phone) screens
 	local scale = Instance.new("UIScale")
@@ -1914,6 +1842,7 @@ function Hud.Build()
 			y = 720 -- camera not ready yet
 		end
 		scale.Scale = math.clamp(y / 720, 0.6, 1.2)
+		layoutMenu(y, scale.Scale)
 	end
 	-- CurrentCamera can be nil for a moment or get replaced: never index it blindly (an error
 	-- here would abort Hud.Build and leave the whole client without UI)

@@ -1,6 +1,8 @@
 -- Client-only visual effects (nothing here replicates):
 --   blinking eyelids, ranch idle bob/sway, growth bars, floating cash, Tired/Fleeing markers,
 --   fireworks (Caught / Evolved), dodge feedback, heavy-tug yank feedback and the lasso throw.
+-- v4: ranch-upgrade fireworks, Rainbow paint / podium hue cycling, the "🔨 AUCTION" tag on listed ranch
+--   brainrots, and the Sky Auction stage (gavel bangs, NPC paddles, confetti).
 -- Phones must stay smooth: one 5 Hz scan does all distance culling, one Heartbeat loop only
 -- touches the models the scan marked as near, every Instance is pooled/reused and nothing
 -- calls Instance.new inside a per-frame loop.
@@ -57,6 +59,15 @@ local DODGE_SOUND_EVERY = 0.25
 local THROW_TIME = 0.18 -- lasso loop flight time
 local SETTLE_TIME = 0.22 -- loop slides over the target (or drops on a miss)
 local RING_SEGMENTS = 10
+-- v4
+local RAINBOW_DIST = 160 -- Rainbow paint / podiums cycle only this close to the camera
+local RAINBOW_STEP = if IS_TOUCH then 0.15 else 0.1 -- seconds between colour steps (<= 10 Hz; phones ~7 Hz)
+local RAINBOW_SPEED = 0.12 -- hue turns per second
+local LISTED_DIST = 140 -- "🔨 AUCTION" tags on listed ranch brainrots this close
+local STAGE_DIST = 220 -- gavel / paddles / stage confetti only this close
+local RESEARCH_EVERY = 2 -- seconds between searches for Sky Auction parts that are not there yet
+local BANG_TIME = 0.3 -- one gavel bang
+local PADDLE_UP = 1.8 -- seconds an NPC paddle stays raised
 
 local GOLD = Color3.fromRGB(255, 210, 60)
 local WHITE = Color3.new(1, 1, 1)
@@ -99,6 +110,7 @@ local fxFolder: Folder? = nil
 local started = false
 
 type Bar = { Gui: BillboardGui, Fill: Frame, Text: TextLabel, Gold: boolean }
+type Tag = { Gui: BillboardGui, Tween: Tween }
 type Marker = { Gui: BillboardGui, Label: TextLabel, Tween: Tween }
 
 type Rec = {
@@ -150,6 +162,9 @@ type Rec = {
 	Fleeing: boolean,
 	Marker: Marker?,
 	MarkerKind: string,
+	-- auction
+	Listed: boolean,
+	Tag: Tag?,
 }
 
 local recs: { Rec } = {}
@@ -163,6 +178,7 @@ local watchedFolders: { [Instance]: boolean } = {}
 
 local barPool: { Bar } = {}
 local markerPool: { Marker } = {}
+local tagPool: { Tag } = {}
 
 ----------------------------------------------------------------------
 -- Small helpers
@@ -478,6 +494,74 @@ local function refreshMarker(rec: Rec)
 end
 
 ----------------------------------------------------------------------
+-- "🔨 AUCTION" tag over listed ranch brainrots (pooled)
+----------------------------------------------------------------------
+local function newTag(): Tag
+	local g = newBillboard("AuctionTag")
+	g.Size = UDim2.new(3.6, 24, 0.9, 8)
+	g.MaxDistance = LISTED_DIST + 20
+	local holder = Instance.new("Frame")
+	holder.Name = "Pill"
+	holder.Size = UDim2.fromScale(1, 1)
+	holder.BackgroundColor3 = WHITE
+	holder.BorderSizePixel = 0
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = holder
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new(Color3.fromRGB(255, 120, 136), Color3.fromRGB(206, 52, 76))
+	grad.Parent = holder
+	local st = Instance.new("UIStroke")
+	st.Thickness = 2
+	st.Color = INK
+	st.Parent = holder
+	holder.Parent = g
+	local l = newLabel(holder, "🔨 AUCTION")
+	l.Size = UDim2.new(1, -8, 1, -4)
+	l.Position = UDim2.fromOffset(4, 2)
+	local tween = TweenService:Create(
+		holder,
+		TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ Position = UDim2.fromScale(0, -0.18) }
+	)
+	g.Parent = playerGui
+	return { Gui = g, Tween = tween }
+end
+
+local function releaseTag(rec: Rec)
+	local t = rec.Tag
+	if t then
+		rec.Tag = nil
+		t.Tween:Pause()
+		t.Gui.Enabled = false
+		t.Gui.Adornee = nil
+		table.insert(tagPool, t)
+	end
+end
+
+local function showTag(rec: Rec)
+	local root = rec.Root
+	if not root or rec.Tag then
+		return
+	end
+	local n = #tagPool
+	local t: Tag
+	if n > 0 then
+		t = tagPool[n]
+		tagPool[n] = nil
+	else
+		t = newTag()
+	end
+	rec.Tag = t
+	-- above the name tag (its top sits at HalfY + 2.9)
+	t.Gui.StudsOffset = Vector3.new(0, rec.HalfY + 3.7, 0)
+	t.Gui.Adornee = root
+	t.Gui.Enabled = true
+	t.Tween:Play()
+end
+
+----------------------------------------------------------------------
 -- Blink
 ----------------------------------------------------------------------
 local function setLids(rec: Rec, closed: boolean)
@@ -622,6 +706,8 @@ local function register(model: Instance, ranch: boolean)
 		Fleeing = false,
 		Marker = nil,
 		MarkerKind = "",
+		Listed = false,
+		Tag = nil,
 	}
 	recOf[model] = rec
 	table.insert(recs, rec)
@@ -649,6 +735,7 @@ local function register(model: Instance, ranch: boolean)
 			rec.GrowTotal = tonumber(model:GetAttribute("GrowTotal")) or 0
 			rec.OwnerId = tonumber(model:GetAttribute("OwnerId")) or 0
 			rec.Ready = model:GetAttribute("Ready") == true
+			rec.Listed = model:GetAttribute("Listed") == true
 			rec.BarSec = math.huge -- redraw on the next scan
 		end
 		readRanch()
@@ -662,6 +749,7 @@ local function register(model: Instance, ranch: boolean)
 					or name == "Stage"
 					or name == "GrowTotal"
 					or name == "OwnerId"
+					or name == "Listed"
 				then
 					readRanch()
 				end
@@ -702,6 +790,7 @@ local function unregister(model: Instance)
 	end
 	releaseBar(rec)
 	releaseMarker(rec)
+	releaseTag(rec)
 	-- hand the glow back as the server built it: a model that comes back (re-parented) is registered
 	-- again with EmitOn/LightOn = true and would otherwise stay dark forever
 	if not rec.EmitOn then
@@ -756,10 +845,13 @@ local function whenChild(parent: Instance, name: string, fn: (Instance) -> ())
 	end)
 end
 
+local watchRainbowPlot: (Instance) -> () = function(_plot: Instance) end -- set below (v4 rainbow)
+
 local function watchPlot(plot: Instance)
 	whenChild(plot, "Brainrots", function(folder)
 		watchFolder(folder, true)
 	end)
+	watchRainbowPlot(plot)
 end
 
 ----------------------------------------------------------------------
@@ -831,6 +923,11 @@ local function scan()
 				updateBar(rec, serverNow)
 			elseif rec.Bar then
 				releaseBar(rec)
+			end
+			if rec.Listed and d < LISTED_DIST then
+				showTag(rec)
+			elseif rec.Tag then
+				releaseTag(rec)
 			end
 		else
 			refreshMarker(rec)
@@ -1523,6 +1620,570 @@ function Effects.Yank()
 end
 
 ----------------------------------------------------------------------
+-- v4 helpers
+----------------------------------------------------------------------
+-- asks the HUD something (nil when it has no such function or it fails)
+local function uiAsk(name: string, ...: any): any
+	local f = ui and ui[name]
+	if type(f) == "function" then
+		local ok, res = pcall(f, ...)
+		if ok then
+			return res
+		end
+	end
+	return nil
+end
+
+-- BasePart.Color is stored as 8-bit channels, so a colour written locally reads back rounded
+local function nearColor(a: Color3, b: Color3): boolean
+	return ABS(a.R - b.R) < 0.008 and ABS(a.G - b.G) < 0.008 and ABS(a.B - b.B) < 0.008
+end
+
+local function plotOf(plotIndex: number): Instance?
+	local plots = map and map:FindFirstChild("Plots")
+	return plots and plots:FindFirstChild("Plot" .. tostring(plotIndex))
+end
+
+----------------------------------------------------------------------
+-- Rainbow paint (parts with attribute Paint under an Upgrades folder whose Rainbow = true) and Rainbow
+-- podium glow (pads with attribute Rainbow = true): one loop, <= 10 Hz, only plots near the camera.
+-- The server never recolours these parts while Rainbow stays on, so local colour writes stick; when it goes
+-- off, every part we coloured that the server has not repainted meanwhile gets its server colour back.
+----------------------------------------------------------------------
+type RainbowSet = {
+	Parts: { BasePart },
+	Offsets: { number },
+	Roles: { number },
+	Orig: { [BasePart]: Color3 },
+	Last: { [BasePart]: Color3 },
+}
+type RainbowPlot = {
+	Plot: Instance,
+	Base: BasePart?,
+	Folder: Instance?,
+	On: boolean,
+	Dirty: boolean,
+	Paint: RainbowSet,
+	PadsDirty: boolean,
+	Pads: RainbowSet,
+	Conns: { RBXScriptConnection },
+	PadConns: { RBXScriptConnection },
+}
+local rainbowPlots: { RainbowPlot } = {}
+local rainbowOf: { [Instance]: RainbowPlot } = {}
+
+local function newSet(): RainbowSet
+	return { Parts = {}, Offsets = {}, Roles = {}, Orig = {}, Last = {} }
+end
+
+-- give every part we coloured its server colour back (unless the server has repainted it since)
+local function restoreSet(set: RainbowSet)
+	for part, orig in set.Orig do
+		local last = set.Last[part]
+		if part.Parent and last and nearColor(part.Color, last) then
+			part.Color = orig
+		end
+	end
+	table.clear(set.Parts)
+	table.clear(set.Offsets)
+	table.clear(set.Roles)
+	table.clear(set.Orig)
+	table.clear(set.Last)
+end
+
+local function addToSet(set: RainbowSet, part: BasePart, role: number)
+	table.insert(set.Parts, part)
+	local pos = part.Position
+	table.insert(set.Offsets, (pos.X + pos.Z) * 0.008) -- a slow wave across the ranch
+	table.insert(set.Roles, role)
+	if set.Orig[part] == nil then
+		set.Orig[part] = part.Color
+	end
+end
+
+-- (re)collects the paint parts, keeping the server colours of parts already known
+local function collectPaint(rp: RainbowPlot)
+	rp.Dirty = false
+	local set = rp.Paint
+	local keepOrig, keepLast = set.Orig, set.Last
+	set.Parts, set.Offsets, set.Roles = {}, {}, {}
+	set.Orig, set.Last = {}, {}
+	local folder = rp.Folder
+	if not folder then
+		return
+	end
+	for _, d in folder:GetDescendants() do
+		if d:IsA("BasePart") then
+			local role = d:GetAttribute("Paint")
+			if role == 1 or role == 2 then
+				if keepOrig[d] then
+					set.Orig[d] = keepOrig[d]
+					set.Last[d] = keepLast[d]
+				end
+				addToSet(set, d, role)
+			end
+		end
+	end
+end
+
+local function collectPads(rp: RainbowPlot)
+	rp.PadsDirty = false
+	local set = rp.Pads
+	local pads = rp.Plot:FindFirstChild("Pads")
+	local keepOrig, keepLast = set.Orig, set.Last
+	local wanted: { [BasePart]: boolean } = {}
+	set.Parts, set.Offsets, set.Roles = {}, {}, {}
+	set.Orig, set.Last = {}, {}
+	if pads then
+		for _, pad in pads:GetChildren() do
+			if pad:IsA("BasePart") and pad:GetAttribute("Rainbow") == true then
+				wanted[pad] = true
+				if keepOrig[pad] then
+					set.Orig[pad] = keepOrig[pad]
+					set.Last[pad] = keepLast[pad]
+				end
+				addToSet(set, pad, 1)
+			end
+		end
+	end
+	-- pads that stopped being Rainbow: their server colour back
+	for pad, orig in keepOrig do
+		if not wanted[pad] then
+			local last = keepLast[pad]
+			if pad.Parent and last and nearColor(pad.Color, last) then
+				pad.Color = orig
+			end
+		end
+	end
+end
+
+local function setRainbowFolder(rp: RainbowPlot, folder: Instance?)
+	for _, c in rp.Conns do
+		c:Disconnect()
+	end
+	table.clear(rp.Conns)
+	if rp.On then
+		restoreSet(rp.Paint)
+	end
+	rp.Folder = folder
+	rp.On = false
+	rp.Dirty = true
+	if not folder then
+		return
+	end
+	local function readOn()
+		local on = folder:GetAttribute("Rainbow") == true
+		if on == rp.On then
+			return
+		end
+		rp.On = on
+		rp.Dirty = true
+		if not on then
+			restoreSet(rp.Paint)
+		end
+	end
+	table.insert(rp.Conns, folder:GetAttributeChangedSignal("Rainbow"):Connect(readOn))
+	local function dirty()
+		rp.Dirty = true
+	end
+	table.insert(rp.Conns, folder.DescendantAdded:Connect(dirty))
+	table.insert(rp.Conns, folder.DescendantRemoving:Connect(dirty))
+	readOn()
+end
+
+local function watchPads(rp: RainbowPlot, pads: Instance)
+	local function hook(pad: Instance)
+		if pad:IsA("BasePart") then
+			table.insert(rp.PadConns, pad:GetAttributeChangedSignal("Rainbow"):Connect(function()
+				rp.PadsDirty = true
+			end))
+		end
+	end
+	for _, pad in pads:GetChildren() do
+		hook(pad)
+	end
+	table.insert(rp.PadConns, pads.ChildAdded:Connect(function(c)
+		hook(c)
+		rp.PadsDirty = true
+	end))
+	rp.PadsDirty = true
+end
+
+local function watchRainbow(plot: Instance)
+	if rainbowOf[plot] then
+		return
+	end
+	local rp: RainbowPlot = {
+		Plot = plot,
+		Base = nil,
+		Folder = nil,
+		On = false,
+		Dirty = true,
+		Paint = newSet(),
+		PadsDirty = true,
+		Pads = newSet(),
+		Conns = {},
+		PadConns = {},
+	}
+	rainbowOf[plot] = rp
+	table.insert(rainbowPlots, rp)
+	setRainbowFolder(rp, plot:FindFirstChild("Upgrades"))
+	plot.ChildAdded:Connect(function(c)
+		if c.Name == "Upgrades" then
+			setRainbowFolder(rp, c)
+		elseif c.Name == "Pads" then
+			watchPads(rp, c)
+		end
+	end)
+	plot.ChildRemoved:Connect(function(c)
+		if c == rp.Folder then
+			setRainbowFolder(rp, plot:FindFirstChild("Upgrades"))
+		end
+	end)
+	local pads = plot:FindFirstChild("Pads")
+	if pads then
+		watchPads(rp, pads)
+	end
+end
+
+watchRainbowPlot = watchRainbow
+
+local function stepSet(set: RainbowSet, t: number, padGlow: boolean)
+	local parts, offsets, roles, last = set.Parts, set.Offsets, set.Roles, set.Last
+	for i = 1, #parts do
+		local part = parts[i]
+		if part.Parent then
+			local h = (t * RAINBOW_SPEED + offsets[i]) % 1
+			local c
+			if padGlow then
+				c = Color3.fromHSV(h, 0.55, 1)
+			elseif roles[i] == 1 then
+				c = Color3.fromHSV(h, 0.72, 1)
+			else
+				c = Color3.fromHSV((h + 0.5) % 1, 0.22, 1) -- trims: soft pastel of the opposite hue
+			end
+			part.Color = c
+			last[part] = c
+		end
+	end
+end
+
+local function rainbowStep()
+	local camPos = cameraPos()
+	if not camPos then
+		return
+	end
+	local t = os.clock()
+	for _, rp in rainbowPlots do
+		if rp.PadsDirty then
+			collectPads(rp)
+		end
+		local pads = #rp.Pads.Parts > 0
+		if not rp.On and not pads then
+			continue
+		end
+		local base = rp.Base
+		if not (base and base.Parent) then
+			local b = rp.Plot:FindFirstChild("Base")
+			base = if b and b:IsA("BasePart") then b else nil
+			rp.Base = base
+		end
+		if not base or (base.Position - camPos).Magnitude > RAINBOW_DIST then
+			continue
+		end
+		if rp.On then
+			if rp.Dirty then
+				collectPaint(rp)
+			end
+			stepSet(rp.Paint, t, false)
+		end
+		if pads then
+			stepSet(rp.Pads, t, true)
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- RanchUpgraded: fireworks at the plot (big ones + an announcement for the owner)
+----------------------------------------------------------------------
+local TRACK_COLORS = {
+	Fence = Color3.fromRGB(255, 160, 60),
+	Barn = Color3.fromRGB(240, 80, 70),
+	Pads = Color3.fromRGB(255, 210, 60),
+	Garden = Color3.fromRGB(255, 120, 190),
+}
+
+function Effects.RanchUpgraded(plotIndex: any, kind: any, value: any, ownerUserId: any)
+	if typeof(plotIndex) ~= "number" or type(kind) ~= "string" then
+		return
+	end
+	if kind == "Decor" and (value == "" or value == nil) then
+		return -- a garden spot was cleared: nothing to celebrate
+	end
+	local mine = ownerUserId == player.UserId
+	local track = Config.RanchTracks[kind] ~= nil
+	local purchase = track or (mine and uiAsk("WasRanchPurchase", kind, value) == true)
+	local color = TRACK_COLORS[kind] or GOLD
+	if kind == "Paint" then
+		local p = type(value) == "string" and Config.PaintById[value]
+		color = if p and p.Main and not p.Rainbow then p.Main else GOLD
+	elseif kind == "Decor" then
+		color = Color3.fromRGB(255, 120, 190)
+	end
+	local plot = plotOf(plotIndex)
+	local base = plot and plot:FindFirstChild("Base")
+	if base and base:IsA("BasePart") then
+		local top = base.Position + Vector3.new(0, base.Size.Y / 2 + 0.3, 0)
+		local camPos = cameraPos()
+		if mine or (camPos and (top - camPos).Magnitude < FX_DIST) then
+			Effects.Burst(top, color, mine and purchase, not mine)
+			if mine and track then
+				-- a second volley over the barn side of the plot
+				task.delay(0.45, function()
+					local cf = base.CFrame
+					Effects.Burst((cf * CFrame.new(0, 0, -18)).Position + Vector3.new(0, base.Size.Y / 2, 0), FIREWORK_COLORS[math.random(1, #FIREWORK_COLORS)], true, false)
+				end)
+			end
+		end
+	end
+	if not mine then
+		return
+	end
+	if track then
+		play(sndFanfare, 1.05)
+		callUi("BigAnnounce", "RANCH UPGRADED!", GOLD)
+	elseif purchase then
+		play(sndFanfare, 1.15)
+		callUi("BigAnnounce", if kind == "Paint" then "FRESH PAINT!" else "NEW DECOR!", color)
+	else
+		play(sndPingHigh, 1.4) -- re-painted with an owned paint / moved a decoration
+	end
+end
+
+----------------------------------------------------------------------
+-- Sky Auction stage: gavel bangs (bids / sold), NPC paddle raised at TopSeat, confetti on SOLD
+----------------------------------------------------------------------
+local stageFound: { [string]: Instance } = {}
+local stageSearch: { [string]: number } = {}
+local function stagePart(name: string, className: string): Instance?
+	local inst = stageFound[name]
+	if inst and inst.Parent and inst:IsDescendantOf(workspace) then
+		return inst
+	end
+	stageFound[name] = nil
+	local now = os.clock()
+	if now - (stageSearch[name] or -math.huge) < RESEARCH_EVERY then
+		return nil
+	end
+	stageSearch[name] = now
+	local sky = map and map:FindFirstChild("SkyAuction")
+	local found = sky and sky:FindFirstChild(name, true)
+	if found and found:IsA(className) then
+		stageFound[name] = found
+		return found
+	end
+	return nil
+end
+
+local function stageTop(): Vector3?
+	local stage = stagePart("LotStage", "BasePart") :: BasePart?
+	if stage then
+		return stage.Position + Vector3.new(0, stage.Size.Y / 2, 0)
+	end
+	local spot = stagePart("AuctioneerSpot", "BasePart") :: BasePart?
+	return spot and spot.Position
+end
+
+local function stageNear(): boolean
+	local top = stageTop()
+	local camPos = cameraPos()
+	return top ~= nil and camPos ~= nil and (top - camPos).Magnitude < STAGE_DIST
+end
+
+-- gavel: rotate the Gavel model about its pivot (the handle end); the server never moves it again
+local gavelBase: { [Instance]: CFrame } = {}
+local gavelConn: RBXScriptConnection? = nil
+local gavelLeft = 0
+local gavelT0 = 0
+local sndKnock = newSound(SND_BUTTON, 0.55, 0.55)
+local sndKnock2 = newSound("rbxasset://sounds/clickfast.wav", 0.5, 0.7)
+
+local function bangAngle(u: number): number
+	-- up fast, slam down just past level, settle
+	if u < 0.3 then
+		local k = u / 0.3
+		return 0.95 * (1 - (1 - k) * (1 - k))
+	elseif u < 0.5 then
+		local k = (u - 0.3) / 0.2
+		return 0.95 + (-0.14 - 0.95) * k * k
+	end
+	local k = (u - 0.5) / 0.5
+	return -0.14 * (1 - k)
+end
+
+local function bangGavel(times: number)
+	local gavel = stagePart("Gavel", "Model") :: Model?
+	if not gavel then
+		return
+	end
+	if not gavelBase[gavel] then
+		gavelBase[gavel] = gavel:GetPivot()
+	end
+	if gavelConn then
+		gavelLeft = math.min(gavelLeft + times, 4) -- a burst of bids just keeps it banging
+		return
+	end
+	gavelLeft = times
+	gavelT0 = os.clock()
+	local lastIdx = -1
+	gavelConn = RunService.RenderStepped:Connect(function()
+		local ok, err = pcall(function()
+			local base = gavelBase[gavel]
+			local t = os.clock() - gavelT0
+			local idx = math.floor(t / BANG_TIME)
+			if idx >= gavelLeft or not gavel.Parent then
+				if gavel.Parent and base then
+					gavel:PivotTo(base)
+				end
+				if gavelConn then
+					gavelConn:Disconnect()
+					gavelConn = nil
+				end
+				return
+			end
+			local u = (t - idx * BANG_TIME) / BANG_TIME
+			if idx ~= lastIdx and u >= 0.5 then
+				lastIdx = idx
+				play(sndKnock, randRange(0.5, 0.6))
+				play(sndKnock2, 0.7)
+			end
+			gavel:PivotTo(base * CFrame.Angles(bangAngle(u), 0, 0))
+		end)
+		if not ok then
+			warn("[Effects] gavel error: " .. tostring(err))
+			if gavelConn then
+				gavelConn:Disconnect()
+				gavelConn = nil
+			end
+		end
+	end)
+end
+
+-- paddles: the Bidder model on SeatN holds a part "Paddle" (attribute Seat = N); raised with a tween
+local paddleBase: { [BasePart]: CFrame } = {}
+local paddleBySeat: { [number]: BasePart } = {}
+local paddleSearch = -math.huge
+local raised: BasePart? = nil
+local raiseToken = 0
+
+local function findPaddle(seat: number): BasePart?
+	local p = paddleBySeat[seat]
+	if p and p.Parent and p:IsDescendantOf(workspace) then
+		return p
+	end
+	local now = os.clock()
+	if now - paddleSearch < RESEARCH_EVERY then
+		return nil
+	end
+	paddleSearch = now
+	table.clear(paddleBySeat)
+	local sky = map and map:FindFirstChild("SkyAuction")
+	if not sky then
+		return nil
+	end
+	for _, d in sky:GetDescendants() do
+		if d.Name == "Paddle" and d:IsA("BasePart") then
+			local n = tonumber(d:GetAttribute("Seat"))
+			if n then
+				paddleBySeat[n] = d
+			end
+		end
+	end
+	return paddleBySeat[seat]
+end
+
+local function lowerPaddle()
+	local p = raised
+	raised = nil
+	if p and p.Parent and paddleBase[p] then
+		TweenService:Create(p, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = paddleBase[p] }):Play()
+	end
+end
+
+local function raisePaddle(seat: number)
+	local p = findPaddle(seat)
+	if not p then
+		return
+	end
+	if raised ~= p then
+		lowerPaddle()
+	end
+	if not paddleBase[p] then
+		paddleBase[p] = p.CFrame
+	end
+	raised = p
+	raiseToken += 1
+	local my = raiseToken
+	local up = paddleBase[p] * CFrame.new(0, 2.4, 0) * CFrame.Angles(0, 0, RAD(-12))
+	TweenService:Create(p, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { CFrame = up }):Play()
+	task.delay(PADDLE_UP, function()
+		if my == raiseToken and raised == p then
+			lowerPaddle()
+		end
+	end)
+end
+
+function Effects.AuctionState(state: any)
+	if not started or type(state) ~= "table" then
+		return
+	end
+	local ev = state.Event
+	local kind = if type(ev) == "table" and type(ev.Kind) == "string" then ev.Kind else nil
+	if not kind then
+		return
+	end
+	local winner = kind == "sold" and type(ev.WinnerUserId) == "number" and ev.WinnerUserId ~= 0 and ev.WinnerUserId == player.UserId
+	if winner then
+		-- confetti for the winner, wherever they watch from
+		local root = hrp()
+		if root then
+			Effects.Burst(root.Position - Vector3.new(0, 2.5, 0), GOLD, true, false)
+		end
+		play(sndFanfare, 1)
+	end
+	if not stageNear() then
+		return
+	end
+	if kind == "bid" then
+		bangGavel(1)
+		local seat = tonumber(state.TopSeat) or 0
+		if seat > 0 and (tonumber(state.TopUserId) or 0) == 0 then
+			raisePaddle(seat)
+		else
+			lowerPaddle()
+		end
+	elseif kind == "sold" then
+		bangGavel(3) -- going once, going twice, SOLD!
+		lowerPaddle()
+		local top = stageTop()
+		if top then
+			task.delay(BANG_TIME * 2.5, function()
+				Effects.Burst(top, GOLD, true, true)
+			end)
+		end
+	elseif kind == "new" then
+		bangGavel(1)
+		lowerPaddle()
+		local top = stageTop()
+		if top then
+			Effects.Burst(top, WHITE, false, true)
+		end
+	else -- unsold / cancel
+		lowerPaddle()
+	end
+end
+
+----------------------------------------------------------------------
 -- Init
 ----------------------------------------------------------------------
 -- context: { CreaturesFolder = Instance, Map = Instance }
@@ -1562,6 +2223,20 @@ function Effects.Init(hud: any, context: any)
 				errors += 1
 				if errors <= 3 then
 					warn("[Effects] scan error: " .. tostring(err))
+				end
+			end
+		end
+	end)
+
+	task.spawn(function()
+		local errors = 0
+		while true do
+			task.wait(RAINBOW_STEP)
+			local ok, err = pcall(rainbowStep)
+			if not ok then
+				errors += 1
+				if errors <= 3 then
+					warn("[Effects] rainbow error: " .. tostring(err))
 				end
 			end
 		end
