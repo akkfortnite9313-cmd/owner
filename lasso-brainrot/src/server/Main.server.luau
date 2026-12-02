@@ -394,9 +394,26 @@ local function onPlayerAdded(player: Player)
 	end
 	local d = profile.Data
 
-	-- sanity clamp
+	-- sanity clamp (a safety net: DataService already loads every level within Start..Max of this build and
+	-- keeps a higher one from a newer update in data.Unknown.Upgrades, so this changes nothing on a normal load)
 	for name, u in Config.Upgrades do
 		d[name] = math.clamp(math.floor(tonumber(d[name]) or u.Start), u.Start, u.Max)
+	end
+	-- brainrots this build knows that wait in data.Unknown.Ranch for a free slot (the ranch was full when the save
+	-- loaded; DataService puts them back on a later join with a free slot): say so, or they look lost
+	local waiting = 0
+	local unknownRanch = if type(d.Unknown) == "table" then d.Unknown.Ranch else nil
+	if type(unknownRanch) == "table" then
+		for _, e in unknownRanch do
+			if type(e) == "table" and Config.CreatureById[e.Id] then
+				waiting += 1
+			end
+		end
+	end
+	if waiting == 1 then
+		ctx.Popup(player, "Brainrot waiting", "1 of your brainrots is waiting for a free ranch slot. Free up a slot and rejoin to get it back!")
+	elseif waiting > 1 then
+		ctx.Popup(player, "Brainrots waiting", waiting .. " of your brainrots are waiting for a free ranch slot. Free up slots and rejoin to get them back!")
 	end
 
 	local ls = Instance.new("Folder")

@@ -85,8 +85,11 @@ function DataService.Default()
 		AuctionSales = 0,
 		-- What a newer update added that this build doesn't know (players can still land on a server running an
 		-- older build after an update). Kept out of play and saved as it is, so nothing is lost; a server that
-		-- knows it puts it back. Ranch = creature entries ({Id, Mut, Stage, ReadyAt, Reb}), PaintOwned and
-		-- DecorOwned = [id] = true, RanchUp = [track] = level (a track this build lacks, or a level above its top).
+		-- knows it puts it back. Ranch = creature entries ({Id, Mut, Stage, ReadyAt, Reb} plus a newer build's own
+		-- fields; also creatures this build knows that wait for a free slot), PaintOwned and
+		-- DecorOwned = [id] = true, RanchUp = [track] = level (a track this build lacks, or a level above its top),
+		-- Upgrades = [Power|Range|Slots] = {Level, Reb} (a level above this build's Max). Parts a newer build
+		-- added to Unknown are carried over as they are.
 		Unknown = {},
 	}
 end
@@ -126,6 +129,10 @@ end
 -- data.Unknown: at most this many entries per list, ids at most this long (junk in a corrupt save can't grow it)
 local UNKNOWN_MAX = 40
 local ID_MAX_LEN = 60
+-- data.Unknown.Ranch: every kept entry is a real brainrot, and a few hops between old and new servers with a full
+-- 20-slot ranch already keep more than 40, so it has its own cap; it only bounds junk in a corrupt save (~60 KB)
+local RANCH_KEEP_MAX = 500
+local ENTRY_FIELDS_MAX = 16 -- fields copied from a kept ranch entry (a newer build's own short fields)
 
 -- an id a newer update could have added (a short non-empty string)
 local function idLike(id: any): boolean
@@ -217,6 +224,42 @@ local function reconcileRanchLook(data: any, oldUnknown: any, unknown: any)
 	data.AuctionSales = clampInt(data.AuctionSales, 0, math.huge, 0)
 end
 
+-- Lasso Power, Lasso Range and Ranch Slots: a whole level in Start..Max of THIS build (a plot has only Max
+-- pads, and Power and Range drive formulas). A higher level (a newer update raised a Max) is played at Max and
+-- the true level is kept in unknown.Upgrades[name] = {Level, Reb}; a load by a build whose Max allows more puts
+-- back the higher of the live and the kept level (still kept while it is above that build's Max too).
+-- Reb = the rebirth count it was kept at: a rebirth since then reset the level to Start, so it is dropped.
+local LEVEL_KEEP_MAX = 10000 -- a kept level is at most this (junk in a corrupt save stays a sane number)
+local function reconcileUpgrades(data: any, oldUnknown: any, unknown: any)
+	local rawKept = if type(oldUnknown.Upgrades) == "table" then oldUnknown.Upgrades else {}
+	local kept, n = {}, 0
+	for name, u in Config.Upgrades do
+		local level = if finite(data[name]) then math.floor(data[name]) else u.Start
+		local k = rawKept[name]
+		if type(k) == "table" and finite(k.Level) and finite(k.Reb) and k.Reb >= data.Rebirths then
+			level = math.max(level, math.floor(k.Level))
+		end
+		data[name] = math.clamp(level, u.Start, u.Max)
+		if level > u.Max then
+			kept[name] = { Level = math.min(level, LEVEL_KEEP_MAX), Reb = data.Rebirths }
+			n += 1
+		end
+	end
+	-- an upgrade this build lacks: kept as it is (the build that knows it applies its own rebirth rule)
+	for name, k in rawKept do
+		if idLike(name) and not Config.Upgrades[name] and type(k) == "table" and finite(k.Level) and k.Level >= 1
+			and finite(k.Reb) and n < UNKNOWN_MAX
+		then
+			kept[name] = {
+				Level = math.min(math.floor(k.Level), LEVEL_KEEP_MAX),
+				Reb = math.min(math.max(math.floor(k.Reb), 0), data.Rebirths),
+			}
+			n += 1
+		end
+	end
+	unknown.Upgrades = kept
+end
+
 -- Keeps only the newest MAX_RECEIPTS purchase ids ({[purchaseId] = unix time}).
 function DataService.TrimReceipts(receipts: { [string]: number })
 	local list = {}
@@ -256,25 +299,50 @@ local function reconcile(data: any)
 	DataService.TrimReceipts(receipts)
 	data.Receipts = receipts
 
+	-- a part of data.Unknown a newer build added (it keeps more kinds of things there) is carried over as it is;
+	-- the parts this build knows (Ranch, PaintOwned, DecorOwned, RanchUp, Upgrades) are rebuilt below
+	local oldUnknown = data.Unknown
+	local unknown, extra = {}, 0
+	for part, v in oldUnknown do
+		if idLike(part) and extra < UNKNOWN_MAX then
+			unknown[part] = v
+			extra += 1
+		end
+	end
+	-- upgrade levels first: data.Slots must be this build's real slot count before kept creatures come back
+	reconcileUpgrades(data, oldUnknown, unknown)
+
 	-- ranch entries: add Stage / ReadyAt to old saves, drop broken entries. An entry whose creature this build
 	-- doesn't know (added by a newer update, or renamed) could never get a model or a Sell prompt, so it would
 	-- block a ranch slot forever: it goes to data.Unknown.Ranch instead (no slot, never shown, saved) and comes
-	-- back on the first load by a build that knows it and has a free slot for it. Reb = the rebirth count it was
-	-- kept at: a rebirth since then wiped it with the rest of the ranch.
+	-- back on the first load by a build that knows it and has a free slot for it. So does an entry beyond this
+	-- build's Slots (no pad would show it). Reb = the rebirth count it was kept at: a rebirth since then wiped it
+	-- with the rest of the ranch.
 	local now = os.time()
-	local oldUnknown = data.Unknown
-	local unknown = {}
-	local ranch, kept = {}, {}
+	local ranch, kept, dropped = {}, {}, 0
 	local function keep(e: any, reb: number)
-		if #kept < UNKNOWN_MAX then
-			table.insert(kept, {
-				Id = e.Id,
-				Mut = if idLike(e.Mut) then e.Mut else "Normal",
-				Stage = if e.Stage == 2 then 2 else 1,
-				ReadyAt = if finite(e.ReadyAt) then math.floor(e.ReadyAt) else now,
-				Reb = reb,
-			})
+		if #kept >= RANCH_KEEP_MAX then
+			dropped += 1
+			return
 		end
+		-- kept as it is: fields a newer build added to its entries (short scalars) and a Stage this build lacks
+		-- survive; the build that knows the creature cleans the entry when it comes back
+		local k, n = {}, 0
+		for f, v in e do
+			if n >= ENTRY_FIELDS_MAX then
+				break
+			end
+			if idLike(f) and f ~= "Listed" and (type(v) == "boolean" or finite(v) or idLike(v)) then
+				k[f] = v
+				n += 1
+			end
+		end
+		k.Id = e.Id
+		k.Mut = if idLike(e.Mut) then e.Mut else "Normal"
+		k.Stage = if finite(e.Stage) and e.Stage >= 1 then math.floor(e.Stage) else 1
+		k.ReadyAt = if finite(e.ReadyAt) then math.floor(e.ReadyAt) else now
+		k.Reb = reb
+		table.insert(kept, k)
 	end
 	local function add(e: any, wasKept: boolean)
 		if type(e) ~= "table" or not idLike(e.Id) then
@@ -285,10 +353,12 @@ local function reconcile(data: any)
 			if e.Reb < data.Rebirths then
 				return -- rebirthed since it was kept
 			end
-			reb = math.floor(e.Reb)
+			reb = math.min(math.floor(e.Reb), data.Rebirths) -- a tag above Rebirths would outlive the next rebirth
 		end
-		if not Config.CreatureById[e.Id] or (wasKept and #ranch >= data.Slots) then
-			keep(e, reb) -- unknown here, or known again but the ranch is full (it waits for a free slot)
+		-- unknown here, or no slot for it on this build (a newer build had more Slots, or a kept creature comes
+		-- back to a full ranch): it waits in data.Unknown.Ranch for a free slot at a later load
+		if not Config.CreatureById[e.Id] or #ranch >= data.Slots then
+			keep(e, reb)
 			return
 		end
 		if type(e.Mut) ~= "string" then
@@ -320,6 +390,9 @@ local function reconcile(data: any)
 	end
 	data.Ranch = ranch
 	unknown.Ranch = kept
+	if dropped > 0 then
+		warn(string.format("[Data] data.Unknown.Ranch is full (%d): %d kept brainrots were dropped", RANCH_KEEP_MAX, dropped))
+	end
 
 	reconcileRanchLook(data, oldUnknown, unknown)
 	data.Unknown = unknown

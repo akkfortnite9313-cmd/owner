@@ -106,6 +106,17 @@ local function normalize(raw: any): any?
 	s.TopName = if type(raw.TopName) == "string" then raw.TopName else ""
 	s.TopUserId = num(raw.TopUserId, 0)
 	s.TopSeat = math.clamp(math.floor(num(raw.TopSeat, 0)), 0, 64)
+	-- UserIds this lot refuses: their top bid on it was cancelled (Auction.undoBids). The server sends the list only
+	-- during a lot and only while it has someone in it; a new lot starts empty
+	s.Barred = {}
+	if type(raw.Barred) == "table" then
+		for i = 1, math.min(#raw.Barred, 64) do
+			local id = raw.Barred[i]
+			if type(id) == "number" then
+				table.insert(s.Barred, id)
+			end
+		end
+	end
 	s.EndsAt = num(raw.EndsAt, 0)
 	s.BreakEndsAt = num(raw.BreakEndsAt, 0)
 	s.Queue = {}
@@ -163,6 +174,11 @@ local function cash(): number
 	return num(player:GetAttribute("Cash"), 0)
 end
 
+-- true when this lot refuses the local player's bids (state.Barred: their top bid on it was cancelled)
+local function isBarred(s: any?): boolean
+	return s ~= nil and type(s.Barred) == "table" and table.find(s.Barred, player.UserId) ~= nil
+end
+
 local function ranchFull(): boolean
 	local count = num(player:GetAttribute("RanchCount"), 0)
 	local slots = num(player:GetAttribute("Slots"), Config.Upgrades.Slots.Start)
@@ -181,6 +197,10 @@ local function bidBlock(s: any?, inHall: boolean, far: boolean?): (string?, stri
 	end
 	if s.TopUserId ~= 0 and s.TopUserId == player.UserId then
 		return "You're the top bidder! 👑"
+	end
+	if isBarred(s) then
+		-- the server refuses every bid from them until the next lot (short: one line on an 800x360 phone)
+		return "Bid cancelled - no more bids on this lot"
 	end
 	if s.MaxBid and s.MinNext > s.MaxBid then
 		return "Top price reached! Nobody can bid higher"
@@ -899,7 +919,8 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 				setText(topLine, "Top bidder left!")
 				topLine.TextColor3 = C.textDark
 			else
-				setText(topLine, "No bids yet - be the first!")
+				-- no "be the first!" for a player this lot refuses (their bid was the one cancelled)
+				setText(topLine, if isBarred(s) then "No bids yet" else "No bids yet - be the first!")
 				topLine.TextColor3 = C.textDark
 			end
 		else -- break
@@ -1075,8 +1096,13 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		-- outbid / on top (works with or without an Event)
 		if prev and prev.Phase == "lot" and s.Phase == "lot" and prev.LotId == s.LotId and shown then
 			if prev.TopUserId == me and me ~= 0 and s.TopUserId ~= me then
-				flashPanel("OUTBID!", CLOCK_RED)
-				UIKit.play(UIKit.SND_SWOOSH, 0.6, 0.7)
+				if isBarred(s) then
+					-- the server took the top bid off (couldn't pay at the end, or a rebirth): nobody outbid them
+					flashPanel("BID CANCELLED", CLOCK_RED)
+				else
+					flashPanel("OUTBID!", CLOCK_RED)
+					UIKit.play(UIKit.SND_SWOOSH, 0.6, 0.7)
+				end
 			elseif prev.TopUserId ~= me and s.TopUserId == me then
 				flashPanel("YOU'RE ON TOP! 👑", Color3.fromRGB(240, 176, 40))
 			end
@@ -1472,17 +1498,23 @@ function AuctionPanel.Build(gui: ScreenGui, hooks: any): any
 		IsCompact = function(): boolean
 			return compact
 		end,
-		-- not on the island (the pinned panel offers FLY THERE; TRAVEL shows LIVE)
+		-- TRAVEL's LIVE badge: not on the island, so bidding needs a balloon trip. False while this lot refuses the
+		-- local player's bids (state.Barred), so the badge never invites them over to bid on it
 		IsFar = function(): boolean
-			return isFar()
+			return isFar() and not isBarred(state)
+		end,
+		-- this lot refuses the local player's bids (their top bid on it was cancelled); a new lot clears it
+		IsBarred = function(): boolean
+			return isBarred(state)
 		end,
 		HasVisited = function(): boolean
 			return visited
 		end,
-		-- one line for the TRAVEL menu ("LIVE: Legendary Disco Dino")
+		-- one line for the TRAVEL menu ("LIVE: Legendary Disco Dino"); none for a lot that refuses the local
+		-- player's bids (the menu then shows its general line)
 		Summary = function(): string?
 			local s = state
-			if s and s.Phase == "lot" then
+			if s and s.Phase == "lot" and not isBarred(s) then
 				return "🔴 LIVE: " .. displayName(s.Def, s.Mut, s.Stage)
 			end
 			return nil
